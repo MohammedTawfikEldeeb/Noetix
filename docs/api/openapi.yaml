@@ -1,0 +1,111 @@
+openapi: 3.1.0
+info:
+  title: Noetix API
+  version: 0.1.0
+  description: Synchronous content processing API for the Noetix Chrome extension.
+servers:
+  - url: https://api.example.com/api/v1
+    description: Production placeholder; replace during deployment.
+paths:
+  /health:
+    get:
+      operationId: healthCheck
+      summary: Check API liveness
+      responses:
+        '200':
+          description: API is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+  /content/process:
+    post:
+      operationId: processContent
+      summary: Extract and process a YouTube video or webpage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProcessContentRequest'
+      responses:
+        '200':
+          description: Extracted content and available transcript
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessContentResponse'
+        '400':
+          description: Invalid or unsupported source
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '422':
+          description: Request validation failed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '502':
+          description: Upstream extraction or provider failure
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '504':
+          description: Processing timed out
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+components:
+  schemas:
+    ProcessContentRequest:
+      type: object
+      additionalProperties: false
+      required: [source_type, url]
+      properties:
+        source_type: { type: string, enum: [youtube, webpage] }
+        url: { type: string, format: uri, maxLength: 2048 }
+        language: { type: [string, 'null'], maxLength: 35 }
+    ProcessContentResponse:
+      type: object
+      additionalProperties: false
+      required: [source, content, transcript, transcript_status]
+      properties:
+        source:
+          type: object
+          required: [source_type, url, title]
+          properties:
+            source_type: { type: string, enum: [youtube, webpage] }
+            url: { type: string, format: uri }
+            title: { type: [string, 'null'] }
+            author: { type: [string, 'null'] }
+            duration_seconds: { type: [integer, 'null'], minimum: 0 }
+        content: { type: string }
+        transcript_status: { type: string, enum: [available, unavailable, not_applicable] }
+        transcript:
+          type: array
+          items:
+            type: object
+            required: [text, start_seconds]
+            properties:
+              text: { type: string }
+              start_seconds: { type: number, minimum: 0 }
+              duration_seconds: { type: [number, 'null'], minimum: 0 }
+        warnings:
+          type: array
+          items: { type: string }
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, retryable]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            retryable: { type: boolean }
+            request_id: { type: [string, 'null'] }
