@@ -20,6 +20,10 @@ Desktop.ini
 
 # Node.js dependencies and logs
 node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
@@ -28,6 +32,8 @@ pnpm-debug.log*
 dist/
 build/
 coverage/
+.output/
+.wxt/
 *.zip
 
 # Temporary files
