@@ -26,7 +26,7 @@ The first processing interface is documented in [`api/openapi.yaml`](api/openapi
 ## Provider decisions
 
 - LLM routing: use LiteLLM as the model routing/management layer, with Groq and OpenRouter as candidate providers. Keep provider, model, and routing policy configurable. Select defaults after evaluating quality, cost, latency, language, and context needs.
-- Video transcripts: use captions/transcripts provided by YouTube when available through permitted methods. No audio speech-to-text provider is planned for the current scope.
+- YouTube transcripts: FreeTranscriptAPI is the initial REST provider. Anonymous use is documented as 20 requests/hour/IP; signup keys include credits. Keep an optional provider key on the backend and handle quota/rate-limit errors.
 - Web extraction: `trafilatura` as specified in the product plan.
 
 These are architecture preferences, not claims that providers have been provisioned or tested. LiteLLM should sit behind the backend provider interface; secrets belong only in backend environment variables. Reference: [LiteLLM documentation](https://docs.litellm.ai/).

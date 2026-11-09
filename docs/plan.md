@@ -38,10 +38,11 @@ Noetix is not another note-taking platform or knowledge-management dashboard.
 
 ## MVP features
 
-### Video
+### YouTube-first MVP
 - Detect YouTube pages and capture URL/title/channel metadata.
-- Retrieve available captions/transcripts through permitted methods.
-- Use transcription fallback only when a permitted audio source is available.
+- Show Highlights, Transcript, Summary, and Chat tabs in the side panel.
+- Fetch existing YouTube transcripts through the FreeTranscriptAPI REST endpoint; keep its key on the backend and handle anonymous rate limits/free credits.
+- Generate summaries from the produced transcript through the configured LLM provider.
 - Display timestamped transcript segments.
 - Generate quick and detailed summaries.
 - Extract key takeaways and concepts.
@@ -49,14 +50,9 @@ Noetix is not another note-taking platform or knowledge-management dashboard.
 - Ask questions about the current video.
 - Create manual and AI-generated timestamped notes.
 
-### Webpage
-- Detect ordinary webpages.
-- Extract title, URL, metadata, and main text.
-- Remove navigation and irrelevant page elements.
-- Generate overview, takeaways, and concepts.
-- Ask questions about the current page.
-- Explain or summarize selected text.
-- Create notes from selected text.
+### Later: Web and PDF
+- Select and highlight text on webpages/PDFs.
+- Summarize selected text and create notes from it.
 
 ### Export
 - Download Markdown.
@@ -96,7 +92,7 @@ Target side-panel width: 380–420px.
 ## Primary user flow
 
 ```text
-User opens YouTube video or webpage
+User opens a YouTube video
                 |
                 v
        Chrome detects content
@@ -109,10 +105,10 @@ User opens YouTube video or webpage
        Chrome Side Panel opens
                 |
                 v
-    Current source auto-processes
+       Current video is detected
                 |
                 v
-       Transcript/content available
+       Transcript supplied by an authorized source or user
                 |
                 v
       AI summary and key takeaways
@@ -530,15 +526,14 @@ Do not expose PostgreSQL publicly. Expose only HTTPS and restricted administrati
 
 **Deliverable:** extension detects pages and connects to backend.
 
-## Phase 2 — Extraction
-- Implement URL validation and SSRF protection.
-- Implement webpage extraction.
-- Implement video metadata.
-- Implement permitted caption retrieval.
-- Normalize text.
-- Add the synchronous content-processing endpoint and structured result/error handling.
+## Phase 2 — YouTube transcription foundation
+- Build the YouTube-focused side panel tabs and upload flow.
+- Retrieve existing YouTube transcripts through FreeTranscriptAPI and show timestamps in the panel.
+- Stream stage and transcript results to the panel.
+- Display timestamped transcript segments and unavailable/provider error states.
+- Keep YouTube page interaction limited to the extension action and visible metadata; do not scrape transcript/audio data from YouTube.
 
-**Deliverable:** usable extracted content.
+**Deliverable:** timestamped transcript from user-provided media, ready for summaries.
 
 ## Phase 3 — AI summaries
 - Implement LLM provider abstraction.
