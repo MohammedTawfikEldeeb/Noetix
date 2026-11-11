@@ -1,10 +1,72 @@
-import { useEffect, useState } from 'react';
-import { BookOpen, Globe2, Sparkles, Search, Download, FileText, ListVideo, MessageCircle, StickyNote, RotateCw, Copy, Play, ChevronDown } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, Sparkles, Search, Download, FileText, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, RefreshCw, WandSparkles } from 'lucide-react';
 
 type PageInfo = { url: string; title: string; type: 'youtube' | 'webpage' | 'unsupported' };
 type ApiError = { error?: { code?: string; message?: string; retryable?: boolean } };
+type ProcessResult = { transcript_status?: string; warnings?: string[]; content?: string };
 type PanelTab = 'Summary' | 'Transcript' | 'Notes' | 'Chat';
 type Segment = { text: string; start_seconds: number; duration_seconds?: number | null };
+
+function SummaryMarkdown({ text }: { text: string }) {
+  const sections: { title: string; lines: string[] }[] = [];
+  for (const line of text.split('\n')) {
+    const heading = line.match(/^#{1,3}\s+(.+)/);
+    if (heading) sections.push({ title: (heading[1] ?? 'Summary').replaceAll('**', ''), lines: [] });
+    else {
+      if (!sections.length) sections.push({ title: 'Summary', lines: [] });
+      const currentSection = sections[sections.length - 1];
+      if (currentSection) currentSection.lines.push(line);
+    }
+  }
+
+  function cellsFromRow(line: string) {
+    return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim().replaceAll('**', ''));
+  }
+
+  function isTableDivider(line: string) {
+    const cells = cellsFromRow(line);
+    return line.includes('|') && cells.length > 1 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+  }
+
+  function renderLines(lines: string[]) {
+    const nodes: ReactNode[] = [];
+    let lineIndex = 0;
+    while (lineIndex < lines.length) {
+      const line = lines[lineIndex] ?? '';
+      const nextLine = lines[lineIndex + 1];
+      if (line.includes('|') && nextLine && isTableDivider(nextLine)) {
+        const headers = cellsFromRow(line);
+        const rows: string[][] = [];
+        lineIndex += 2;
+        while (lineIndex < lines.length && lines[lineIndex]?.includes('|')) {
+          rows.push(cellsFromRow(lines[lineIndex] ?? ''));
+          lineIndex += 1;
+        }
+        nodes.push(<div className="summary-table-wrap" key={`table-${lineIndex}-${nodes.length}`}><table className="summary-table">
+          <thead><tr>{headers.map((cell, cellIndex) => <th key={cellIndex}>{cell}</th>)}</tr></thead>
+          <tbody>{rows.map((row, tableRowIndex) => <tr key={tableRowIndex}>{headers.map((_, cellIndex) => <td key={cellIndex}>{row[cellIndex] ?? ''}</td>)}</tr>)}</tbody>
+        </table></div>);
+        continue;
+      }
+      if (line.includes('|') && !nextLine) { lineIndex += 1; continue; }
+      if (isTableDivider(line)) { lineIndex += 1; continue; }
+      const bullet = line.match(/^\s*[-*•]\s+(.+)/);
+      const numbered = line.match(/^\s*\d+[.)]\s+(.+)/);
+      const content = (bullet?.[1] ?? numbered?.[1] ?? line).replaceAll('**', '').trim();
+      if (content) {
+        if (bullet || numbered) nodes.push(<p className="summary-bullet" key={lineIndex}><span>{numbered ? `${line.match(/^\s*(\d+)/)?.[1]}.` : '•'}</span>{content}</p>);
+        else nodes.push(<p key={lineIndex}>{content}</p>);
+      }
+      lineIndex += 1;
+    }
+    return nodes;
+  }
+
+  return <div className="summary-sections">{sections.map((section, sectionIndex) => <article className="summary-card streamed-card" key={`${section.title}-${sectionIndex}`}>
+    <h2>{sectionIndex === 0 ? <Sparkles size={15}/> : null}{section.title}</h2>
+    <div className="summary-copy">{renderLines(section.lines)}</div>
+  </article>)}</div>;
+}
 
 function classify(url: string, title: string): PageInfo {
   try {
@@ -27,7 +89,12 @@ export function SidePanel() {
   const [searchTerm, setSearchTerm] = useState('');
   const [chapter, setChapter] = useState('All chapters');
   const [chatPrompt, setChatPrompt] = useState('');
-  const [summary, setSummary] = useState('Transcription is ready. Summary generation will be enabled when an LLM provider is configured.');
+  const [summary, setSummary] = useState('');
+  const [summaryBusy, setSummaryBusy] = useState(false);
+  const [summaryPreparing, setSummaryPreparing] = useState(false);
+  const [summaryError, setSummaryError] = useState('');
+  const transcriptLoadPromise = useRef<Promise<Segment[] | null> | null>(null);
+  const summaryPreparingRef = useRef(false);
 
   useEffect(() => {
     void chrome.storage.local.get({ apiBase }).then(({ apiBase: saved }) => setApiBase(saved));
@@ -45,6 +112,14 @@ export function SidePanel() {
       }
     });
   }, []);
+
+  useEffect(() => {
+    if (!page?.url) return;
+    setTranscript([]);
+    setTranscriptLoaded(false);
+    setSummary('');
+    setSummaryError('');
+  }, [page?.url]);
 
   useEffect(() => {
     if (activeTab === 'Transcript' && page?.type === 'youtube' && !transcriptLoaded && !busy) void loadTranscript(page.url, apiBase);
@@ -73,7 +148,7 @@ export function SidePanel() {
         buffer += decoder.decode(value, { stream: true }); const frames = buffer.split('\n\n'); buffer = frames.pop() ?? '';
         for (const frame of frames) {
           const line = frame.split('\n').find((part) => part.startsWith('data: ')); if (!line) continue;
-          const event = JSON.parse(line.slice(6)) as { type: string; message?: string; data?: Result; code?: string };
+          const event = JSON.parse(line.slice(6)) as { type: string; message?: string; data?: ProcessResult; code?: string };
           if (event.type === 'stage') setStatus(event.message ?? 'Processing…');
           if (event.type === 'error') throw new Error(event.message ?? event.code ?? 'Processing failed.');
           if (event.type === 'result' && event.data) setStatus(event.data.transcript_status === 'unavailable' ? (event.data.warnings?.[0] ?? 'Transcript unavailable.') : `Content ready${event.data.content ? ` (${event.data.content.length.toLocaleString()} characters)` : ''}.`);
@@ -86,10 +161,14 @@ export function SidePanel() {
     }
   }
 
-  async function loadTranscript(url: string, base: string) {
+  async function loadTranscript(url: string, base: string): Promise<Segment[] | null> {
+    if (transcriptLoadPromise.current) return transcriptLoadPromise.current;
+    const request = (async (): Promise<Segment[] | null> => {
     const videoId = new URL(url).searchParams.get('v') ?? url.match(/(?:youtu\.be\/|shorts\/|embed\/)([\w-]{11})/)?.[1];
-    if (!videoId) { setStatus('Open a YouTube video to load its transcript.'); return; }
-    setBusy(true); setStatus('Loading transcript…');
+    if (!videoId) { setStatus('Open a YouTube video to load its transcript.'); return null; }
+    setTranscript([]); setSummary(''); setSummaryError(''); setBusy(true); setStatus('Loading transcript…');
+    const loadedSegments: Segment[] = [];
+    let completed = false;
     try {
       const response = await fetch(`${base.replace(/\/$/, '')}/transcripts/youtube/${videoId}/stream`);
       if (!response.ok || !response.body) { const data = await response.json() as ApiError; throw new Error(data.error?.message ?? `Transcript request failed (${response.status}).`); }
@@ -102,12 +181,76 @@ export function SidePanel() {
           const event = JSON.parse(line.slice(6)) as { type: string; stage?: string; message?: string; segments?: Segment[]; data?: { language?: string; segment_count?: number } };
           if (event.type === 'stage') setStatus(event.message ?? 'Loading transcript…');
           else if (event.type === 'error') throw new Error(event.message ?? 'Transcript request failed.');
-          else if (event.type === 'chunk') setTranscript((previous) => [...previous, ...(event.segments ?? [])]);
-          else if (event.type === 'result') { setTranscriptLoaded(true); setStatus(`Transcript ready${event.data?.language ? ` · ${event.data.language}` : ''}.`); }
+          else if (event.type === 'chunk') {
+            const nextSegments = event.segments ?? [];
+            loadedSegments.push(...nextSegments);
+            setTranscript((previous) => [...previous, ...nextSegments]);
+          }
+          else if (event.type === 'result') { completed = true; setTranscriptLoaded(true); setStatus(`Transcript ready${event.data?.language ? ` · ${event.data.language}` : ''}.`); }
         }
       }
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not load this transcript.'); setTranscriptLoaded(true); }
+      return completed && loadedSegments.length ? loadedSegments : null;
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not load this transcript.'); setTranscriptLoaded(true); return null; }
     finally { setBusy(false); }
+    })();
+    transcriptLoadPromise.current = request;
+    try { return await request; }
+    finally { if (transcriptLoadPromise.current === request) transcriptLoadPromise.current = null; }
+  }
+
+  async function generateSummary(sourceTranscript = transcript) {
+    if (!page || !sourceTranscript.length || summaryBusy) return;
+    setSummary(''); setSummaryError(''); setSummaryBusy(true);
+    try {
+      const response = await fetch(`${apiBase.replace(/\/$/, '')}/summaries/stream`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ video_title: page.title, source_url: page.url, transcript: sourceTranscript.map(({ text, start_seconds }) => ({ text, start_seconds })) }),
+      });
+      if (!response.ok || !response.body) {
+        const detail = await response.json().catch(() => null) as ApiError | null;
+        throw new Error(detail?.error?.message ?? `Summary request failed (${response.status}).`);
+      }
+      const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split('\n\n'); buffer = frames.pop() ?? '';
+        for (const frame of frames) {
+          const line = frame.split('\n').find((part) => part.startsWith('data: ')); if (!line) continue;
+          const event = JSON.parse(line.slice(6)) as { type: string; text?: string; message?: string };
+          if (event.type === 'delta' && event.text) setSummary((previous) => previous + event.text);
+          else if (event.type === 'error') throw new Error(event.message ?? 'Summary generation failed.');
+        }
+      }
+    } catch (error) {
+      setSummaryError(error instanceof Error ? error.message : 'Could not generate the summary.');
+    } finally { setSummaryBusy(false); }
+  }
+
+  async function openSummary() {
+    setActiveTab('Summary');
+    if (summary || summaryBusy || summaryPreparingRef.current) return;
+    if (!page || page.type !== 'youtube') {
+      setSummaryError('Open a YouTube video to create a transcript-based summary.');
+      return;
+    }
+    summaryPreparingRef.current = true;
+    setSummaryPreparing(true);
+    setSummaryError('');
+    try {
+      const transcriptForSummary = transcriptLoadPromise.current
+        ? await transcriptLoadPromise.current
+        : transcript.length ? transcript : await loadTranscript(page.url, apiBase);
+      if (!transcriptForSummary?.length) {
+        setSummaryError('Could not load a transcript for this video. Check the transcript tab for details, then try again.');
+        return;
+      }
+      await generateSummary(transcriptForSummary);
+    } finally {
+      summaryPreparingRef.current = false;
+      setSummaryPreparing(false);
+    }
   }
 
   function exportTranscript() {
@@ -120,7 +263,7 @@ export function SidePanel() {
   return <main className="shell">
     <header className="topbar"><div className="brand"><span className="mark"><Sparkles size={17} /></span><div><strong>Noetix</strong><small>Understand More. Remember Better.</small></div></div><button className="icon-button" title="Settings" onClick={async () => { const value = window.prompt('Noetix API base URL', apiBase); if (!value) return; try { const parsed = new URL(value); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error(); if (parsed.protocol === 'https:') await chrome.permissions.request({ origins: [`${parsed.origin}/*`] }); await chrome.storage.local.set({ apiBase: value.replace(/\/$/, '') }); setApiBase(value.replace(/\/$/, '')); setStatus('API URL saved.'); } catch { setStatus('Enter a valid HTTP or HTTPS API URL.'); } }}>•••</button></header>
     <section className="video-card"><div className="video-thumb"><Play size={17} fill="currentColor" /></div><div className="video-info"><div className="sync-line"><span className="sync-dot" /> {busy ? 'Syncing transcript' : 'YouTube video'} <span className="domain">• youtube.com</span></div><h1>{page?.title ?? 'Open a YouTube video'}</h1><div className="video-url">{page?.url ?? 'Your active video will appear here'}</div></div><button className="icon-button settings" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}>⋯</button></section>
-    <nav className="tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => setActiveTab(tab)}><Icon size={14}/>{tab}</button>; })}</nav>
+    <nav className="tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => tab === 'Summary' ? void openSummary() : setActiveTab(tab)}><Icon size={14}/>{tab}</button>; })}</nav>
     {activeTab === 'Transcript' && <>
       <div className="transcript-tools"><label className="search-box"><Search size={15}/><input aria-label="Search transcript" placeholder="Search transcript" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)}/>{searchTerm && <button onClick={() => setSearchTerm('')}>×</button>}</label><button className="tool-button" onClick={exportTranscript} disabled={!transcript.length}><Download size={15}/></button></div>
       <div className="chapter-row"><button onClick={() => setChapter(chapter === 'All chapters' ? 'Chapter 1' : 'All chapters')}>{chapter}<ChevronDown size={14}/></button><span className="language">{transcript.length ? 'Transcript ready' : busy ? 'Loading…' : 'Auto transcript'}</span><button className="tool-button" onClick={() => {setTranscript([]);setTranscriptLoaded(false);}} title="Reload transcript"><RotateCw size={14}/></button></div>
@@ -128,7 +271,17 @@ export function SidePanel() {
     {busy && <section className="status-card"><span className="pulse" />{status}</section>}
     <section className={`content-view ${activeTab.toLowerCase()}`}>
       {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p>{segment.text}</p></article>) : <div className="empty"><BookOpen size={24}/><h2>{transcriptLoaded ? 'Transcript unavailable' : 'Waiting for transcript'}</h2><p>{status}</p></div>
-       : activeTab === 'Summary' ? <><div className="demo-label">PREVIEW · MOCK DATA</div><div className="summary-switch"><button className="selected">Quick Summary</button><button>Detailed Notes</button><button>Study Guide</button></div><article className="summary-card"><h2><Sparkles size={15}/> Executive Overview</h2><p>{transcript.length ? `Transcript loaded with ${transcript.length} readable sections. AI summary will appear here when the LLM connection is enabled.` : 'This video explores its central ideas, supporting evidence, and practical implications. Generate a transcript first, then summarize it here.'}</p></article><article className="summary-card"><h2>Key Takeaways <span>Preview</span></h2><ul><li>Main argument and evidence from the video.</li><li>Important examples, figures, and context.</li><li>Practical implications and open questions.</li></ul></article><article className="summary-card"><h2>Core Chapters</h2>{(transcript.slice(0,4).length ? transcript.slice(0,4) : [{start_seconds:0,text:'Introduction and overview'} as Segment]).map((segment,i)=><div className="chapter-item" key={i}><time>{new Date(segment.start_seconds*1000).toISOString().slice(14,19)}</time><span>{segment.text.slice(0,60)}</span></div>)}</article></>
+       : activeTab === 'Summary' ? <div className="summary-live">
+          <div className="summary-heading"><div><div className="eyebrow">VIDEO INSIGHTS</div><h2>Summary</h2></div><span className="model-chip"><span className="sync-dot"/>LLM · streaming</span></div>
+          <p className="summary-intro">A detailed, transcript-grounded guide to the full video.</p>
+          {summaryPreparing && !transcript.length ? <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Loading video transcript…</strong><span>Once it is ready, the detailed summary will start automatically.</span></div> : !transcript.length ? <div className="empty summary-empty"><BookOpen size={23}/><h2>Transcript needed</h2><p>Could not find a transcript to summarize. Check the transcript tab, then click Summary to try again.</p></div> : <>
+            <div className="summary-actions"><span>{summary ? 'Detailed notes · generated from transcript' : `${transcript.length} transcript sections ready`}</span><button className="primary-action" onClick={() => void generateSummary()} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate detailed summary</>}</button></div>
+            {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span><small>Check LLM_PROVIDER and the matching API key in apps/backend/.env, then restart the API.</small></div>}
+            {summary ? <SummaryMarkdown text={summary}/>: !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The configured provider streams the result as it writes. You can switch providers in the backend configuration.</span></div> : null}
+            {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Reading the transcript…</strong><span>Connecting to the summary model.</span></div>}
+            {summaryBusy && summary && <div className="stream-indicator"><span className="pulse"/>Writing summary…</div>}
+          </>}
+       </div>
        : activeTab === 'Notes' ? <><div className="demo-label">PREVIEW · MOCK DATA</div><textarea className="note-input" placeholder="Leave your thoughts, findings, etc."/><button className="suggest-button"><Sparkles size={14}/> Suggest Highlights</button><h2 className="section-heading">Highlights & Notes</h2><div className="empty"><StickyNote size={24}/><h2>No highlights yet</h2><p>Select transcript text to save a highlight.</p></div></>
        : <><div className="demo-label">PREVIEW · MOCK DATA</div><div className="chat-empty"><MessageCircle size={25}/><h2>Chat about this video</h2><p>Ask anything about this video — answers will be grounded in its transcript.</p><button>What are the key takeaways?</button><button>Explain this in simple terms</button><button>Any counterpoints to consider?</button></div><div className="chat-input"><input placeholder="Ask about this video…" value={chatPrompt} onChange={(e)=>setChatPrompt(e.target.value)}/><button onClick={()=>setChatPrompt('')}>↑</button></div></>}
     </section>

@@ -9,6 +9,11 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     cors_origin_regex: str = r"chrome-extension://.*"
     freetranscript_api_key: str | None = None
+    llm_provider: str = "groq"
+    groq_api_key: str | None = None
+    groq_model: str = "openai/gpt-oss-120b"
+    openrouter_api_key: str | None = None
+    openrouter_model: str = "openai/gpt-oss-20b"
 
 
 settings = Settings()
