@@ -11,25 +11,4 @@ export default defineBackground(() => {
     }
   });
 
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message?.type !== 'NOETIX_OPEN_AND_PROCESS') return;
-
-    const tabId = sender.tab?.id;
-    if (tabId === undefined) {
-      sendResponse({ ok: false, error: 'No active browser tab was found.' });
-      return;
-    }
-
-    void (async () => {
-      try {
-        await chrome.storage.session.set({
-          pendingSource: { url: sender.tab?.url, title: sender.tab?.title, autoProcess: true },
-        });
-        sendResponse({ ok: true, opened: false });
-      } catch {
-        sendResponse({ ok: false, opened: false, error: 'Chrome saved the video, but could not open the panel. Click the Noetix toolbar icon to continue.' });
-      }
-    })();
-    return true;
-  });
 });
