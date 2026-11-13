@@ -1,0 +1,56 @@
+import pytest
+from pydantic import ValidationError
+from sqlalchemy import CheckConstraint, ForeignKeyConstraint, UniqueConstraint
+
+from app.db.base import Base
+from app.db.models import ContentItem, Highlight, IntegrationConnection, RevokedAuthSession, TranscriptSegment
+from app.schemas.library import NotionTargetUpdate
+
+
+def test_application_data_tables_have_explicit_primary_keys():
+    for name, table in Base.metadata.tables.items():
+        if name == "auth.users":
+            continue
+        assert table.primary_key.columns, f"{name} is missing a primary key"
+
+
+def test_youtube_library_constraints_are_declared():
+    content_constraints = {constraint.name for constraint in ContentItem.__table__.constraints}
+    assert "ck_content_items_youtube_only" in content_constraints
+    assert "ck_content_items_youtube_id" in content_constraints
+    assert "uq_content_items_user_source" in content_constraints
+    assert any(isinstance(constraint, ForeignKeyConstraint) and "profiles.id" in str(constraint.elements[0].target_fullname)
+               for constraint in ContentItem.__table__.constraints)
+
+
+def test_owner_scoped_child_tables_use_composite_foreign_keys():
+    for model in (TranscriptSegment, Highlight):
+        assert any(isinstance(constraint, ForeignKeyConstraint) and len(constraint.elements) == 2
+                   for constraint in model.__table__.constraints)
+
+
+def test_integration_connection_is_unique_per_user_and_provider():
+    unique_pairs = {
+        tuple(column.name for column in constraint.columns)
+        for constraint in IntegrationConnection.__table__.constraints
+        if isinstance(constraint, UniqueConstraint)
+    }
+    assert ("user_id", "provider") in unique_pairs
+
+
+def test_revoked_sessions_are_removed_when_account_is_deleted():
+    user_fk = next(foreign_key for foreign_key in RevokedAuthSession.__table__.foreign_keys if foreign_key.parent.name == "user_id")
+    assert user_fk.target_fullname == "profiles.id"
+    assert user_fk.ondelete == "CASCADE"
+
+
+def test_notion_page_identifier_cannot_change_api_path():
+    assert NotionTargetUpdate(page_id="0123456789abcdef0123456789abcdef").page_id
+    with pytest.raises(ValidationError):
+        NotionTargetUpdate(page_id="../../v1/users/12345678901234567890123456789012")
+
+
+def test_domain_checks_are_present():
+    content_checks = {constraint.name for constraint in ContentItem.__table__.constraints if isinstance(constraint, CheckConstraint)}
+    assert "ck_content_items_processing_status" in content_checks
+    assert "ck_content_items_duration_nonnegative" in content_checks
