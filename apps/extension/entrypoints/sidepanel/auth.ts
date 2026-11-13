@@ -1,0 +1,120 @@
+import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+
+export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+export const supabaseConfigured = Boolean(supabaseUrl && supabasePublishableKey);
+export const configuredApiBase = (import.meta.env.VITE_NOETIX_API_BASE as string | undefined) || 'http://127.0.0.1:8000/api/v1';
+
+const storageAccess = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => undefined);
+const extensionStorage = {
+  getItem: async (key: string) => {
+    await storageAccess;
+    const stored = await chrome.storage.local.get(key);
+    return typeof stored[key] === 'string' ? stored[key] as string : null;
+  },
+  setItem: async (key: string, value: string) => { await storageAccess; await chrome.storage.local.set({ [key]: value }); },
+  removeItem: async (key: string) => { await storageAccess; await chrome.storage.local.remove(key); },
+};
+
+export const supabase: SupabaseClient = createClient(
+  supabaseUrl || 'http://127.0.0.1:54321',
+  supabasePublishableKey || 'missing-publishable-key',
+  {
+    auth: {
+      storage: extensionStorage,
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+      flowType: 'pkce',
+    },
+  },
+);
+
+export async function getApiBase() {
+  const { apiBase } = await chrome.storage.local.get({ apiBase: configuredApiBase });
+  return String(apiBase).replace(/\/$/, '');
+}
+
+export async function ensureOriginPermission(url: string) {
+  const origin = `${new URL(url).origin}/*`;
+  if (await chrome.permissions.contains({ origins: [origin] })) return;
+  const granted = await chrome.permissions.request({ origins: [origin] });
+  if (!granted) throw new Error(`Allow access to ${new URL(url).host} in the extension permission prompt.`);
+}
+
+function launchWebAuthFlow(url: string) {
+  return new Promise<string>((resolve, reject) => {
+    chrome.identity.launchWebAuthFlow({ url, interactive: true }, (redirectedTo) => {
+      const error = chrome.runtime.lastError;
+      if (error || !redirectedTo) {
+        reject(new Error(error?.message || 'Sign-in was cancelled.'));
+        return;
+      }
+      resolve(redirectedTo);
+    });
+  });
+}
+
+export async function oauthWithProvider(provider: 'google' | 'apple', options: { link?: boolean } = {}): Promise<Session> {
+  if (!supabaseConfigured || !supabaseUrl) throw new Error('Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in apps/extension/.env, then rebuild the extension.');
+  const apiBase = await getApiBase();
+  await ensureOriginPermission(apiBase);
+  await ensureOriginPermission(supabaseUrl);
+  const redirectTo = chrome.identity.getRedirectURL();
+  const authResult = options.link
+    ? await supabase.auth.linkIdentity({
+        provider,
+        options: { redirectTo, skipBrowserRedirect: true, scopes: provider === 'apple' ? 'name email' : undefined },
+      })
+    : await supabase.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo, skipBrowserRedirect: true, scopes: provider === 'apple' ? 'name email' : undefined },
+      });
+  if (authResult.error) throw authResult.error;
+  const authorizeUrl = authResult.data.url;
+  if (!authorizeUrl) throw new Error(`Could not start ${provider} sign-in.`);
+  const callbackUrl = new URL(await launchWebAuthFlow(authorizeUrl));
+  const callbackError = callbackUrl.searchParams.get('error_description') || callbackUrl.searchParams.get('error');
+  if (callbackError) throw new Error(callbackError);
+  const code = callbackUrl.searchParams.get('code');
+  let session: Session | null = null;
+  if (code) {
+    const result = await supabase.auth.exchangeCodeForSession(code);
+    if (result.error) throw result.error;
+    session = result.data.session;
+  } else {
+    const fragment = new URLSearchParams(callbackUrl.hash.replace(/^#/, ''));
+    const accessToken = fragment.get('access_token');
+    const refreshToken = fragment.get('refresh_token');
+    if (!accessToken || !refreshToken) throw new Error('The provider returned an incomplete sign-in response.');
+    const result = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+    if (result.error) throw result.error;
+    session = result.data.session;
+  }
+  if (!session) throw new Error('Sign-in did not create a session.');
+  return session;
+}
+
+export async function authenticatedFetch(apiBase: string, path: string, init: RequestInit = {}) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Sign in to continue.');
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${session.access_token}`);
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const response = await fetch(`${apiBase.replace(/\/$/, '')}${path}`, { ...init, headers });
+  if (response.status === 401) {
+    const refreshed = await supabase.auth.refreshSession();
+    if (refreshed.error || !refreshed.data.session) {
+      await supabase.auth.signOut({ scope: 'local' });
+      throw new Error('Your session expired. Sign in again.');
+    }
+    headers.set('Authorization', `Bearer ${refreshed.data.session.access_token}`);
+    const retried = await fetch(`${apiBase.replace(/\/$/, '')}${path}`, { ...init, headers });
+    if (retried.status === 401) {
+      await supabase.auth.signOut({ scope: 'local' });
+      throw new Error('Your session is no longer valid. Sign in again.');
+    }
+    return retried;
+  }
+  return response;
+}

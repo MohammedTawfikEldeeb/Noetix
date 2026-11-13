@@ -1,13 +1,12 @@
 from typing import Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, HttpUrl
 
 
 class NotionExportRequest(BaseModel):
-    title: str = Field(min_length=1, max_length=500)
-    source_url: HttpUrl
+    content_id: UUID
     content_type: Literal["summary", "transcript"]
-    content: str = Field(min_length=1, max_length=120_000)
 
 
 class NotionExportResponse(BaseModel):

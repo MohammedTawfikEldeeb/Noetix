@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field, HttpUrl
 
 
@@ -9,4 +11,5 @@ class TranscriptSegment(BaseModel):
 class CreateSummaryRequest(BaseModel):
     video_title: str = Field(default="YouTube video", max_length=500)
     source_url: HttpUrl
+    summary_type: Literal["quick", "detailed"] = "detailed"
     transcript: list[TranscriptSegment] = Field(min_length=1, max_length=5000)

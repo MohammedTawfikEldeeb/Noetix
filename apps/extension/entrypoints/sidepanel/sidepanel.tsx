@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, Sparkles, Search, Download, FileText, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, RefreshCw, WandSparkles, ExternalLink } from 'lucide-react';
+import { BookOpen, Sparkles, Search, Download, FileText, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, RefreshCw, WandSparkles, ExternalLink, Settings2, Send, Trash2 } from 'lucide-react';
+import type { Session } from '@supabase/supabase-js';
+import { AccountSettings } from './AccountSettings';
+import { AuthPanel } from './AuthPanel';
+import { authenticatedFetch, configuredApiBase, supabase } from './auth';
 
 type PageInfo = { url: string; title: string; type: 'youtube' | 'unsupported' };
-type ApiError = { error?: { code?: string; message?: string; retryable?: boolean } };
+type ApiError = { detail?: string; error?: { code?: string; message?: string; retryable?: boolean } };
 type ProcessResult = { transcript_status?: string; warnings?: string[]; content?: string };
 type PanelTab = 'Summary' | 'Transcript' | 'Notes' | 'Chat';
 type Segment = { text: string; start_seconds: number; duration_seconds?: number | null };
@@ -106,17 +110,25 @@ function classify(url: string, title: string): PageInfo {
   }
 }
 
-export function SidePanel() {
+function VideoPanel({ session }: { session: Session }) {
   const [page, setPage] = useState<PageInfo>();
   const [status, setStatus] = useState('Ready when you are.');
   const [busy, setBusy] = useState(false);
-  const [apiBase, setApiBase] = useState('http://127.0.0.1:8000/api/v1');
+  const [apiBase, setApiBase] = useState(configuredApiBase);
   const [activeTab, setActiveTab] = useState<PanelTab>('Transcript');
   const [transcript, setTranscript] = useState<Segment[]>([]);
   const [transcriptLoaded, setTranscriptLoaded] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [chapter, setChapter] = useState('All chapters');
   const [chatPrompt, setChatPrompt] = useState('');
+  const [contentId, setContentId] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Array<{ id: string; body: string }>>([]);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [highlights, setHighlights] = useState<Array<{ id: string; selected_text: string; start_seconds: number | null }>>([]);
+  const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; body: string }>>([]);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [chatBusy, setChatBusy] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [summary, setSummary] = useState('');
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [summaryPreparing, setSummaryPreparing] = useState(false);
@@ -127,16 +139,17 @@ export function SidePanel() {
   const summaryPreparingRef = useRef(false);
 
   useEffect(() => {
-    void chrome.storage.local.get({ apiBase }).then(({ apiBase: saved }) => setApiBase(saved));
+    void chrome.storage.local.get({ apiBase }).then((stored) => setApiBase(String(stored.apiBase ?? apiBase)));
     void chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
       if (tab?.url) setPage(classify(tab.url, tab.title ?? ''));
     });
-    void chrome.storage.session.get('pendingSource').then(async ({ pendingSource }) => {
+    void chrome.storage.session.get('pendingSource').then(async (stored: Record<string, unknown>) => {
+      const pendingSource = stored.pendingSource as { url?: string; title?: string; autoProcess?: boolean } | undefined;
       if (!pendingSource) return;
       if (pendingSource.url) setPage(classify(pendingSource.url, pendingSource.title ?? ''));
       await chrome.storage.session.remove('pendingSource');
       if (pendingSource.autoProcess) {
-        const { apiBase: savedBase } = await chrome.storage.local.get({ apiBase });
+        const { apiBase: savedBase } = await chrome.storage.local.get({ apiBase }) as { apiBase: string };
         setApiBase(savedBase);
         void process(pendingSource.url, savedBase);
       }
@@ -149,11 +162,41 @@ export function SidePanel() {
     setTranscriptLoaded(false);
     setSummary('');
     setSummaryError('');
+    setContentId(null);
+    setNotes([]);
+    setHighlights([]);
+    setChatMessages([]);
+    setConversationId(null);
   }, [page?.url]);
 
   useEffect(() => {
     if (activeTab === 'Transcript' && page?.type === 'youtube' && !transcriptLoaded && !busy) void loadTranscript(page.url, apiBase);
   }, [activeTab, page, transcriptLoaded, busy, apiBase]);
+
+  async function loadSavedContent(videoId: string, base = apiBase) {
+    const response = await authenticatedFetch(base, `/content/youtube/${videoId}`);
+    if (!response.ok) return;
+    const saved = await response.json() as {
+      id: string;
+      summary?: { text: string } | null;
+      notes?: Array<{ id: string; body: string }>;
+      highlights?: Array<{ id: string; selected_text: string; start_seconds: number | null }>;
+      conversations?: Array<{ id: string }>;
+    };
+    setContentId(saved.id);
+    if (saved.summary?.text) setSummary(saved.summary.text);
+    setNotes(saved.notes ?? []);
+    setHighlights(saved.highlights ?? []);
+    const conversation = saved.conversations?.[0];
+    if (conversation) {
+      setConversationId(conversation.id);
+      const history = await authenticatedFetch(base, `/chat/conversations/${conversation.id}`);
+      if (history.ok) {
+        const data = await history.json() as { messages: Array<{ role: 'user' | 'assistant'; body: string }> };
+        setChatMessages(data.messages);
+      }
+    }
+  }
 
   async function process(url = page?.url, base = apiBase) {
     if (!url) return;
@@ -167,8 +210,8 @@ export function SidePanel() {
       if (source.type === 'youtube' && tab?.id !== undefined) {
         try { context = await chrome.tabs.sendMessage(tab.id, { type: 'NOETIX_READ_VIDEO_CONTEXT' }); } catch { /* Transcript UI may not be open. */ }
       }
-      const response = await fetch(`${base.replace(/\/$/, '')}/content/process/stream`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const response = await authenticatedFetch(base, '/content/process/stream', {
+        method: 'POST',
         body: JSON.stringify({ source_type: source.type, url, ...context }),
       });
       if (!response.ok || !response.body) throw new Error(`Request failed (${response.status}).`);
@@ -200,15 +243,15 @@ export function SidePanel() {
     const loadedSegments: Segment[] = [];
     let completed = false;
     try {
-      const response = await fetch(`${base.replace(/\/$/, '')}/transcripts/youtube/${videoId}/stream`);
-      if (!response.ok || !response.body) { const data = await response.json() as ApiError; throw new Error(data.error?.message ?? `Transcript request failed (${response.status}).`); }
+      const response = await authenticatedFetch(base, `/transcripts/youtube/${videoId}/stream`);
+      if (!response.ok || !response.body) { const data = await response.json() as ApiError; throw new Error(data.detail ?? data.error?.message ?? `Transcript request failed (${response.status}).`); }
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
       while (true) {
         const { value, done } = await reader.read(); if (done) break;
         buffer += decoder.decode(value, { stream: true }); const frames = buffer.split('\n\n'); buffer = frames.pop() ?? '';
         for (const frame of frames) {
           const line = frame.split('\n').find((part) => part.startsWith('data: ')); if (!line) continue;
-          const event = JSON.parse(line.slice(6)) as { type: string; stage?: string; message?: string; segments?: Segment[]; data?: { language?: string; segment_count?: number; title?: string } };
+          const event = JSON.parse(line.slice(6)) as { type: string; stage?: string; message?: string; segments?: Segment[]; data?: { content_id?: string; language?: string; segment_count?: number; title?: string } };
           if (event.type === 'stage') setStatus(event.message ?? 'Loading transcript…');
           else if (event.type === 'error') throw new Error(event.message ?? 'Transcript request failed.');
           else if (event.type === 'chunk') {
@@ -219,6 +262,8 @@ export function SidePanel() {
           else if (event.type === 'result') {
             completed = true;
             setTranscriptLoaded(true);
+            if (event.data?.content_id) setContentId(event.data.content_id);
+            void loadSavedContent(videoId, base);
             if (event.data?.title) setPage((current) => current ? { ...current, title: event.data?.title ?? current.title } : current);
             setStatus(`Transcript ready${event.data?.language ? ` · ${event.data.language}` : ''}.`);
           }
@@ -237,13 +282,13 @@ export function SidePanel() {
     if (!page || !sourceTranscript.length || summaryBusy) return;
     setSummary(''); setSummaryError(''); setSummaryBusy(true);
     try {
-      const response = await fetch(`${apiBase.replace(/\/$/, '')}/summaries/stream`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ video_title: displayVideoTitle(page.title), source_url: page.url, transcript: sourceTranscript.map(({ text, start_seconds }) => ({ text, start_seconds })) }),
+      const response = await authenticatedFetch(apiBase, '/summaries/stream', {
+        method: 'POST',
+        body: JSON.stringify({ video_title: displayVideoTitle(page.title), source_url: page.url, summary_type: 'detailed', transcript: sourceTranscript.map(({ text, start_seconds }) => ({ text, start_seconds })) }),
       });
       if (!response.ok || !response.body) {
         const detail = await response.json().catch(() => null) as ApiError | null;
-        throw new Error(detail?.error?.message ?? `Summary request failed (${response.status}).`);
+        throw new Error(detail?.detail ?? detail?.error?.message ?? `Summary request failed (${response.status}).`);
       }
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
       while (true) {
@@ -286,6 +331,63 @@ export function SidePanel() {
       summaryPreparingRef.current = false;
       setSummaryPreparing(false);
     }
+  }
+
+  async function saveNote() {
+    if (!contentId || !noteDraft.trim()) return;
+    try {
+      const response = await authenticatedFetch(apiBase, `/content/${contentId}/notes`, { method: 'POST', body: JSON.stringify({ body: noteDraft.trim() }) });
+      if (!response.ok) throw new Error((await response.json().catch(() => null) as ApiError | null)?.detail ?? `Could not save note (${response.status}).`);
+      const saved = await response.json() as { id: string; body: string };
+      setNotes((current) => [...current, saved]);
+      setNoteDraft('');
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not save note.'); }
+  }
+
+  async function deleteNote(noteId: string) {
+    try {
+      const response = await authenticatedFetch(apiBase, `/content/notes/${noteId}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error(`Could not delete note (${response.status}).`);
+      setNotes((current) => current.filter((note) => note.id !== noteId));
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not delete note.'); }
+  }
+
+  async function saveHighlight(segment: Segment) {
+    if (!contentId) return;
+    try {
+      const response = await authenticatedFetch(apiBase, `/content/${contentId}/highlights`, {
+        method: 'POST', body: JSON.stringify({ selected_text: segment.text, start_seconds: segment.start_seconds }),
+      });
+      if (!response.ok) throw new Error(`Could not save highlight (${response.status}).`);
+      const saved = await response.json() as { id: string };
+      setHighlights((current) => [...current, { id: saved.id, selected_text: segment.text, start_seconds: segment.start_seconds }]);
+      setStatus('Highlight saved.');
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not save highlight.'); }
+  }
+
+  async function deleteHighlight(highlightId: string) {
+    try {
+      const response = await authenticatedFetch(apiBase, `/content/highlights/${highlightId}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error(`Could not delete highlight (${response.status}).`);
+      setHighlights((current) => current.filter((row) => row.id !== highlightId));
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not delete highlight.'); }
+  }
+
+  async function sendChatMessage(body = chatPrompt) {
+    const text = body.trim();
+    if (!contentId || !text || chatBusy) return;
+    setChatBusy(true);
+    setChatPrompt('');
+    try {
+      const response = await authenticatedFetch(apiBase, `/chat/${contentId}/messages`, {
+        method: 'POST', body: JSON.stringify({ conversation_id: conversationId, body: text }),
+      });
+      if (!response.ok) throw new Error((await response.json().catch(() => null) as ApiError | null)?.detail ?? `Chat request failed (${response.status}).`);
+      const result = await response.json() as { conversation_id: string; user_message: string; assistant_message: string };
+      setConversationId(result.conversation_id);
+      setChatMessages((current) => [...current, { role: 'user', body: result.user_message }, { role: 'assistant', body: result.assistant_message }]);
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not send your message.'); }
+    finally { setChatBusy(false); }
   }
 
   function timestamp(seconds: number) {
@@ -392,13 +494,13 @@ export function SidePanel() {
         setExportNotice({ message: `Opening “${safeTitle}” in Obsidian. Allow Chrome to open the app if prompted.` });
       } else {
         handoffWindow = window.open('about:blank', '_blank');
-        const response = await fetch(`${apiBase.replace(/\/$/, '')}/exports/notion`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: displayVideoTitle(page.title), source_url: page.url, content_type: contentType, content: contentForExport(contentType) }),
+        if (!contentId) throw new Error('Load this video transcript before exporting.');
+        const response = await authenticatedFetch(apiBase, '/exports/notion', {
+          method: 'POST', body: JSON.stringify({ content_id: contentId, content_type: contentType }),
         });
-        const result = await response.json().catch(() => null) as { page_url?: string; error?: { message?: string } } | null;
+        const result = await response.json().catch(() => null) as { page_url?: string; detail?: string; error?: { message?: string } } | null;
         if (!response.ok || !result?.page_url) {
-          throw new Error(result?.error?.message ?? `Notion export failed (${response.status}).`);
+          throw new Error(result?.detail ?? result?.error?.message ?? `Notion export failed (${response.status}).`);
         }
         if (handoffWindow) {
           handoffWindow.location.replace(result.page_url);
@@ -416,7 +518,7 @@ export function SidePanel() {
 
   const shownTranscript = transcript.filter((segment) => segment.text.toLowerCase().includes(searchTerm.toLowerCase()));
   return <main className="shell">
-    <header className="topbar"><div className="brand"><span className="mark"><Sparkles size={17} /></span><div><strong>Noetix</strong><small>Understand More. Remember Better.</small></div></div><button className="icon-button" title="Settings" onClick={async () => { const value = window.prompt('Noetix API base URL', apiBase); if (!value) return; try { const parsed = new URL(value); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error(); if (parsed.protocol === 'https:') await chrome.permissions.request({ origins: [`${parsed.origin}/*`] }); await chrome.storage.local.set({ apiBase: value.replace(/\/$/, '') }); setApiBase(value.replace(/\/$/, '')); setStatus('API URL saved.'); } catch { setStatus('Enter a valid HTTP or HTTPS API URL.'); } }}>•••</button></header>
+    <header className="topbar"><div className="brand"><span className="mark"><Sparkles size={17} /></span><div><strong>Noetix</strong><small>Understand More. Remember Better.</small></div></div><button className="account-button" title="Account and connections" onClick={() => setSettingsOpen(true)}><Settings2 size={15}/><span>{session.user.email || session.user.phone || 'Account'}</span></button></header>
     <section className="video-card"><div className="video-thumb"><Play size={17} fill="currentColor" /></div><div className="video-info"><div className="sync-line"><span className="sync-dot" /> {busy ? 'Syncing transcript' : 'YouTube video'} <span className="domain">• youtube.com</span></div><h1>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}</h1><div className="video-url">{page?.url ?? 'Your active video will appear here'}</div></div><button className="icon-button settings" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}>⋯</button></section>
     <nav className="tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => tab === 'Summary' ? void openSummary() : setActiveTab(tab)}><Icon size={14}/>{tab}</button>; })}</nav>
     {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
@@ -426,7 +528,7 @@ export function SidePanel() {
     </>}
     {busy && <section className="status-card"><span className="pulse" />{status}</section>}
     <section className={`content-view ${activeTab.toLowerCase()}`}>
-      {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p>{segment.text}</p></article>) : <div className="empty"><BookOpen size={24}/><h2>{transcriptLoaded ? 'Transcript unavailable' : 'Waiting for transcript'}</h2><p>{status}</p></div>
+      {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p>{segment.text}</p><button className="segment-highlight" title="Save this passage as a highlight" onClick={() => void saveHighlight(segment)}><Sparkles size={12}/>Highlight</button></article>) : <div className="empty"><BookOpen size={24}/><h2>{transcriptLoaded ? 'Transcript unavailable' : 'Waiting for transcript'}</h2><p>{status}</p></div>
        : activeTab === 'Summary' ? <div className="summary-live">
           <div className="summary-heading"><div><div className="eyebrow">VIDEO INSIGHTS</div><h2>Summary</h2></div><span className="model-chip"><span className="sync-dot"/>LLM · streaming</span></div>
           <p className="summary-intro">A detailed, transcript-grounded guide to the full video.</p>
@@ -438,9 +540,35 @@ export function SidePanel() {
             {summaryBusy && summary && <div className="stream-indicator"><span className="pulse"/>Writing summary…</div>}
           </>}
        </div>
-       : activeTab === 'Notes' ? <><div className="demo-label">PREVIEW · MOCK DATA</div><textarea className="note-input" placeholder="Leave your thoughts, findings, etc."/><button className="suggest-button"><Sparkles size={14}/> Suggest Highlights</button><h2 className="section-heading">Highlights & Notes</h2><div className="empty"><StickyNote size={24}/><h2>No highlights yet</h2><p>Select transcript text to save a highlight.</p></div></>
-       : <><div className="demo-label">PREVIEW · MOCK DATA</div><div className="chat-empty"><MessageCircle size={25}/><h2>Chat about this video</h2><p>Ask anything about this video — answers will be grounded in its transcript.</p><button>What are the key takeaways?</button><button>Explain this in simple terms</button><button>Any counterpoints to consider?</button></div><div className="chat-input"><input placeholder="Ask about this video…" value={chatPrompt} onChange={(e)=>setChatPrompt(e.target.value)}/><button onClick={()=>setChatPrompt('')}>↑</button></div></>}
+       : activeTab === 'Notes' ? <>
+          <form className="note-compose" onSubmit={(event) => { event.preventDefault(); void saveNote(); }}><textarea className="note-input" placeholder="Write a note about this video…" value={noteDraft} onChange={(event) => setNoteDraft(event.target.value)}/><button className="primary-action" type="submit" disabled={!contentId || !noteDraft.trim()}><StickyNote size={13}/>Save note</button></form>
+          <h2 className="section-heading">Highlights <span>{highlights.length}</span></h2>
+          {highlights.length ? highlights.map((highlight) => <article className="saved-item highlight-item" key={highlight.id}><p><span>{highlight.start_seconds !== null ? timestamp(highlight.start_seconds) : 'Saved passage'}</span>{highlight.selected_text}</p><button aria-label="Delete highlight" onClick={() => void deleteHighlight(highlight.id)}><Trash2 size={13}/></button></article>) : <div className="empty compact-empty"><Sparkles size={21}/><h2>No highlights yet</h2><p>Use Highlight on a transcript passage to save it here.</p></div>}
+          <h2 className="section-heading">Notes <span>{notes.length}</span></h2>
+          {notes.length ? notes.map((note) => <article className="saved-item" key={note.id}><p>{note.body}</p><button aria-label="Delete note" onClick={() => void deleteNote(note.id)}><Trash2 size={13}/></button></article>) : <p className="settings-help">Your notes will be saved with this video.</p>}
+        </>
+       : <>
+          {!chatMessages.length && <div className="chat-empty"><MessageCircle size={25}/><h2>Chat about this video</h2><p>Ask anything about this video. Answers use its saved transcript.</p><button onClick={() => void sendChatMessage('What are the key takeaways?')}>What are the key takeaways?</button><button onClick={() => void sendChatMessage('Explain this in simple terms.')}>Explain this in simple terms</button><button onClick={() => void sendChatMessage('What counterpoints should I consider?')}>Any counterpoints to consider?</button></div>}
+          {!!chatMessages.length && <div className="chat-history">{chatMessages.map((message, index) => <article className={message.role === 'user' ? 'chat-message user' : 'chat-message assistant'} key={index}><span>{message.role === 'user' ? 'You' : 'Noetix'}</span><p>{message.body}</p></article>)}{chatBusy && <article className="chat-message assistant"><span>Noetix</span><p className="chat-thinking">Thinking…</p></article>}</div>}
+          <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><input aria-label="Ask about this video" placeholder="Ask about this video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form>
+        </>}
     </section>
-    <footer className="footer"><span>NOETIX · YOUTUBE ASSISTANT</span><span>Temporary by default</span></footer>
+    <footer className="footer"><span>NOETIX · YOUTUBE ASSISTANT</span><span>Saved to your account</span></footer>
+    {settingsOpen && <AccountSettings apiBase={apiBase} session={session} onClose={() => setSettingsOpen(false)}/>}
   </main>;
+}
+
+export function SidePanel() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setReady(true);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+  if (!ready) return <main className="auth-loading"><span className="button-spinner"/><span>Loading your account…</span></main>;
+  return session ? <VideoPanel session={session}/> : <AuthPanel/>;
 }

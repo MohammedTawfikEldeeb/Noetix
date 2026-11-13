@@ -3,9 +3,16 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from uuid import UUID
 
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse, StreamingResponse
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
+from app.db.models import ContentItem, Conversation, Highlight, Note, Summary
+from app.schemas.library import HighlightCreate, NoteCreate
 from app.schemas.content import ProcessContentRequest
 from app.schemas.errors import error_payload
 from app.utils.errors import ContentError
@@ -32,7 +39,7 @@ async def process_payload(request: ProcessContentRequest, emit=None) -> dict[str
 
 
 @router.post("/process")
-async def process_content(request: ProcessContentRequest):
+async def process_content(request: ProcessContentRequest, _user: AuthenticatedUser = Depends(get_current_user)):
     try:
         return await process_payload(request)
     except ContentError as error:
@@ -40,7 +47,7 @@ async def process_content(request: ProcessContentRequest):
 
 
 @router.post("/process/stream")
-async def process_content_stream(request: ProcessContentRequest, http_request: Request):
+async def process_content_stream(request: ProcessContentRequest, http_request: Request, _user: AuthenticatedUser = Depends(get_current_user)):
     async def events():
         queue: list[str] = []
 
@@ -65,3 +72,125 @@ async def process_content_stream(request: ProcessContentRequest, http_request: R
             yield sse_event({"type": "error", **error_payload("INTERNAL_ERROR", "Processing failed unexpectedly.")["error"]})
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.get("/library")
+async def list_library(
+    limit: int = 50,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> dict[str, object]:
+    items = list((await db.scalars(
+        select(ContentItem).where(ContentItem.user_id == user.id)
+        .order_by(desc(ContentItem.updated_at)).limit(min(max(limit, 1), 100))
+    )).all())
+    return {"items": [{
+        "id": str(item.id),
+        "video_id": item.source_id,
+        "url": item.source_url,
+        "title": item.title,
+        "author": item.author,
+        "duration_seconds": item.duration_seconds,
+        "processing_status": item.processing_status,
+        "updated_at": item.updated_at.isoformat(),
+    } for item in items]}
+
+
+@router.get("/youtube/{video_id}")
+async def get_youtube_content(
+    video_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> dict[str, object]:
+    item = await db.scalar(select(ContentItem).where(
+        ContentItem.user_id == user.id,
+        ContentItem.source_type == "youtube",
+        ContentItem.source_id == video_id,
+    ))
+    if item is None:
+        raise HTTPException(status_code=404, detail="Video is not in your library.")
+    from app.services.content_store import transcript_for_content
+    transcript, stored_segments = await transcript_for_content(db, item.id, user.id)
+    latest_summary = await db.scalar(
+        select(Summary).where(Summary.user_id == user.id, Summary.content_id == item.id)
+        .order_by(desc(Summary.created_at)).limit(1)
+    )
+    notes = list((await db.scalars(
+        select(Note).where(Note.user_id == user.id, Note.content_id == item.id).order_by(Note.created_at)
+    )).all())
+    highlights = list((await db.scalars(
+        select(Highlight).where(Highlight.user_id == user.id, Highlight.content_id == item.id).order_by(Highlight.created_at)
+    )).all())
+    conversations = list((await db.scalars(
+        select(Conversation).where(Conversation.user_id == user.id, Conversation.content_id == item.id).order_by(desc(Conversation.updated_at))
+    )).all())
+    return {
+        "id": str(item.id), "video_id": item.source_id, "url": item.source_url, "title": item.title,
+        "author": item.author, "processing_status": item.processing_status,
+        "transcript": {
+            "language": transcript.language,
+            "segments": [{"text": row.text, "start_seconds": row.start_seconds, "duration_seconds": row.duration_seconds} for row in stored_segments],
+        } if transcript else None,
+        "summary": {"id": str(latest_summary.id), "type": latest_summary.summary_type, "text": latest_summary.summary_text} if latest_summary else None,
+        "notes": [{"id": str(note.id), "body": note.body, "created_at": note.created_at.isoformat()} for note in notes],
+        "highlights": [{"id": str(row.id), "selected_text": row.selected_text, "note": row.note, "start_seconds": row.start_seconds, "end_seconds": row.end_seconds} for row in highlights],
+        "conversations": [{"id": str(row.id), "title": row.title, "updated_at": row.updated_at.isoformat()} for row in conversations],
+    }
+
+
+@router.post("/{content_id}/notes", status_code=status.HTTP_201_CREATED)
+async def create_note(
+    content_id: UUID,
+    request: NoteCreate,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> dict[str, str]:
+    if await db.scalar(select(ContentItem.id).where(ContentItem.id == content_id, ContentItem.user_id == user.id)) is None:
+        raise HTTPException(status_code=404, detail="Video is not in your library.")
+    note = Note(user_id=user.id, content_id=content_id, body=request.body.strip())
+    db.add(note)
+    await db.flush()
+    return {"id": str(note.id), "body": note.body}
+
+
+@router.delete("/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_note(
+    note_id: UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> None:
+    note = await db.scalar(select(Note).where(Note.id == note_id, Note.user_id == user.id))
+    if note is None:
+        raise HTTPException(status_code=404, detail="Note not found.")
+    await db.delete(note)
+
+
+@router.post("/{content_id}/highlights", status_code=status.HTTP_201_CREATED)
+async def create_highlight(
+    content_id: UUID,
+    request: HighlightCreate,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> dict[str, str]:
+    if await db.scalar(select(ContentItem.id).where(ContentItem.id == content_id, ContentItem.user_id == user.id)) is None:
+        raise HTTPException(status_code=404, detail="Video is not in your library.")
+    if request.end_seconds is not None and request.start_seconds is None:
+        raise HTTPException(status_code=422, detail="A highlight end timestamp requires a start timestamp.")
+    if request.end_seconds is not None and request.start_seconds is not None and request.end_seconds < request.start_seconds:
+        raise HTTPException(status_code=422, detail="The highlight end timestamp must follow its start timestamp.")
+    highlight = Highlight(user_id=user.id, content_id=content_id, **request.model_dump())
+    db.add(highlight)
+    await db.flush()
+    return {"id": str(highlight.id)}
+
+
+@router.delete("/highlights/{highlight_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_highlight(
+    highlight_id: UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> None:
+    highlight = await db.scalar(select(Highlight).where(Highlight.id == highlight_id, Highlight.user_id == user.id))
+    if highlight is None:
+        raise HTTPException(status_code=404, detail="Highlight not found.")
+    await db.delete(highlight)
