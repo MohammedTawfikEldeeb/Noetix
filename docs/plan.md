@@ -316,30 +316,26 @@ Markdown with optional YAML frontmatter, tags, source URL, and created date. MVP
 ## Notion
 Use official OAuth, validate OAuth state, encrypt tokens at rest, let users choose a supported destination, create a page through the official API, and handle rate limits and errors.
 
-# 8. Minimal data model
+# 8. Persistent data model
 
-PostgreSQL is recommended for Notion OAuth credentials and user preferences, not for a permanent knowledge library or temporary processing state.
+The persistence scope was expanded after the initial plan: save each user's YouTube library, transcripts, summary versions, notes, highlights, and video chat history. Supabase Auth remains the source of identity; application data is private to the corresponding `auth.users.id`. See [`database-auth-review.md`](database-auth-review.md) for the schema review and [`auth-and-database-setup.md`](auth-and-database-setup.md) for deployment configuration.
 
-### `integration_connections`
-- `id`
-- `provider`
-- `provider_account_id`
-- `encrypted_access_token`
-- `encrypted_refresh_token` (if applicable)
-- `token_expires_at`
-- `created_at`
-- `updated_at`
+### Identity and integrations
 
-### `user_preferences` (only if accounts/preferences are needed)
-- `id`
-- `user_id`
-- `default_summary_type`
-- `default_export_format`
-- `language`
-- `created_at`
-- `updated_at`
+- `profiles`: one-to-one with Supabase `auth.users`, using the same UUID.
+- `user_preferences`: per-user summary/export preferences.
+- `integration_connections`: per-user Notion OAuth credentials, encrypted at rest, plus the selected destination page.
+- `oauth_states`, `revoked_auth_sessions`, and `auth_rate_limits`: short-lived or security metadata; OAuth state and rate-limit values are hashed.
 
-Do not add permanent transcript, summary, vector, library, or conversation tables unless a validated requirement appears. Temporary files/results should have a configurable expiry.
+### YouTube library
+
+- `content_items`: one row for each video in a user's library; source type is constrained to `youtube`.
+- `transcripts` and ordered `transcript_segments`.
+- Versioned `summaries`, user `notes`, and timestamp-aware `highlights`.
+- `conversations` and ordered `messages` per video.
+- `exports` and `usage_events` for result history and accounting.
+
+All user data tables use forced Row Level Security. Child records carry `user_id` and use composite foreign keys to ensure their parent video or conversation belongs to that same user. The schema uses UUID identifiers, timezone-aware timestamps, explicit checks/uniques, and indexes for library/history access. Vector chunks are deferred until the application adds embedding-based retrieval; chat currently uses the saved transcript as its context.
 
 # 9. Processing pipelines
 
@@ -595,7 +591,7 @@ Keep these configurable until tested:
 - Exact transcription provider.
 - VPS provider and size.
 - Whether user accounts are needed for the first beta.
-- Retention duration for temporary results.
+- Whether to add a configurable retention period for saved library content; by default, user content remains until the account is deleted.
 - Whether Obsidian URI handoff is worthwhile.
 - Whether a separate processing service is needed for a future scale-up.
 
