@@ -6,7 +6,7 @@ export default defineConfig({
     name: 'Noetix',
     description: 'Understand more. Remember better.',
     version: '0.1.0',
-    permissions: ['sidePanel', 'activeTab', 'storage'],
+    permissions: ['sidePanel', 'activeTab', 'storage', 'clipboardWrite'],
     host_permissions: ['http://127.0.0.1:8000/*'],
     optional_host_permissions: ['https://*/*'],
     action: { default_title: 'Open Noetix' },

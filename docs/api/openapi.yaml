@@ -24,7 +24,7 @@ paths:
   /content/process:
     post:
       operationId: processContent
-      summary: Extract and process a YouTube video or webpage
+      summary: Process a YouTube video
       requestBody:
         required: true
         content:
@@ -65,7 +65,7 @@ components:
       additionalProperties: false
       required: [source_type, url]
       properties:
-        source_type: { type: string, enum: [youtube, webpage] }
+        source_type: { type: string, enum: [youtube] }
         url: { type: string, format: uri, maxLength: 2048 }
         language: { type: [string, 'null'], maxLength: 35 }
     ProcessContentResponse:
@@ -77,7 +77,7 @@ components:
           type: object
           required: [source_type, url, title]
           properties:
-            source_type: { type: string, enum: [youtube, webpage] }
+            source_type: { type: string, enum: [youtube] }
             url: { type: string, format: uri }
             title: { type: [string, 'null'] }
             author: { type: [string, 'null'] }

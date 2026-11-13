@@ -4,7 +4,7 @@ from pydantic import BaseModel, HttpUrl
 
 
 class ProcessContentRequest(BaseModel):
-    source_type: Literal["youtube", "webpage"]
+    source_type: Literal["youtube"]
     url: HttpUrl
     language: str | None = None
     title: str | None = None

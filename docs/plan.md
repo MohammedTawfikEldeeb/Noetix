@@ -13,9 +13,9 @@
 
 # 1. Product vision
 
-Noetix turns videos and webpages into structured knowledge users can review and export to the tools they already use.
+Noetix turns YouTube videos into structured knowledge users can review and export to the tools they already use.
 
-A user opens a supported YouTube video or webpage, launches the extension, extracts the content, generates summaries and notes, asks questions, and exports the result to:
+A user opens a YouTube video, launches the extension, retrieves its transcript, generates summaries and notes, asks questions, and exports the result to:
 
 - Notion
 - Obsidian-compatible Markdown
@@ -49,10 +49,6 @@ Noetix is not another note-taking platform or knowledge-management dashboard.
 - Generate chapter markers when supported.
 - Ask questions about the current video.
 - Create manual and AI-generated timestamped notes.
-
-### Later: Web and PDF
-- Select and highlight text on webpages/PDFs.
-- Summarize selected text and create notes from it.
 
 ### Export
 - Download Markdown.
@@ -133,17 +129,15 @@ User opens a YouTube video
 ```
 
 ## Required UI states
-- No supported content detected.
+- No YouTube video detected.
 - Video detected.
-- Webpage detected.
-- Extracting content.
 - Retrieving captions.
 - Transcribing audio.
 - Generating summary.
 - Generating notes.
 - Completed.
 - Transcript unavailable.
-- Unsupported page.
+- Unsupported tab.
 - Network/provider failure.
 - Export in progress/success/failure.
 - Notion not connected.
@@ -165,7 +159,6 @@ The Side Panel should show a local indeterminate processing state while the sync
 - TanStack Query
 - Zod where useful
 
-Responsibilities: detect pages, capture selected text, communicate with background/content scripts, display UI, call backend, show progress, let users edit results, download files, and initiate Notion OAuth.
 
 ## Backend
 - Python 3.12+
@@ -180,8 +173,6 @@ Responsibilities: detect pages, capture selected text, communicate with backgrou
 ## AI/content processing
 - Configurable external LLM provider behind an interface.
 - Configurable hosted Whisper-compatible transcription provider initially.
-- `trafilatura` for webpage extraction.
-- BeautifulSoup/readability utilities where needed.
 - Token-aware chunking for long inputs.
 - Pydantic validation for structured output.
 
@@ -225,7 +216,7 @@ Base path: `/api/v1`
 ## Extraction
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/videos/process` | Process video/webpage content and return the result |
+| POST | `/videos/process` | Process YouTube video content and return the result |
 
 Request:
 
@@ -236,7 +227,7 @@ Request:
 }
 ```
 
-Supported source types: `youtube`, `webpage`.
+Supported source type: `youtube`.
 
 ## Transcript
 | Method | Endpoint | Purpose |
@@ -250,7 +241,7 @@ Supported source types: `youtube`, `webpage`.
 | POST | `/summaries/regenerate` | Regenerate summary |
 | POST | `/insights/generate` | Generate takeaways/concepts |
 | POST | `/chat` | Ask about current content |
-| POST | `/notes/generate` | Generate note from content/selection |
+| POST | `/notes/generate` | Generate note from the transcript |
 | POST | `/notes/format` | Format note |
 
 The chat should use the current source as context. Keep short conversation context in extension state; do not build a permanent conversation-history platform in the MVP.
@@ -381,30 +372,6 @@ Return structured result
 
 Never bypass DRM, access controls, or platform restrictions. If captions are unavailable and permitted audio is not available, explain the limitation.
 
-## Webpage
-
-```text
-Detect webpage
-      |
-Capture URL and supported metadata
-      |
-Validate URL on backend
-      |
-Fetch/process permitted content
-      |
-Extract main content
-      |
-Remove irrelevant HTML
-      |
-Normalize text
-      |
-Generate summary and concepts
-      |
-Return structured result
-```
-
-Protect against SSRF, private IPs, unsafe redirects, and oversized responses.
-
 ## Chat
 
 ```text
@@ -412,7 +379,7 @@ User asks question
        |
 Attach current source context
        |
-Select relevant transcript/page chunks
+Select relevant transcript chunks
        |
 Build bounded prompt
        |
@@ -438,7 +405,6 @@ noetix/
 │   │   ├── features/
 │   │   │   ├── assistant/
 │   │   │   ├── video/
-│   │   │   ├── webpage/
 │   │   │   ├── summary/
 │   │   │   ├── transcript/
 │   │   │   ├── notes/
@@ -521,13 +487,13 @@ Do not expose PostgreSQL publicly. Expose only HTTPS and restricted administrati
 - Inject the YouTube **Summarize** action into the video action area.
 - Open the Chrome Side Panel from the injected action and auto-start processing.
 - Keep the toolbar icon as a manual Side Panel entry point.
-- Detect YouTube and ordinary webpages.
+- Detect YouTube videos.
 - Add API client, configuration, and error handling.
 
-**Deliverable:** extension detects pages and connects to backend.
+**Deliverable:** extension detects YouTube videos and connects to backend.
 
 ## Phase 2 — YouTube transcription foundation
-- Build the YouTube-focused side panel tabs and upload flow.
+- Build the YouTube-focused side panel tabs.
 - Retrieve existing YouTube transcripts through FreeTranscriptAPI and show timestamps in the panel.
 - Stream stage and transcript results to the panel.
 - Display timestamped transcript segments and unavailable/provider error states.
@@ -542,14 +508,13 @@ Do not expose PostgreSQL publicly. Expose only HTTPS and restricted administrati
 - Validate structured outputs.
 - Connect existing Summary UI.
 
-**Deliverable:** video and webpage summaries.
+**Deliverable:** YouTube video summaries.
 
 ## Phase 4 — Transcript and notes
 - Retrieve transcript segments.
 - Add permitted transcription fallback.
 - Implement timestamp navigation.
 - Implement manual and AI notes.
-- Capture selected text.
 - Preserve notes in the current extension session.
 
 **Deliverable:** transcript and notes workflows.
@@ -559,7 +524,7 @@ Do not expose PostgreSQL publicly. Expose only HTTPS and restricted administrati
 - Enforce token/context limits.
 - Implement chat endpoint.
 - Stream responses if useful.
-- Attach timestamp/page references.
+- Attach timestamps to transcript references.
 - Handle insufficient context.
 
 **Deliverable:** grounded chat for current content.
@@ -588,9 +553,9 @@ Do not expose PostgreSQL publicly. Expose only HTTPS and restricted administrati
 **Deliverable:** production backend on the product owner's VPS.
 
 ## Phase 8 — Release
-- Test supported page types.
+- Test supported YouTube video types.
 - Test unavailable captions.
-- Test large webpages and long videos.
+- Test long videos.
 - Test AI provider failures.
 - Test export formats and Notion OAuth.
 - Review extension permissions and privacy policy.
@@ -602,9 +567,9 @@ Do not expose PostgreSQL publicly. Expose only HTTPS and restricted administrati
 
 The MVP must demonstrate that a user can:
 
-1. Open a supported YouTube video or webpage.
+1. Open a supported YouTube video.
 2. Click the injected YouTube Summarize action (or toolbar icon), open the Side Panel, and detect the active content.
-3. Extract the content.
+3. Load the video transcript.
 4. Generate a useful summary and key takeaways.
 5. Read a timestamped transcript when available.
 6. Ask questions grounded in the current source.
@@ -636,6 +601,6 @@ Keep these configurable until tested:
 
 # 15. MVP definition of done
 
-A user can open a video or webpage, extract its content, generate summaries and takeaways, read a transcript when available, ask questions, create notes, and export the result to Markdown, TXT, Notion, or Obsidian-compatible Markdown.
+A user can open a YouTube video, retrieve its transcript, generate summaries and takeaways, read a transcript when available, ask questions, create notes, and export the result to Markdown, TXT, Notion, or Obsidian-compatible Markdown.
 
 The product runs with a FastAPI backend hosted on the product owner's VPS. The first release does not require Celery, Redis, a separate web dashboard, a vector database, or dedicated GPU infrastructure.

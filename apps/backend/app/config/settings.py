@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     openrouter_api_key: str | None = None
     openrouter_model: str = "openai/gpt-oss-20b"
+    notion_api_key: str | None = None
+    notion_parent_page_id: str | None = None
+    notion_api_version: str = "2026-03-11"
 
 
 settings = Settings()

@@ -1,6 +1,6 @@
 # Noetix
 
-Noetix is an AI-powered Chrome extension for understanding videos and webpages.
+Noetix is an AI-powered Chrome extension for understanding YouTube videos.
 
 ## Applications
 

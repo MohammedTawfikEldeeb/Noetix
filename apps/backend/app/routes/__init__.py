@@ -4,9 +4,11 @@ from app.routes.content import router as content_router
 from app.routes.health import router as health_router
 from app.routes.transcripts import router as transcript_router
 from app.routes.summaries import router as summary_router
+from app.routes.exports import router as exports_router
 
 api_router = APIRouter()
 api_router.include_router(health_router)
 api_router.include_router(content_router)
 api_router.include_router(transcript_router)
 api_router.include_router(summary_router)
+api_router.include_router(exports_router)

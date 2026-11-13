@@ -1,13 +1,14 @@
 import asyncio
 import json
 import re
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.schemas.content import ProcessContentRequest
 from app.schemas.errors import error_payload
-from app.services.content import ContentError, extract_webpage
+from app.utils.errors import ContentError
 from app.utils.sse import sse_event
 
 router = APIRouter(prefix="/content", tags=["content"])
@@ -17,11 +18,9 @@ async def process_payload(request: ProcessContentRequest, emit=None) -> dict[str
     url = str(request.url)
     if emit:
         await emit("detecting_source", "Checking the source URL")
-    if request.source_type == "webpage":
-        if emit:
-            await emit("extracting_content", "Fetching and extracting the webpage")
-        extracted = await extract_webpage(url)
-        return {"source": {"source_type": "webpage", "url": url, "title": extracted["title"] or request.title, "author": extracted["author"], "duration_seconds": None}, "content": extracted["content"], "transcript_status": "not_applicable", "transcript": [], "warnings": []}
+    hostname = (urlsplit(url).hostname or "").lower().rstrip(".")
+    if hostname != "youtu.be" and hostname != "youtube.com" and not hostname.endswith(".youtube.com"):
+        raise ContentError("INVALID_YOUTUBE_URL", "Provide a YouTube video URL.")
     match = re.search(r"(?:v=|youtu\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})", url)
     if not match:
         raise ContentError("INVALID_YOUTUBE_URL", "Provide a YouTube video URL.")
