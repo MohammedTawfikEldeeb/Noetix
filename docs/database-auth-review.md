@@ -2,7 +2,7 @@
 
 ## Findings
 
-The initial written design in [`docs/plan.md`](plan.md) kept only user preferences and integration credentials in Postgres, and explicitly deferred transcripts, summaries, notes, and conversations. The Figma architecture board also shows a `USERS` table with password hashes and a permanent YouTube content library (`CONTENT_ITEMS`, `TRANSCRIPTS`, `SUMMARIES`, `NOTES`, `HIGHLIGHTS`, `CONVERSATIONS`, and `MESSAGES`).
+The initial written design in [`docs/plan.md`](plan.md) kept only user preferences and integration credentials in Postgres, and explicitly deferred transcripts, summaries, notes, and conversations. The [Figma architecture board](https://www.figma.com/board/sAWz0PMBj2Pv0gyzhgj4B9/AI-Knowledge-Assistant-%E2%80%94-Product-Architecture?node-id=0-1&p=f&t=xZLWNw0b720eR6qb-0) also shows a `USERS` table with password hashes and a permanent YouTube content library (`CONTENT_ITEMS`, `TRANSCRIPTS`, `SUMMARIES`, `NOTES`, `HIGHLIGHTS`, `CONVERSATIONS`, and `MESSAGES`).
 
 The current implementation had outgrown both descriptions: it had no SQLAlchemy data models or Alembic migrations, the API accepted content without authentication, and Notion used one server-wide token and parent page. The extension's Notes and Chat tabs were placeholders. The user confirmed that content and chat history should persist, so the revised schema below stores user-owned YouTube records.
 
