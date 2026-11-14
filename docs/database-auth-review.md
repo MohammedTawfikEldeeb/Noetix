@@ -37,7 +37,7 @@ The current implementation had outgrown both descriptions: it had no SQLAlchemy 
 - `revoked_auth_sessions`: HMAC-hashed Supabase session IDs for immediate backend logout enforcement.
 - `auth_rate_limits`: HMAC-hashed phone/IP buckets for OTP send and verify limits.
 
-Supabase retains ownership of `auth.users`, `auth.identities`, and `auth.sessions`. A database trigger provisions the matching profile on signup. Sign-in methods are Google OAuth, Sign in with Apple, and phone SMS OTP only. Multiple identities link to one Supabase user using Supabase Auth identity linking; no application identity table is needed.
+Supabase retains ownership of `auth.users`, `auth.identities`, and `auth.sessions`. A database trigger provisions the matching profile on signup. Supported sign-in methods are Google OAuth and phone SMS OTP only. Multiple identities link to one Supabase user using Supabase Auth identity linking; no application identity table is needed.
 
 ## Auth and access model
 
@@ -46,13 +46,13 @@ Supabase retains ownership of `auth.users`, `auth.identities`, and `auth.session
 3. The backend verifies the signature against Supabase JWKS (or the configured legacy HS256 key), issuer, audience, expiration, UUID subject/session, and authenticated role.
 4. The backend opens a transaction as the restricted `noetix_runtime` Postgres role and sets transaction-local JWT subject claims. `auth.uid()` drives forced RLS on user tables.
 5. API queries also filter by the authenticated user, and composite owner foreign keys protect child rows. The service-role/secret key is used only by backend account administration and is never bundled into the extension.
-6. Logout revokes the hashed session in the application database before asking Supabase to end the session. Account deletion requires recent authentication; Apple identities also require provider token revocation, and deleting `auth.users` cascades through application data.
+6. Logout revokes the hashed session in the application database before asking Supabase to end the session. Account deletion requires recent authentication, and deleting `auth.users` cascades through application data.
 
 OTP sends are limited to 3 per phone and 20 per source IP per 15 minutes; verification is limited to 6 per phone and 40 per source IP. Supabase's native limits remain enabled. Raw phone numbers are normalized to E.164 before being sent to Supabase; raw OTPs and passwords are never stored.
 
 ## Known boundaries
 
-- Supabase/Google/Apple/SMS provider credentials and callback URLs must be configured in the target Supabase project before sign-in can work.
+- Supabase/Google/SMS provider credentials and callback URLs must be configured in the target Supabase project before sign-in can work.
 - The backend's local migration tests use a minimal `auth.users`/`auth.uid()` fixture; deploy migrations against a real Supabase project only after reviewing its managed Auth schema and backup policy.
 - CAPTCHA is supported as a backend requirement flag, but the extension does not yet render a CAPTCHA challenge. Leave `SUPABASE_CAPTCHA_REQUIRED=false` until a challenge UI/provider is configured; rely on the built-in and database OTP limits in the meantime.
 - Production CORS should contain the exact Chrome extension origin, and production runtime traffic must use TLS.

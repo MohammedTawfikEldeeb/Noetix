@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Apple, Phone, ShieldCheck } from 'lucide-react';
+import { Phone, ShieldCheck } from 'lucide-react';
 import { authenticatedFetch, ensureOriginPermission, getApiBase, oauthWithProvider, supabase, supabaseConfigured, supabaseUrl } from './auth';
 
 type ErrorShape = { detail?: string; message?: string };
@@ -51,7 +51,7 @@ export function AuthPanel() {
     finally { setBusy(false); }
   }
 
-  async function social(provider: 'google' | 'apple') {
+  async function social(provider: 'google') {
     setBusy(true); setError(''); setNotice('');
     try {
       await oauthWithProvider(provider);
@@ -87,9 +87,6 @@ export function AuthPanel() {
       {!supabaseConfigured && <div className="auth-alert">Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> in <code>apps/extension/.env</code>, then rebuild.</div>}
       <button className="auth-provider" onClick={() => void social('google')} disabled={busy || !supabaseConfigured}>
         <span className="google-mark">G</span>Continue with Google
-      </button>
-      <button className="auth-provider" onClick={() => void social('apple')} disabled={busy || !supabaseConfigured}>
-        <Apple size={17} fill="currentColor"/>Continue with Apple
       </button>
       <div className="auth-divider"><span/>or use your phone<span/></div>
       {!otpSent ? <form onSubmit={(event) => { event.preventDefault(); void signInWithPhone(); }}>

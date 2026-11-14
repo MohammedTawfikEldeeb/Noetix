@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Apple, Check, ExternalLink, Link2, LogOut, Phone, RefreshCw, Settings2, ShieldAlert, X } from 'lucide-react';
+import { Check, ExternalLink, Link2, LogOut, Phone, RefreshCw, Settings2, ShieldAlert, X } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { authenticatedFetch, oauthWithProvider, supabase } from './auth';
 
@@ -24,7 +24,6 @@ export function AccountSettings({ apiBase, session, onClose }: { apiBase: string
   const [error, setError] = useState('');
   const providers = new Set((session.user.identities ?? []).map((identity) => identity.provider));
   const phoneNumber = session.user.phone || String(session.user.identities?.find((identity) => identity.provider === 'phone')?.identity_data?.phone || '');
-  const appleLinked = providers.has('apple');
   const googleLinked = providers.has('google');
   const phoneLinked = Boolean(session.user.phone || providers.has('phone'));
 
@@ -72,17 +71,17 @@ export function AccountSettings({ apiBase, session, onClose }: { apiBase: string
     });
   }
 
-  async function unlink(provider: 'google' | 'apple') {
+  async function unlink(provider: 'google') {
     await withBusy(async () => {
       const identity = session.user.identities?.find((candidate) => candidate.provider === provider);
       if (!identity) throw new Error(`No ${provider} identity is linked to this account.`);
       const result = await supabase.auth.unlinkIdentity(identity);
       if (result.error) throw result.error;
-      setNotice(`${provider === 'google' ? 'Google' : 'Apple'} identity disconnected.`);
+      setNotice('Google identity disconnected.');
     });
   }
 
-  async function link(provider: 'google' | 'apple') {
+  async function link(provider: 'google') {
     await withBusy(async () => { await oauthWithProvider(provider, { link: true }); });
   }
 
@@ -120,7 +119,7 @@ export function AccountSettings({ apiBase, session, onClose }: { apiBase: string
     await withBusy(async () => {
       const response = await authenticatedFetch(apiBase, '/auth/account', {
         method: 'DELETE',
-        body: JSON.stringify({ confirmation: 'DELETE', apple_access_token: appleLinked ? session.provider_token : undefined }),
+        body: JSON.stringify({ confirmation: 'DELETE' }),
       });
       if (!response.ok) throw new Error(await readError(response));
       await supabase.auth.signOut();
@@ -173,11 +172,7 @@ export function AccountSettings({ apiBase, session, onClose }: { apiBase: string
       <header className="settings-header"><div><span className="settings-kicker">NOETIX SETTINGS</span><h2 id="settings-heading"><Settings2 size={16}/>Account and connections</h2></div><button className="icon-button" aria-label="Close settings" onClick={onClose}><X size={17}/></button></header>
       <div className="settings-scroll">
         <section className="settings-section"><h3>Signed in</h3><p className="settings-identity">{session.user.email || session.user.phone || session.user.id}</p><div className="settings-provider-list">
-          {(['google', 'apple'] as const).map((provider) => {
-            const linked = provider === 'google' ? googleLinked : appleLinked;
-            const Icon = provider === 'apple' ? Apple : Link2;
-            return <div className="settings-row" key={provider}><span><Icon size={14}/>{provider === 'google' ? 'Google' : 'Apple'}{linked && <Check size={13}/>}</span><button onClick={() => void (linked ? unlink(provider) : link(provider))} disabled={busy}>{linked ? 'Disconnect' : 'Connect'}</button></div>;
-          })}
+          <div className="settings-row"><span><Link2 size={14}/>Google{googleLinked && <Check size={13}/>}</span><button onClick={() => void (googleLinked ? unlink('google') : link('google'))} disabled={busy}>{googleLinked ? 'Disconnect' : 'Connect'}</button></div>
           <div className="settings-row"><span><Phone size={14}/>{phoneLinked ? session.user.phone || 'Phone linked' : 'Phone number'}</span>{!phoneLinked && <span className="settings-add-label">Add below</span>}</div>
         </div>
         {!phoneLinked && phoneStage === 'idle' && <form className="settings-inline-form" onSubmit={(event) => { event.preventDefault(); void sendPhoneLink(); }}><input type="tel" autoComplete="tel" placeholder="+1 555 123 4567" value={phone} onChange={(event) => setPhone(event.target.value)} required/><button disabled={busy || !phone.trim()}>Send code</button></form>}
@@ -191,7 +186,7 @@ export function AccountSettings({ apiBase, session, onClose }: { apiBase: string
           <button className="settings-secondary" onClick={() => void withBusy(loadNotion)} disabled={busy}><RefreshCw size={13}/>Refresh pages</button>
         </> : <><p className="settings-help">Connect your own Notion workspace. Your token stays encrypted in the Noetix backend.</p><button className="settings-primary" onClick={() => void connectNotion()} disabled={busy}><ExternalLink size={14}/>Connect Notion</button></>}</section>
 
-        <section className="settings-section danger-zone"><h3><ShieldAlert size={14}/>Account deletion</h3><p className="settings-help">Deleting your account removes your Noetix library and disconnects saved integrations. Reauthenticate if your sign-in was more than five minutes ago.</p>{appleLinked && <button className="settings-secondary" onClick={() => void withBusy(async () => { await oauthWithProvider('apple'); setNotice('Apple sign-in refreshed. You can now delete your account.'); })} disabled={busy}>Reauthenticate with Apple</button>}{!appleLinked && googleLinked && <button className="settings-secondary" onClick={() => void withBusy(async () => { await oauthWithProvider('google'); setNotice('Google sign-in refreshed. You can now delete your account.'); })} disabled={busy}>Reauthenticate with Google</button>}{!appleLinked && !googleLinked && phoneLinked && reauthPhoneStage === 'idle' && <button className="settings-secondary" onClick={() => void sendPhoneReauth()} disabled={busy}>Send phone reauthentication code</button>}{reauthPhoneStage === 'code' && <form className="settings-inline-form" onSubmit={(event) => void verifyPhoneReauth(event)}><input inputMode="numeric" autoComplete="one-time-code" placeholder="SMS code" value={reauthCode} onChange={(event) => setReauthCode(event.target.value)} required/><button disabled={busy || reauthCode.length < 4}>Verify</button></form>}<button className="settings-delete" onClick={() => void deleteAccount()} disabled={busy}>Delete my account</button></section>
+        <section className="settings-section danger-zone"><h3><ShieldAlert size={14}/>Account deletion</h3><p className="settings-help">Deleting your account removes your Noetix library and disconnects saved integrations. Reauthenticate if your sign-in was more than five minutes ago.</p>{googleLinked && <button className="settings-secondary" onClick={() => void withBusy(async () => { await oauthWithProvider('google'); setNotice('Google sign-in refreshed. You can now delete your account.'); })} disabled={busy}>Reauthenticate with Google</button>}{!googleLinked && phoneLinked && reauthPhoneStage === 'idle' && <button className="settings-secondary" onClick={() => void sendPhoneReauth()} disabled={busy}>Send phone reauthentication code</button>}{reauthPhoneStage === 'code' && <form className="settings-inline-form" onSubmit={(event) => void verifyPhoneReauth(event)}><input inputMode="numeric" autoComplete="one-time-code" placeholder="SMS code" value={reauthCode} onChange={(event) => setReauthCode(event.target.value)} required/><button disabled={busy || reauthCode.length < 4}>Verify</button></form>}<button className="settings-delete" onClick={() => void deleteAccount()} disabled={busy}>Delete my account</button></section>
         <button className="settings-signout" onClick={() => void signOut()} disabled={busy}><LogOut size={14}/>Sign out</button>
         {notice && <p className="settings-notice" role="status">{notice}</p>}{error && <p className="settings-error" role="alert">{error}</p>}
       </div>

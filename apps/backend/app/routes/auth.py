@@ -32,7 +32,6 @@ class PhoneOtpVerifyRequest(PhoneOtpRequest):
 
 class DeleteAccountRequest(BaseModel):
     confirmation: Literal["DELETE"]
-    apple_access_token: str | None = Field(default=None, max_length=8192)
 
 
 def normalize_phone(value: str) -> str:
@@ -173,7 +172,7 @@ async def get_me(
 async def record_login_event(user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, str]:
     app_metadata = user.claims.get("app_metadata")
     auth_method = app_metadata.get("provider") if isinstance(app_metadata, dict) else "unknown"
-    if auth_method not in {"google", "apple", "phone"}:
+    if auth_method not in {"google", "phone"}:
         auth_method = "unknown"
     logger.info("auth.login", extra={"user_id": str(user.id), "auth_method": auth_method})
     return {"status": "active"}
@@ -218,23 +217,6 @@ async def _supabase_admin_request(method: str, path: str) -> dict[str, object]:
         raise HTTPException(status_code=503, detail="Could not complete account deletion.") from error
 
 
-async def _revoke_apple_token(token: str) -> None:
-    if not settings.apple_client_id or not settings.apple_client_secret:
-        raise HTTPException(status_code=503, detail="Sign in with Apple revocation is not configured.")
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=3)) as client:
-            response = await client.post(
-                "https://appleid.apple.com/auth/revoke",
-                data={"client_id": settings.apple_client_id, "client_secret": settings.apple_client_secret, "token": token, "token_type_hint": "access_token"},
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-            )
-        if response.is_error:
-            raise HTTPException(status_code=503, detail="Could not revoke Sign in with Apple access.")
-    except httpx.HTTPError as error:
-        logger.exception("auth.apple_revocation_unavailable")
-        raise HTTPException(status_code=503, detail="Could not revoke Sign in with Apple access.") from error
-
-
 @router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
     request: DeleteAccountRequest,
@@ -243,15 +225,5 @@ async def delete_account(
     auth_time = int(user.claims.get("auth_time", 0))
     if datetime.now(UTC).timestamp() - auth_time > 300:
         raise HTTPException(status_code=401, detail="Reauthenticate before deleting your account.")
-    supabase_user = await _supabase_admin_request("GET", f"admin/users/{user.id}")
-    user_data = supabase_user.get("user", supabase_user)
-    identities = user_data.get("identities") if isinstance(user_data, dict) else None
-    if not isinstance(identities, list):
-        raise HTTPException(status_code=503, detail="Could not verify account sign-in identities before deletion.")
-    has_apple = any(isinstance(identity, dict) and identity.get("provider") == "apple" for identity in identities)
-    if has_apple:
-        if not request.apple_access_token:
-            raise HTTPException(status_code=422, detail="Sign in with Apple again before deleting this account.")
-        await _revoke_apple_token(request.apple_access_token)
     await _supabase_admin_request("DELETE", f"admin/users/{user.id}")
-    logger.info("auth.account_deleted", extra={"user_id": str(user.id), "apple_identity": has_apple})
+    logger.info("auth.account_deleted", extra={"user_id": str(user.id)})

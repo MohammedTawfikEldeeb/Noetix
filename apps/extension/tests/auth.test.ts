@@ -21,7 +21,8 @@ describe('Supabase social sign-in', () => {
     installChromeMock('https://test-extension.chromiumapp.org/?code=oauth-code');
   });
 
-  it.each(['google', 'apple'] as const)('completes the %s OAuth callback and exchanges its PKCE code', async (provider) => {
+  it('completes Google OAuth and exchanges its PKCE code', async () => {
+    const provider = 'google';
     installChromeMock('https://test-extension.chromiumapp.org/?code=oauth-code');
     const startOAuth = vi.spyOn(supabase.auth, 'signInWithOAuth').mockResolvedValue({
       data: { provider, url: 'https://noetix-test.supabase.co/auth/v1/authorize?provider=' + provider },

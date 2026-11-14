@@ -55,7 +55,7 @@ function launchWebAuthFlow(url: string) {
   });
 }
 
-export async function oauthWithProvider(provider: 'google' | 'apple', options: { link?: boolean } = {}): Promise<Session> {
+export async function oauthWithProvider(provider: 'google', options: { link?: boolean } = {}): Promise<Session> {
   if (!supabaseConfigured || !supabaseUrl) throw new Error('Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in apps/extension/.env, then rebuild the extension.');
   const apiBase = await getApiBase();
   await ensureOriginPermission(apiBase);
@@ -64,11 +64,11 @@ export async function oauthWithProvider(provider: 'google' | 'apple', options: {
   const authResult = options.link
     ? await supabase.auth.linkIdentity({
         provider,
-        options: { redirectTo, skipBrowserRedirect: true, scopes: provider === 'apple' ? 'name email' : undefined },
+      options: { redirectTo, skipBrowserRedirect: true },
       })
     : await supabase.auth.signInWithOAuth({
         provider,
-        options: { redirectTo, skipBrowserRedirect: true, scopes: provider === 'apple' ? 'name email' : undefined },
+      options: { redirectTo, skipBrowserRedirect: true },
       });
   if (authResult.error) throw authResult.error;
   const authorizeUrl = authResult.data.url;

@@ -128,7 +128,7 @@ async def test_supabase_secret_key_uses_apikey_header_only(monkeypatch):
     assert sent["headers"] == {"apikey": "sb_secret_test_only"}
 
 
-def test_apple_account_deletion_revokes_provider_token(monkeypatch):
+def test_account_deletion_removes_supabase_user(monkeypatch):
     user_id = uuid4()
     session_id = uuid4()
     now = int(datetime.now(UTC).timestamp())
@@ -142,49 +142,17 @@ def test_apple_account_deletion_revokes_provider_token(monkeypatch):
 
     async def admin_request(method: str, path: str):
         calls.append((method, path))
-        if method == "GET":
-            return {"id": str(user_id), "identities": [{"provider": "apple"}]}
         return {}
 
-    async def revoke(token: str):
-        calls.append(("REVOKE", token))
-
     monkeypatch.setattr(auth_routes, "_supabase_admin_request", admin_request)
-    monkeypatch.setattr(auth_routes, "_revoke_apple_token", revoke)
     try:
         response = TestClient(app).request(
-            "DELETE", "/api/v1/auth/account", json={"confirmation": "DELETE", "apple_access_token": "apple-provider-token"},
+            "DELETE", "/api/v1/auth/account", json={"confirmation": "DELETE"},
         )
     finally:
         app.dependency_overrides.pop(get_current_user, None)
     assert response.status_code == 204
-    assert calls[0] == ("GET", f"admin/users/{user_id}")
-    assert ("REVOKE", "apple-provider-token") in calls
-    assert calls[-1] == ("DELETE", f"admin/users/{user_id}")
-
-
-def test_account_deletion_fails_closed_when_provider_identities_are_missing(monkeypatch):
-    user_id = uuid4()
-    now = int(datetime.now(UTC).timestamp())
-    user = AuthenticatedUser(
-        id=user_id,
-        claims={"sub": str(user_id), "session_id": str(uuid4()), "auth_time": now, "exp": now + 300},
-        access_token="supabase-token",
-    )
-    app.dependency_overrides[get_current_user] = lambda: user
-    calls: list[tuple[str, str]] = []
-
-    async def admin_request(method: str, path: str):
-        calls.append((method, path))
-        return {"id": str(user_id)}
-
-    monkeypatch.setattr(auth_routes, "_supabase_admin_request", admin_request)
-    try:
-        response = TestClient(app).request("DELETE", "/api/v1/auth/account", json={"confirmation": "DELETE"})
-    finally:
-        app.dependency_overrides.pop(get_current_user, None)
-    assert response.status_code == 503
-    assert calls == [("GET", f"admin/users/{user_id}")]
+    assert calls == [("DELETE", f"admin/users/{user_id}")]
 
 
 @pytest.mark.asyncio

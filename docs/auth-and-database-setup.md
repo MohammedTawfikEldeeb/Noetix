@@ -2,7 +2,7 @@
 
 ## 1. Configure Supabase Auth
 
-Create a Supabase Cloud project. In **Authentication → Sign-in / Providers**, enable Google, Apple, and Phone; disable password/email and every provider that Noetix does not support. Configure manual identity linking so a signed-in user can connect Google, Apple, or a verified phone to the same account. Supabase stores the identities in `auth.users`/`auth.identities`; Noetix stores only the profile UUID and application data.
+Create a Supabase Cloud project. In **Authentication → Sign-in / Providers**, enable Google and Phone; disable Apple, password/email, and every provider that Noetix does not support. Configure manual identity linking so a signed-in user can connect Google or a verified phone to the same account. Supabase stores the identities in `auth.users`/`auth.identities`; Noetix stores only the profile UUID and application data.
 
 Set a short access-token lifetime (one hour is a reasonable starting point). The API verifies issuer, audience, signature, expiry, role, and session UUID on every request, and checks its session revocation table; after sign-out, a copied access token is rejected. Do not log or copy bearer tokens.
 
@@ -13,19 +13,11 @@ Set a short access-token lifetime (one hour is a reasonable starting point). The
 3. Add Supabase's callback URL (`https://<project-ref>.supabase.co/auth/v1/callback`) as an authorized redirect URI in Google Cloud.
 4. Add the Chrome extension callback to Supabase's **Additional Redirect URLs**. The extension obtains its exact value from `chrome.identity.getRedirectURL()`; it looks like `https://<extension-id>.chromiumapp.org/`. Configure separate development and production extension IDs.
 
-### Apple
-
-1. In Apple Developer, create a Sign in with Apple Services ID and enable it for your app.
-2. Set Supabase's callback URL (`https://<project-ref>.supabase.co/auth/v1/callback`) as the Services ID return URL and configure the required domain.
-3. Add the Services ID, Apple Team ID, Key ID, and private key to Supabase's Apple provider settings.
-4. Add the extension's `chrome.identity.getRedirectURL()` value to Supabase's allowed redirect URLs.
-5. Set `APPLE_CLIENT_ID` to the Services ID and `APPLE_CLIENT_SECRET` to a current Apple client secret in the backend environment. The backend uses these only to revoke Apple authorization during account deletion. Rotate the Apple client secret before it expires.
-
 ### Phone OTP
 
 Enable Phone in Supabase Auth, configure an SMS provider and its credentials, and set its OTP message template. Keep Supabase's built-in phone OTP limits enabled. The backend also limits each normalized phone to 3 sends and 6 verifications per 15 minutes, and each source IP to 20 sends and 40 verifications per 15 minutes. If you enable Supabase CAPTCHA, first add a CAPTCHA challenge to the extension; the current extension does not render one, so keep `SUPABASE_CAPTCHA_REQUIRED=false` until that UI exists.
 
-Supabase provider setup references: [Google](https://supabase.com/docs/guides/auth/social-login/auth-google), [Apple](https://supabase.com/docs/guides/auth/social-login/auth-apple), [Phone OTP](https://supabase.com/docs/guides/auth/phone-login), and [identity linking](https://supabase.com/docs/guides/auth/auth-identity-linking).
+Supabase provider setup references: [Google](https://supabase.com/docs/guides/auth/social-login/auth-google), [Phone OTP](https://supabase.com/docs/guides/auth/phone-login), and [identity linking](https://supabase.com/docs/guides/auth/auth-identity-linking).
 
 ## 2. Configure extension and backend environment
 

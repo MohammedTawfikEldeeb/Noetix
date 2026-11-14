@@ -1,6 +1,6 @@
 # Noetix backend
 
-FastAPI API for the YouTube assistant extension. It uses Supabase Auth for Google, Apple, and phone OTP sign-in, and Supabase Cloud Postgres for user-owned video and chat history.
+FastAPI API for the YouTube assistant extension. It uses Supabase Auth for Google and phone OTP sign-in, and Supabase Cloud Postgres for user-owned video and chat history.
 
 ## Local setup
 
