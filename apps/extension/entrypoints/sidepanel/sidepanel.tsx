@@ -173,9 +173,9 @@ function VideoPanel({ session }: { session: Session }) {
     if (activeTab === 'Transcript' && page?.type === 'youtube' && !transcriptLoaded && !busy) void loadTranscript(page.url, apiBase);
   }, [activeTab, page, transcriptLoaded, busy, apiBase]);
 
-  async function loadSavedContent(videoId: string, base = apiBase) {
+  async function loadSavedContent(videoId: string, base = apiBase): Promise<string | null> {
     const response = await authenticatedFetch(base, `/content/youtube/${videoId}`);
-    if (!response.ok) return;
+    if (!response.ok) return null;
     const saved = await response.json() as {
       id: string;
       summary?: { text: string } | null;
@@ -196,6 +196,7 @@ function VideoPanel({ session }: { session: Session }) {
         setChatMessages(data.messages);
       }
     }
+    return saved.summary?.text ?? null;
   }
 
   async function process(url = page?.url, base = apiBase) {
@@ -278,13 +279,13 @@ function VideoPanel({ session }: { session: Session }) {
     finally { if (transcriptLoadPromise.current === request) transcriptLoadPromise.current = null; }
   }
 
-  async function generateSummary(sourceTranscript = transcript) {
+  async function generateSummary(sourceTranscript = transcript, forceRegenerate = false) {
     if (!page || !sourceTranscript.length || summaryBusy) return;
     setSummary(''); setSummaryError(''); setSummaryBusy(true);
     try {
       const response = await authenticatedFetch(apiBase, '/summaries/stream', {
         method: 'POST',
-        body: JSON.stringify({ video_title: displayVideoTitle(page.title), source_url: page.url, summary_type: 'detailed', transcript: sourceTranscript.map(({ text, start_seconds }) => ({ text, start_seconds })) }),
+        body: JSON.stringify({ video_title: displayVideoTitle(page.title), source_url: page.url, summary_type: 'detailed', force_regenerate: forceRegenerate, transcript: sourceTranscript.map(({ text, start_seconds }) => ({ text, start_seconds })) }),
       });
       if (!response.ok || !response.body) {
         const detail = await response.json().catch(() => null) as ApiError | null;
@@ -319,6 +320,14 @@ function VideoPanel({ session }: { session: Session }) {
     setSummaryPreparing(true);
     setSummaryError('');
     try {
+      const videoId = new URL(page.url).searchParams.get('v') ?? page.url.match(/(?:youtu\.be\/|shorts\/|embed\/)([\w-]{11})/)?.[1];
+      if (videoId) {
+        const savedSummary = await loadSavedContent(videoId, apiBase);
+        if (savedSummary) {
+          setSummary(savedSummary);
+          return;
+        }
+      }
       const transcriptForSummary = transcriptLoadPromise.current
         ? await transcriptLoadPromise.current
         : transcript.length ? transcript : await loadTranscript(page.url, apiBase);
@@ -533,7 +542,7 @@ function VideoPanel({ session }: { session: Session }) {
           <div className="summary-heading"><div><div className="eyebrow">VIDEO INSIGHTS</div><h2>Summary</h2></div><span className="model-chip"><span className="sync-dot"/>LLM · streaming</span></div>
           <p className="summary-intro">A detailed, transcript-grounded guide to the full video.</p>
           {summaryPreparing && !transcript.length ? <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Loading video transcript…</strong><span>Once it is ready, the detailed summary will start automatically.</span></div> : !transcript.length ? <div className="empty summary-empty"><BookOpen size={23}/><h2>Transcript needed</h2><p>Could not find a transcript to summarize. Check the transcript tab, then click Summary to try again.</p></div> : <>
-            <div className="summary-actions"><span>{summary ? 'Detailed notes · generated from transcript' : `${transcript.length} transcript sections ready`}</span><div className="summary-action-buttons">{summary && <ExportMenu contentType="summary" disabled={summaryBusy || summaryPreparing} exporting={exporting} onExport={exportContent}/>}<button className="primary-action" onClick={() => void generateSummary()} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate detailed summary</>}</button></div></div>
+            <div className="summary-actions"><span>{summary ? 'Detailed notes · generated from transcript' : `${transcript.length} transcript sections ready`}</span><div className="summary-action-buttons">{summary && <ExportMenu contentType="summary" disabled={summaryBusy || summaryPreparing} exporting={exporting} onExport={exportContent}/>}<button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate detailed summary</>}</button></div></div>
             {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span><small>Check LLM_PROVIDER and the matching API key in apps/backend/.env, then restart the API.</small></div>}
             {summary ? <SummaryMarkdown text={summary}/>: !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The configured provider streams the result as it writes. You can switch providers in the backend configuration.</span></div> : null}
             {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Reading the transcript…</strong><span>Connecting to the summary model.</span></div>}

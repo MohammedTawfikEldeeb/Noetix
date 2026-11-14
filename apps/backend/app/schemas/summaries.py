@@ -12,4 +12,5 @@ class CreateSummaryRequest(BaseModel):
     video_title: str = Field(default="YouTube video", max_length=500)
     source_url: HttpUrl
     summary_type: Literal["quick", "detailed"] = "detailed"
+    force_regenerate: bool = False
     transcript: list[TranscriptSegment] = Field(min_length=1, max_length=5000)

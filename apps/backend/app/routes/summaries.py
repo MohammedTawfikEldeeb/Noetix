@@ -38,6 +38,18 @@ async def create_summary_stream(
         transcript, segments = await transcript_for_content(session, content.id, user.id)
         if transcript is None or not segments:
             raise HTTPException(status_code=409, detail="Load this video's transcript before generating a summary.")
+        saved_summary = await session.scalar(
+            select(Summary).where(
+                Summary.user_id == user.id,
+                Summary.content_id == content.id,
+                Summary.summary_type == request.summary_type,
+            ).order_by(Summary.version.desc()).limit(1)
+        )
+        cached_summary_text = (
+            saved_summary.summary_text
+            if saved_summary is not None and not request.force_regenerate
+            else None
+        )
 
     summary_request = CreateSummaryRequest(
         video_title=title,
@@ -47,6 +59,12 @@ async def create_summary_stream(
     )
 
     async def events():
+        if cached_summary_text:
+            yield sse_event({"type": "stage", "message": "Loading your saved summary…"})
+            yield sse_event({"type": "delta", "text": cached_summary_text})
+            yield sse_event({"type": "done"})
+            return
+
         chunks: list[str] = []
         yield sse_event({"type": "stage", "message": "Preparing your video summary…"})
         try:
