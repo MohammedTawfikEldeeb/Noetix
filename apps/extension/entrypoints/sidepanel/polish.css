@@ -66,3 +66,26 @@ body,button,input,textarea,select{font-family:var(--font-ui)}
 .summary-copy p,.segment p{line-height:1.68}
 .tab,.primary-action,.auth-provider,.auth-primary,.settings-primary{font-weight:600}
 .footer{letter-spacing:.04em}
+
+/* Clearer reading hierarchy for the narrow side panel. */
+.video-info h1{font-size:14px;font-weight:650;line-height:1.4;letter-spacing:-.02em}
+.video-meta,.video-url{font-size:10px;line-height:1.45}
+.sync-line{font-size:11px}
+.tab{font-size:11px;font-weight:600;letter-spacing:.005em}
+.summary-heading h2{font-size:20px;line-height:1.25}
+.summary-intro{font-size:12px;line-height:1.6}
+.summary-actions{font-size:11px;line-height:1.45}
+.primary-action,.export-trigger{font-size:11px}
+.streamed-card h2{font-size:14px;line-height:1.4}
+.summary-copy p,.segment p{font-size:13px;line-height:1.68;letter-spacing:0}
+.summary-table{font-size:11px;line-height:1.6}
+.note-input,.chat-input input{font-size:12px;line-height:1.55}
+.suggest-button{font-size:12px}
+.chat-empty p{font-size:11px;line-height:1.6}
+.video-context,.status-card{font-size:11px;line-height:1.5}
+.auth-heading h1{font-size:23px;line-height:1.25}
+.auth-heading p{font-size:12px;line-height:1.6}
+.auth-label,.auth-input,.auth-provider,.auth-primary{font-size:12px}
+.account-button,.settings-connected,.settings-identity,.settings-signout{font-size:11px}
+.settings-help,.auth-help,.auth-legal{font-size:10px;line-height:1.55}
+.footer,.footer-state{font-size:9px;line-height:1.4}
