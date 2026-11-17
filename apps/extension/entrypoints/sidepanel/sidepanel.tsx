@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, Sparkles, Search, Download, FileText, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, RefreshCw, WandSparkles, ExternalLink, Settings2, Send, Trash2, LockKeyhole, ArrowUpRight } from 'lucide-react';
+import { BookOpen, Sparkles, Search, Download, FileText, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, RefreshCw, WandSparkles, ExternalLink, Settings2, Send, Trash2, LockKeyhole, ArrowUpRight, Check, CircleUserRound } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from './AccountSettings';
 import { apiFetch, authenticatedFetch, configuredApiBase, ensureOriginPermission, supabase } from './auth';
 import brandWordmark from '../../../../assets/fullword_notix_withoutbackground.png';
+import brandMark from '../../../../assets/n_icon_withoutbackground.png';
 import videoPreview from '../../../../assets/youtube-learning-thumbnail.png';
 
 const noetixWebBase = ((import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || 'http://localhost:5173').replace(/\/$/, '');
 type PendingGuestResult = { source_url: string; title: string; author?: string | null; language?: string | null; transcript: Segment[]; summary?: string };
 type PendingExportIntent = { destination: ExportDestination; contentType: ExportContentType };
+type VideoNote = { id: string; body: string; start_seconds: number | null; source_text?: string | null; instruction?: string | null; created_at?: string };
 
 type PageInfo = { url: string; title: string; type: 'youtube' | 'unsupported' };
 type ApiError = { detail?: string; error?: { code?: string; message?: string; retryable?: boolean } };
@@ -37,6 +39,30 @@ function youtubeVideoId(url: string | undefined) {
   }
 }
 
+function transcriptContextAt(seconds: number | null, segments: Segment[]) {
+  if (seconds === null || !segments.length) return '';
+  const nearestIndex = segments.reduce((nearest, segment, index) =>
+    Math.abs(segment.start_seconds - seconds) < Math.abs(segments[nearest]!.start_seconds - seconds) ? index : nearest, 0);
+  const nearby = segments.slice(Math.max(0, nearestIndex - 2), Math.min(segments.length, nearestIndex + 3));
+  return nearby.map(({ text }) => text.trim()).filter(Boolean).join(' ').slice(0, 2_000);
+}
+
+function normalizeSuggestedQuestion(question: string) {
+  return question.toLocaleLowerCase().replace(/[?؟？，،,.!؛:]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function containsArabic(text: string) {
+  return /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/.test(text);
+}
+
+function timestampSeconds(value: string) {
+  const parts = value.split(':').map(Number);
+  if (parts.some((part) => !Number.isInteger(part) || part < 0) || parts[parts.length - 1]! >= 60) return null;
+  if (parts.length === 2) return parts[0]! * 60 + parts[1]!;
+  if (parts.length === 3 && parts[1]! < 60) return parts[0]! * 3600 + parts[1]! * 60 + parts[2]!;
+  return null;
+}
+
 type ChatQuestionSuggestion = { question: string; context: string; icon: 'idea' | 'evidence' | 'connection' };
 
 function ChatQuestionCards({
@@ -52,7 +78,8 @@ function ChatQuestionCards({
 }) {
   return <div className={`chat-prompts ${className}`.trim()}>{suggestions.map((suggestion) => {
     const Icon = suggestion.icon === 'idea' ? Sparkles : suggestion.icon === 'evidence' ? BookOpen : MessageCircle;
-    return <button className="chat-prompt" key={suggestion.title} disabled={disabled} onClick={() => onSelect(suggestion.question)}>
+    const direction = containsArabic(`${suggestion.question} ${suggestion.context}`) ? 'rtl' : 'ltr';
+    return <button className="chat-prompt" dir={direction} key={suggestion.question} disabled={disabled} onClick={() => onSelect(suggestion.question)}>
       <span className="chat-prompt-icon"><Icon size={15}/></span>
       <span><strong>{suggestion.question}</strong><small>{suggestion.context}</small></span>
       <ArrowUpRight size={14}/>
@@ -60,19 +87,33 @@ function ChatQuestionCards({
   })}</div>;
 }
 
-function ChatMarkdown({ text }: { text: string }) {
+function ChatMarkdown({ text, onTimestamp }: { text: string; onTimestamp: (seconds: number) => void }) {
+  const isArabic = containsArabic(text);
   const lines = text.replace(/\r/g, '').replace(/\*{3,}/g, '**').split('\n');
   const blocks: ReactNode[] = [];
   const isBlockStart = (line: string) => /^(?:#{1,4}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)/.test(line.trim());
+  const timestampPattern = /(【\d{1,3}:\d{2}(?::\d{2})?】|\[\d{1,3}:\d{2}(?::\d{2})?\])/g;
+
+  function textWithTimestamps(value: string, keyPrefix: string): ReactNode[] {
+    return value.split(timestampPattern).filter(Boolean).map((part, partIndex) => {
+      const match = part.match(/^[【\[]((?:\d{1,3}:)?\d{1,3}:\d{2})[】\]]$/);
+      const seconds = match ? timestampSeconds(match[1]!) : null;
+      if (match && seconds !== null) {
+        const label = `【${match[1]}】`;
+        return <button key={`${keyPrefix}-time-${partIndex}`} className="chat-timestamp" type="button" title={`Jump to ${label}`} onClick={() => onTimestamp(seconds)}>{label}</button>;
+      }
+      return part;
+    });
+  }
 
   function inline(value: string, keyPrefix: string): ReactNode[] {
     const parts = value.split(/(\*\*.+?\*\*|__.+?__|`[^`]+`|\*[^*\n]+\*)/g).filter(Boolean);
-    return parts.map((part, index) => {
+    return parts.flatMap((part, index) => {
       const key = `${keyPrefix}-${index}`;
-      if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) return <strong key={key}>{part.slice(2, -2)}</strong>;
+      if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) return <strong key={key}>{textWithTimestamps(part.slice(2, -2), key)}</strong>;
       if (part.startsWith('`') && part.endsWith('`')) return <code key={key}>{part.slice(1, -1)}</code>;
-      if (part.startsWith('*') && part.endsWith('*')) return <em key={key}>{part.slice(1, -1)}</em>;
-      return part;
+      if (part.startsWith('*') && part.endsWith('*')) return <em key={key}>{textWithTimestamps(part.slice(1, -1), key)}</em>;
+      return textWithTimestamps(part, key);
     });
   }
 
@@ -114,7 +155,7 @@ function ChatMarkdown({ text }: { text: string }) {
     blocks.push(<p key={`paragraph-${index}`}>{inline(paragraph.join(' '), `paragraph-${index}`)}</p>);
   }
 
-  return <div className="chat-rich">{blocks}</div>;
+  return <div className={`chat-rich${isArabic ? ' is-rtl' : ''}`} dir={isArabic ? 'rtl' : 'ltr'} lang={isArabic ? 'ar' : undefined}>{blocks}</div>;
 }
 
 function ExportMenu({ contentType, disabled, exporting, onExport }: {
@@ -140,6 +181,7 @@ function ExportMenu({ contentType, disabled, exporting, onExport }: {
 }
 
 function SummaryMarkdown({ text }: { text: string }) {
+  const isArabic = containsArabic(text);
   const sections: { title: string; lines: string[] }[] = [];
   for (const line of text.split('\n')) {
     const heading = line.match(/^#{1,3}\s+(.+)/);
@@ -194,7 +236,7 @@ function SummaryMarkdown({ text }: { text: string }) {
     return nodes;
   }
 
-  return <div className="summary-sections">{sections.map((section, sectionIndex) => <article className="summary-card streamed-card" key={`${section.title}-${sectionIndex}`}>
+  return <div className={`summary-sections${isArabic ? ' is-rtl' : ''}`} dir={isArabic ? 'rtl' : 'ltr'} lang={isArabic ? 'ar' : undefined}>{sections.map((section, sectionIndex) => <article className="summary-card streamed-card" key={`${section.title}-${sectionIndex}`}>
     <h2>{sectionIndex === 0 ? <Sparkles size={15}/> : null}{section.title}</h2>
     <div className="summary-copy">{renderLines(section.lines)}</div>
   </article>)}</div>;
@@ -223,16 +265,38 @@ function VideoPanel({ session }: { session: Session | null }) {
   const [chapter, setChapter] = useState('All chapters');
   const [chatPrompt, setChatPrompt] = useState('');
   const [contentId, setContentId] = useState<string | null>(null);
-  const [notes, setNotes] = useState<Array<{ id: string; body: string }>>([]);
+  const [notes, setNotes] = useState<VideoNote[]>([]);
   const [noteDraft, setNoteDraft] = useState('');
+  const [noteDraftSource, setNoteDraftSource] = useState<'ai' | 'manual'>('manual');
+  const [noteEditorOpen, setNoteEditorOpen] = useState(true);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [noteInstruction, setNoteInstruction] = useState('');
+  const [noteStartSeconds, setNoteStartSeconds] = useState<number | null>(null);
+  const [noteTranscriptContext, setNoteTranscriptContext] = useState('');
+  const [noteError, setNoteError] = useState('');
+  const [aiNoteBusy, setAiNoteBusy] = useState(false);
+  const [noteSaveBusy, setNoteSaveBusy] = useState(false);
+  const noteDraftRef = useRef(noteDraft);
+  noteDraftRef.current = noteDraft;
+  const [noteDraftTrigger, setNoteDraftTrigger] = useState(0);
   const [highlights, setHighlights] = useState<Array<{ id: string; selected_text: string; start_seconds: number | null }>>([]);
   const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; body: string }>>([]);
   const [chatQuestionSuggestions, setChatQuestionSuggestions] = useState<ChatQuestionSuggestion[]>([]);
+  const [askedSuggestedQuestions, setAskedSuggestedQuestions] = useState<Set<string>>(() => new Set());
+  const chatHistoryRef = useRef<HTMLDivElement>(null);
   const [questionSuggestionsLoading, setQuestionSuggestionsLoading] = useState(false);
   const [questionSuggestionsError, setQuestionSuggestionsError] = useState('');
+  const askedQuestionKeys = new Set([
+    ...askedSuggestedQuestions,
+    ...chatMessages.filter((message) => message.role === 'user').map((message) => normalizeSuggestedQuestion(message.body)),
+  ]);
+  const hasAskedInChat = askedSuggestedQuestions.size > 0 || chatMessages.some((message) => message.role === 'user');
+  const visibleChatQuestionSuggestions = hasAskedInChat ? [] : chatQuestionSuggestions.filter((suggestion) => !askedQuestionKeys.has(normalizeSuggestedQuestion(suggestion.question)));
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [chatBusy, setChatBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [outputLanguage, setOutputLanguage] = useState('auto');
+  const [outputLanguageReady, setOutputLanguageReady] = useState(false);
   const [summary, setSummary] = useState('');
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [summaryPreparing, setSummaryPreparing] = useState(false);
@@ -245,8 +309,45 @@ function VideoPanel({ session }: { session: Session | null }) {
   const transcriptLoadPromise = useRef<Promise<Segment[] | null> | null>(null);
   const transcriptLoadedVideoId = useRef<string | null>(null);
   const questionSuggestionsRequestKey = useRef('');
+  const noteDraftRequestKey = useRef('');
+  const noteSaveAttemptKey = useRef('');
+  const pendingPanelAction = useRef<{
+    url: string; action: PanelTab; timestamp: number | null; actionId?: string;
+    noteMode?: 'ai' | 'manual' | null; instruction?: string; body?: string;
+  } | null>(null);
+  const skipNextNoteAutocapture = useRef(false);
+  const autoDraftNote = useRef(false);
+  const currentActiveTab = useRef(activeTab);
+  const currentPageUrl = useRef(page?.url);
+  currentActiveTab.current = activeTab;
+  currentPageUrl.current = page?.url;
   const summaryPreparingRef = useRef(false);
   const autoSummaryKey = useRef('');
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!session) {
+      setOutputLanguage('auto');
+      setOutputLanguageReady(true);
+      return () => { cancelled = true; };
+    }
+    setOutputLanguageReady(false);
+    void authenticatedFetch(apiBase, '/auth/me').then(async (response) => {
+      if (!response.ok) throw new Error(`Could not load language preference (${response.status}).`);
+      const profile = await response.json() as { preferences?: { language?: string | null } };
+      if (!cancelled) setOutputLanguage(profile.preferences?.language || 'auto');
+    }).catch(() => {
+      if (!cancelled) setOutputLanguage('auto');
+    }).finally(() => {
+      if (!cancelled) setOutputLanguageReady(true);
+    });
+    return () => { cancelled = true; };
+  }, [session?.user.id, apiBase]);
+
+  useEffect(() => {
+    const history = chatHistoryRef.current;
+    if (history) history.scrollTo({ top: history.scrollHeight, behavior: 'smooth' });
+  }, [chatMessages, chatBusy]);
 
   useEffect(() => {
     let currentTabId: number | undefined;
@@ -270,17 +371,67 @@ function VideoPanel({ session }: { session: Session | null }) {
     };
     chrome.tabs.onActivated.addListener(onTabActivated);
     chrome.tabs.onUpdated.addListener(onTabUpdated);
-    void chrome.storage.session.get('pendingSource').then(async (stored: Record<string, unknown>) => {
-      const pendingSource = stored.pendingSource as { url?: string; title?: string; autoProcess?: boolean } | undefined;
-      if (!pendingSource) return;
-      if (pendingSource.url) setPage(classify(pendingSource.url, pendingSource.title ?? ''));
-      await chrome.storage.session.remove('pendingSource');
+    let lastActionId = '';
+    const consumePendingSource = async (pendingSource: {
+      url?: string; title?: string; autoProcess?: boolean; action?: PanelTab;
+      timestamp?: number | null; actionId?: string; noteMode?: 'ai' | 'manual' | null;
+      instruction?: string; body?: string;
+    } | undefined) => {
+      if (!pendingSource?.url) return;
+      if (pendingSource.actionId && pendingSource.actionId === lastActionId) return;
+      if (pendingSource.actionId) lastActionId = pendingSource.actionId;
+      const url = pendingSource.url;
+      const action = ['Summary', 'Transcript', 'Chat', 'Notes'].includes(pendingSource.action ?? '')
+        ? pendingSource.action as PanelTab : undefined;
+      const timestamp = typeof pendingSource.timestamp === 'number' && Number.isFinite(pendingSource.timestamp)
+        ? Math.max(0, pendingSource.timestamp) : null;
+      if (action) {
+        pendingPanelAction.current = {
+          url, action, timestamp, actionId: pendingSource.actionId,
+          noteMode: pendingSource.noteMode, instruction: pendingSource.instruction, body: pendingSource.body,
+        };
+        setActiveTab(action);
+        if (action === 'Notes' && timestamp !== null && (currentPageUrl.current !== url || currentActiveTab.current !== 'Notes')) {
+          skipNextNoteAutocapture.current = true;
+        }
+        if (currentPageUrl.current === url) {
+          if (action === 'Notes') {
+            setNoteStartSeconds(timestamp);
+            setNoteInstruction(pendingSource.instruction ?? '');
+            setNoteDraft(pendingSource.noteMode === 'manual' ? pendingSource.body ?? '' : '');
+            setNoteDraftSource(pendingSource.noteMode === 'ai' ? 'ai' : 'manual');
+            setNoteEditorOpen(pendingSource.noteMode !== 'ai');
+            setEditingNoteId(null);
+            setAiNoteBusy(pendingSource.noteMode === 'ai');
+            autoDraftNote.current = pendingSource.noteMode === 'ai';
+            if (pendingSource.noteMode === 'ai') setNoteDraftTrigger((value) => value + 1);
+          }
+          pendingPanelAction.current = null;
+        }
+      }
+      setPage(classify(url, pendingSource.title ?? ''));
+      const current = await chrome.storage.session.get('pendingSource') as { pendingSource?: { actionId?: string } };
+      if (!pendingSource.actionId || current.pendingSource?.actionId === pendingSource.actionId) {
+        await chrome.storage.session.remove('pendingSource');
+      }
       if (pendingSource.autoProcess) {
         const { apiBase: savedBase } = await chrome.storage.local.get({ apiBase }) as { apiBase: string };
         setApiBase(savedBase);
-        void process(pendingSource.url, savedBase);
+        void process(url, savedBase);
       }
-    });
+    };
+    void chrome.storage.session.get('pendingSource').then((stored: Record<string, unknown>) =>
+      consumePendingSource(stored.pendingSource as Parameters<typeof consumePendingSource>[0]));
+    const onStorageChanged = (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
+      if (areaName === 'session' && changes.pendingSource?.newValue) {
+        void consumePendingSource(changes.pendingSource.newValue as Parameters<typeof consumePendingSource>[0]);
+      }
+    };
+    const onRuntimeMessage = (message: { type?: string; pendingSource?: Parameters<typeof consumePendingSource>[0] }) => {
+      if (message?.type === 'NOETIX_PAGE_ACTION') void consumePendingSource(message.pendingSource);
+    };
+    chrome.runtime.onMessage.addListener(onRuntimeMessage);
+    chrome.storage.onChanged.addListener(onStorageChanged);
     void chrome.storage.local.get('pendingGuestResult').then((stored) => {
       const pending = stored.pendingGuestResult as PendingGuestResult | undefined;
       if (!pending) return;
@@ -294,6 +445,8 @@ function VideoPanel({ session }: { session: Session | null }) {
     return () => {
       chrome.tabs.onActivated.removeListener(onTabActivated);
       chrome.tabs.onUpdated.removeListener(onTabUpdated);
+      chrome.storage.onChanged.removeListener(onStorageChanged);
+      chrome.runtime.onMessage.removeListener(onRuntimeMessage);
     };
   }, []);
 
@@ -349,6 +502,7 @@ function VideoPanel({ session }: { session: Session | null }) {
 
   useEffect(() => {
     if (!page?.url) return;
+    const pageAction = pendingPanelAction.current?.url === page.url ? pendingPanelAction.current : null;
     setTranscript([]);
     transcriptLoadedVideoId.current = null;
     setTranscriptLoaded(false);
@@ -356,13 +510,37 @@ function VideoPanel({ session }: { session: Session | null }) {
     setSummaryError('');
     setContentId(null);
     setNotes([]);
+    setNoteStartSeconds(pageAction?.action === 'Notes' ? pageAction.timestamp : null);
+    setNoteInstruction(pageAction?.action === 'Notes' ? pageAction.instruction ?? '' : '');
+    setNoteDraft(pageAction?.action === 'Notes' && pageAction.noteMode === 'manual' ? pageAction.body ?? '' : '');
+    setNoteDraftSource(pageAction?.action === 'Notes' && pageAction.noteMode === 'ai' ? 'ai' : 'manual');
+    setNoteEditorOpen(!(pageAction?.action === 'Notes' && pageAction.noteMode === 'ai'));
+    setEditingNoteId(null);
+    autoDraftNote.current = pageAction?.action === 'Notes' && pageAction.noteMode === 'ai';
+    setNoteTranscriptContext('');
+    setNoteError('');
+    setAiNoteBusy(pageAction?.action === 'Notes' && pageAction.noteMode === 'ai');
+    setNoteSaveBusy(false);
+    if (pageAction?.action === 'Notes' && pageAction.noteMode === 'ai') setNoteDraftTrigger((value) => value + 1);
+    noteDraftRequestKey.current = '';
     setHighlights([]);
     setChatMessages([]);
     setChatQuestionSuggestions([]);
+    setAskedSuggestedQuestions(new Set());
     setQuestionSuggestionsError('');
     setQuestionSuggestionsLoading(false);
     setConversationId(null);
     questionSuggestionsRequestKey.current = '';
+    const videoId = youtubeVideoId(page.url);
+    if (videoId) {
+      const askedStorageKey = `noetixAskedChatQuestions.v1.${videoId}`;
+      void chrome.storage.local.get(askedStorageKey).then((stored) => {
+        if (currentPageUrl.current !== page.url) return;
+        const asked = stored[askedStorageKey];
+        if (Array.isArray(asked)) setAskedSuggestedQuestions((current) => new Set([...current, ...asked.filter((question): question is string => typeof question === 'string')]));
+      }).catch(() => undefined);
+    }
+    if (pageAction) pendingPanelAction.current = null;
   }, [page?.url]);
 
   useEffect(() => {
@@ -370,24 +548,59 @@ function VideoPanel({ session }: { session: Session | null }) {
     const key = `${apiBase}:${page.url}`;
     if (autoSummaryKey.current === key) return;
     autoSummaryKey.current = key;
-    void openSummary();
+    void openSummary(false);
   }, [page?.url, page?.type, apiBase, summary]);
 
   useEffect(() => {
-    if ((activeTab === 'Transcript' || activeTab === 'Chat') && page?.type === 'youtube' && !transcriptLoaded && !busy) {
+    if ((activeTab === 'Transcript' || activeTab === 'Chat' || activeTab === 'Notes') && page?.type === 'youtube' && !transcriptLoaded && !busy) {
       void loadTranscript(page.url, apiBase);
     }
   }, [activeTab, page?.url, page?.type, transcriptLoaded, busy, apiBase]);
 
   useEffect(() => {
-    if (page?.type !== 'youtube' || !transcriptLoaded || !transcript.length) return;
+    if (activeTab !== 'Notes' || page?.type !== 'youtube') return;
+    if (skipNextNoteAutocapture.current) {
+      skipNextNoteAutocapture.current = false;
+      return;
+    }
+    void captureVideoMoment();
+  }, [activeTab, page?.url, page?.type]);
+
+  useEffect(() => {
+    setNoteTranscriptContext(transcriptContextAt(noteStartSeconds, transcript));
+  }, [noteStartSeconds, transcript]);
+
+  useEffect(() => {
+    if (!autoDraftNote.current || activeTab !== 'Notes' || !page?.url || !contentId || !transcriptLoaded || noteStartSeconds === null) return;
+    if (transcriptLoadedVideoId.current !== youtubeVideoId(page.url)) return;
+    autoDraftNote.current = false;
+    void draftAiNote(true);
+  }, [activeTab, page?.url, contentId, transcriptLoaded, noteStartSeconds, noteDraftTrigger]);
+
+  useEffect(() => {
+    if (activeTab !== 'Notes' || !contentId || !noteEditorOpen || !noteDraft.trim() || noteDraftSource !== 'manual' || aiNoteBusy || noteSaveBusy) return;
+    const pendingBody = noteDraft.trim();
+    const attemptKey = `${editingNoteId ?? 'new'}:${pendingBody}`;
+    if (noteSaveAttemptKey.current === attemptKey) return;
+    const timer = window.setTimeout(() => {
+      if (noteDraft.trim() === pendingBody) {
+        noteSaveAttemptKey.current = attemptKey;
+        void saveNote(pendingBody);
+      }
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, contentId, noteEditorOpen, noteDraft, noteDraftSource, aiNoteBusy, noteSaveBusy, editingNoteId]);
+
+  useEffect(() => {
+    if (page?.type !== 'youtube' || !transcriptLoaded || !transcript.length || (session && !outputLanguageReady)) return;
     const videoId = youtubeVideoId(page.url);
     if (!videoId || transcriptLoadedVideoId.current !== videoId) return;
-    const requestKey = `${videoId}:${apiBase}`;
+    const requestKey = `${videoId}:${apiBase}:${outputLanguage}`;
     if (questionSuggestionsRequestKey.current === requestKey) return;
     questionSuggestionsRequestKey.current = requestKey;
-    void loadChatQuestionSuggestions(page.url, page.title, transcript, apiBase, requestKey);
-  }, [page?.url, page?.title, page?.type, apiBase, transcriptLoaded, transcript.length]);
+    setChatQuestionSuggestions([]);
+    void loadChatQuestionSuggestions(page.url, page.title, transcript, apiBase, requestKey, outputLanguage);
+  }, [page?.url, page?.title, page?.type, apiBase, transcriptLoaded, transcript.length, outputLanguage, outputLanguageReady, session]);
 
   async function loadSavedContent(videoId: string, base = apiBase): Promise<string | null> {
     const response = await authenticatedFetch(base, `/content/youtube/${videoId}`);
@@ -395,7 +608,7 @@ function VideoPanel({ session }: { session: Session | null }) {
     const saved = await response.json() as {
       id: string;
       summary?: { text: string } | null;
-      notes?: Array<{ id: string; body: string }>;
+      notes?: VideoNote[];
       highlights?: Array<{ id: string; selected_text: string; start_seconds: number | null }>;
       conversations?: Array<{ id: string }>;
     };
@@ -534,14 +747,22 @@ function VideoPanel({ session }: { session: Session | null }) {
     finally { if (transcriptLoadPromise.current === request) transcriptLoadPromise.current = null; }
   }
 
-  async function loadChatQuestionSuggestions(url: string, title: string, sourceTranscript: Segment[], base: string, requestKey: string) {
+  async function loadChatQuestionSuggestions(url: string, title: string, sourceTranscript: Segment[], base: string, requestKey: string, language: string) {
     const videoId = youtubeVideoId(url);
     if (!videoId) return;
-    const storageKey = `noetixChatQuestionSuggestions.v3.${videoId}`;
+    const storageKey = `noetixChatQuestionSuggestions.v5.${videoId}.${language}`;
     const iconChoices: ChatQuestionSuggestion['icon'][] = ['idea', 'evidence', 'connection'];
-    const validSuggestions = (value: unknown): value is ChatQuestionSuggestion[] => Array.isArray(value)
-      && value.length === 3
-      && value.every((item) => item && typeof item.question === 'string' && /[?؟？]$/.test(item.question) && typeof item.context === 'string');
+    const validSuggestions = (value: unknown): value is ChatQuestionSuggestion[] => {
+      if (!Array.isArray(value) || value.length !== 3) return false;
+      const normalized = new Set<string>();
+      return value.every((item) => {
+        if (!item || typeof item.question !== 'string' || typeof item.context !== 'string' || !iconChoices.includes(item.icon)) return false;
+        const key = normalizeSuggestedQuestion(item.question);
+        if (!key || normalized.has(key) || !/[?؟？]$/.test(item.question) || item.question.split(/\s+/).length > 12 || item.context.split(/\s+/).length < 2 || item.context.split(/\s+/).length > 6) return false;
+        normalized.add(key);
+        return true;
+      });
+    };
 
     setQuestionSuggestionsLoading(true);
     setQuestionSuggestionsError('');
@@ -619,8 +840,8 @@ function VideoPanel({ session }: { session: Session | null }) {
     } finally { setSummaryBusy(false); }
   }
 
-  async function openSummary() {
-    setActiveTab('Summary');
+  async function openSummary(activateTab = true) {
+    if (activateTab) setActiveTab('Summary');
     if (summary || summaryBusy || summaryPreparingRef.current) return;
     if (!page || page.type !== 'youtube') {
       setSummaryError('Open a YouTube video to create a transcript-based summary.');
@@ -653,15 +874,157 @@ function VideoPanel({ session }: { session: Session | null }) {
     }
   }
 
-  async function saveNote() {
-    if (!contentId || !noteDraft.trim()) return;
+  async function readCurrentVideoTime(): Promise<number | null> {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab?.id === undefined) return null;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        const result = await chrome.tabs.sendMessage(tab.id, { type: 'NOETIX_GET_VIDEO_TIME' }) as { currentTime?: number | null } | undefined;
+        if (typeof result?.currentTime === 'number' && Number.isFinite(result.currentTime)) return Math.max(0, result.currentTime);
+      } catch { /* The YouTube content script may still be attaching to the page. */ }
+      if (attempt < 3) await new Promise((resolve) => window.setTimeout(resolve, 250));
+    }
+    return null;
+  }
+
+  async function captureVideoMoment() {
+    setNoteError('');
     try {
-      const response = await authenticatedFetch(apiBase, `/content/${contentId}/notes`, { method: 'POST', body: JSON.stringify({ body: noteDraft.trim() }) });
+      const seconds = await readCurrentVideoTime();
+      if (seconds === null) {
+        setNoteError('Couldn’t read the YouTube player time. Keep the video open and try again.');
+        return;
+      }
+      setNoteStartSeconds(seconds);
+    } catch (error) {
+      setNoteError(error instanceof Error ? error.message : 'Couldn’t read the YouTube player time.');
+    }
+  }
+
+  async function draftAiNote(queuedRequest = false) {
+    if (!contentId || (aiNoteBusy && !queuedRequest)) return;
+    let seconds = noteStartSeconds;
+    if (seconds === null) seconds = await readCurrentVideoTime();
+    if (seconds === null) {
+      setNoteError('Capture a timestamp from the YouTube player before drafting an AI note.');
+      return;
+    }
+    setNoteStartSeconds(seconds);
+    const requestKey = `${page?.url ?? ''}:${contentId}:${Date.now()}`;
+    noteDraftRequestKey.current = requestKey;
+    setAiNoteBusy(true);
+    setNoteError('');
+    try {
+      const response = await authenticatedFetch(apiBase, `/content/${contentId}/notes/draft`, {
+        method: 'POST',
+        body: JSON.stringify({ start_seconds: seconds, instruction: noteInstruction.trim() }),
+      });
+      const result = await response.json().catch(() => null) as { body?: string; source_text?: string; detail?: string } | null;
+      if (!response.ok || !result?.body) throw new Error(result?.detail ?? `Could not draft this note (${response.status}).`);
+      if (noteDraftRequestKey.current !== requestKey) return;
+      setNoteDraft(result.body);
+      setNoteDraftSource('ai');
+      setNoteEditorOpen(false);
+      const sourceText = result.source_text ?? transcriptContextAt(seconds, transcript);
+      setNoteTranscriptContext(sourceText);
+      await saveNote(result.body, sourceText);
+    } catch (error) {
+      if (noteDraftRequestKey.current === requestKey) {
+        setNoteEditorOpen(true);
+        setNoteError(error instanceof Error ? error.message : 'Could not draft this note.');
+      }
+    } finally { if (noteDraftRequestKey.current === requestKey) setAiNoteBusy(false); }
+  }
+
+  async function saveNote(bodyOverride?: string, sourceTextOverride?: string) {
+    const body = (bodyOverride ?? noteDraft).trim();
+    if (!contentId || !body || noteSaveBusy) {
+      if (!contentId) setNoteError('Sign in to save notes with this video.');
+      return;
+    }
+    setNoteSaveBusy(true);
+    try {
+      setNoteError('');
+      const isUpdate = editingNoteId !== null;
+      const response = await authenticatedFetch(apiBase, isUpdate ? `/content/notes/${editingNoteId}` : `/content/${contentId}/notes`, {
+        method: isUpdate ? 'PATCH' : 'POST',
+        body: JSON.stringify(isUpdate ? { body } : {
+          body,
+          start_seconds: noteStartSeconds,
+          source_text: (sourceTextOverride ?? noteTranscriptContext) || null,
+          instruction: noteInstruction.trim() || null,
+        }),
+      });
       if (!response.ok) throw new Error((await response.json().catch(() => null) as ApiError | null)?.detail ?? `Could not save note (${response.status}).`);
-      const saved = await response.json() as { id: string; body: string };
-      setNotes((current) => [...current, saved]);
-      setNoteDraft('');
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not save note.'); }
+      const saved = await response.json() as VideoNote;
+      setNotes((current) => isUpdate ? current.map((note) => note.id === saved.id ? saved : note) : [...current, saved]);
+      const hasNewerEdits = noteDraftRef.current.trim() && noteDraftRef.current.trim() !== body;
+      noteSaveAttemptKey.current = '';
+      if (hasNewerEdits) {
+        setEditingNoteId(saved.id);
+        setNoteEditorOpen(true);
+      } else {
+        setNoteDraft('');
+        setNoteDraftSource('manual');
+        setNoteInstruction('');
+        setNoteStartSeconds(null);
+        setNoteTranscriptContext('');
+        setEditingNoteId(null);
+        setNoteEditorOpen(false);
+      }
+    } catch (error) { setNoteError(error instanceof Error ? error.message : 'Could not save note.'); }
+    finally { setNoteSaveBusy(false); }
+  }
+
+  function beginNewNote() {
+    setEditingNoteId(null);
+    setNoteDraft('');
+    setNoteDraftSource('manual');
+    setNoteInstruction('');
+    setNoteStartSeconds(null);
+    setNoteTranscriptContext('');
+    setNoteError('');
+    setNoteEditorOpen(true);
+    void captureVideoMoment();
+  }
+
+  function editSavedNote(note: VideoNote) {
+    setEditingNoteId(note.id);
+    setNoteDraft(note.body);
+    setNoteDraftSource('manual');
+    setNoteInstruction(note.instruction ?? '');
+    setNoteStartSeconds(note.start_seconds);
+    setNoteTranscriptContext(note.source_text ?? '');
+    setNoteError('');
+    setNoteEditorOpen(true);
+  }
+
+  async function highlightNote(note: VideoNote) {
+    if (note.start_seconds === null || !transcript.length) return;
+    const nearest = transcript.reduce((best, segment) =>
+      Math.abs(segment.start_seconds - note.start_seconds!) < Math.abs(best.start_seconds - note.start_seconds!) ? segment : best, transcript[0]!);
+    await saveHighlight(nearest);
+  }
+
+  async function seekVideoToTimestamp(seconds: number) {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab?.id === undefined) throw new Error('Open this video in YouTube to jump to that moment.');
+    const result = await chrome.tabs.sendMessage(tab.id, { type: 'NOETIX_SEEK_VIDEO', seconds }) as { ok?: boolean } | undefined;
+    if (!result?.ok) throw new Error('Couldn’t seek the YouTube player to that moment.');
+  }
+
+  async function jumpToTimestamp(seconds: number) {
+    try {
+      await seekVideoToTimestamp(seconds);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Couldn’t jump to that moment.');
+    }
+  }
+
+  async function jumpToNote(note: VideoNote) {
+    if (note.start_seconds === null) return;
+    try { await seekVideoToTimestamp(note.start_seconds); }
+    catch (error) { setNoteError(error instanceof Error ? error.message : 'Couldn’t jump to this note.'); }
   }
 
   async function deleteNote(noteId: string) {
@@ -669,7 +1032,37 @@ function VideoPanel({ session }: { session: Session | null }) {
       const response = await authenticatedFetch(apiBase, `/content/notes/${noteId}`, { method: 'DELETE' });
       if (!response.ok) throw new Error(`Could not delete note (${response.status}).`);
       setNotes((current) => current.filter((note) => note.id !== noteId));
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not delete note.'); }
+    } catch (error) { setNoteError(error instanceof Error ? error.message : 'Could not delete note.'); }
+  }
+
+  function exportNoteFile(scope: 'current' | 'all', selectedNote?: VideoNote) {
+    if (!page) return;
+    const unsavedDraft: VideoNote | null = noteDraft.trim() ? {
+      id: 'draft', body: noteDraft.trim(), start_seconds: noteStartSeconds,
+      source_text: noteTranscriptContext || null, instruction: noteInstruction || null,
+    } : null;
+    const selectedNotes = scope === 'all'
+      ? [...notes, ...(unsavedDraft ? [unsavedDraft] : [])]
+      : selectedNote ? [selectedNote] : unsavedDraft ? [unsavedDraft] : [];
+    if (!selectedNotes.length) return;
+
+    const noteMarkdown = selectedNotes.map((note, index) => {
+      const at = note.start_seconds === null ? 'No timestamp' : timestamp(note.start_seconds);
+      const watchUrl = note.start_seconds === null ? page.url : `${page.url}${page.url.includes('?') ? '&' : '?'}t=${Math.floor(note.start_seconds)}s`;
+      const source = note.source_text ? `\n\n> ${note.source_text.replace(/\r?\n/g, ' ')}` : '';
+      return `## ${at}${selectedNotes.length > 1 ? ` · Note ${index + 1}` : ''}\n\n${note.body}${source}\n\n[Open this moment on YouTube](${watchUrl})`;
+    }).join('\n\n---\n\n');
+    const title = displayVideoTitle(page.title).replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim() || 'YouTube video';
+    const markdown = `# ${title} · ${scope === 'all' ? 'Notes' : 'Note'}\n\n> [Watch on YouTube](${page.url})\n\n${noteMarkdown}\n`;
+    const blobUrl = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = `${title}${scope === 'all' ? ' - notes' : ' - note'}.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1_000);
+    setExportNotice({ message: scope === 'all' ? 'All video notes exported as Markdown.' : 'Note exported as Markdown.' });
   }
 
   async function saveHighlight(segment: Segment) {
@@ -696,17 +1089,69 @@ function VideoPanel({ session }: { session: Session | null }) {
   async function sendChatMessage(body = chatPrompt) {
     const text = body.trim();
     if (!contentId || !text || chatBusy) return;
+    const normalizedText = normalizeSuggestedQuestion(text);
+    if (chatQuestionSuggestions.some((suggestion) => normalizeSuggestedQuestion(suggestion.question) === normalizedText)) {
+      setAskedSuggestedQuestions((current) => new Set(current).add(normalizedText));
+      const videoId = youtubeVideoId(page?.url);
+      if (videoId) {
+        const askedStorageKey = `noetixAskedChatQuestions.v1.${videoId}`;
+        void chrome.storage.local.get(askedStorageKey).then((stored) => {
+          const prior = Array.isArray(stored[askedStorageKey]) ? stored[askedStorageKey].filter((question: unknown): question is string => typeof question === 'string') : [];
+          return chrome.storage.local.set({ [askedStorageKey]: [...new Set([...prior, normalizedText])] });
+        }).catch(() => undefined);
+      }
+    }
     setChatBusy(true);
     setChatPrompt('');
+    setChatMessages((current) => [...current, { role: 'user', body: text }]);
     try {
       const response = await authenticatedFetch(apiBase, `/chat/${contentId}/messages`, {
         method: 'POST', body: JSON.stringify({ conversation_id: conversationId, body: text }),
       });
       if (!response.ok) throw new Error((await response.json().catch(() => null) as ApiError | null)?.detail ?? `Chat request failed (${response.status}).`);
-      const result = await response.json() as { conversation_id: string; user_message: string; assistant_message: string };
-      setConversationId(result.conversation_id);
-      setChatMessages((current) => [...current, { role: 'user', body: result.user_message }, { role: 'assistant', body: result.assistant_message }]);
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not send your message.'); }
+      if (!response.body) throw new Error('The chat stream is unavailable.');
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let streamError = '';
+      const handleFrame = (frame: string) => {
+        const line = frame.split('\n').find((part) => part.startsWith('data: '));
+        if (!line) return;
+        const event = JSON.parse(line.slice(6)) as { type: string; text?: string; message?: string; conversation_id?: string };
+        if (event.type === 'delta' && event.text) {
+          setChatMessages((current) => {
+            const last = current[current.length - 1];
+            if (last?.role === 'assistant') return [...current.slice(0, -1), { ...last, body: last.body + event.text }];
+            return [...current, { role: 'assistant', body: event.text }];
+          });
+        } else if (event.type === 'done' && event.conversation_id) {
+          setConversationId(event.conversation_id);
+        } else if (event.type === 'error') {
+          streamError = event.message ?? 'The assistant could not finish this reply.';
+        }
+      };
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop() ?? '';
+        for (const frame of frames) handleFrame(frame);
+        if (streamError) throw new Error(streamError);
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) handleFrame(buffer);
+      if (streamError) throw new Error(streamError);
+      setChatMessages((current) => current[current.length - 1]?.role === 'assistant'
+        ? current
+        : [...current, { role: 'assistant', body: 'I couldn’t get a reply just now. Please try again.' }]);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Could not send your message.';
+      setStatus(detail);
+      setChatMessages((current) => current[current.length - 1]?.role === 'assistant'
+        ? current
+        : [...current, { role: 'assistant', body: 'I couldn’t get a reply just now. Please try again.' }]);
+    }
     finally { setChatBusy(false); }
   }
 
@@ -874,24 +1319,39 @@ function VideoPanel({ session }: { session: Session | null }) {
             {summary ? <SummaryMarkdown text={summary}/>: !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The configured provider streams the result as it writes. You can switch providers in the backend configuration.</span></div> : null}
             {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Writing your summary…</strong><span>Turning the video’s key ideas into clear notes.</span></div>}
             {summaryBusy && summary && <div className="stream-indicator"><span className="pulse"/>Writing summary…</div>}
-            {!!summary && (questionSuggestionsLoading || !!chatQuestionSuggestions.length || !!questionSuggestionsError) && <section className="summary-questions"><div><span>BASED ON THIS VIDEO</span><h3>Questions to explore</h3></div>{chatQuestionSuggestions.length ? <ChatQuestionCards suggestions={chatQuestionSuggestions} disabled={!contentId || chatBusy} className="summary-question-list" onSelect={(question) => { setActiveTab('Chat'); void sendChatMessage(question); }}/>: <p className="question-suggestions-status">{questionSuggestionsLoading ? 'Finding questions from the video…' : questionSuggestionsError || 'No question suggestions are available right now.'}</p>}</section>}
+            {!!summary && (questionSuggestionsLoading || !!visibleChatQuestionSuggestions.length || !!questionSuggestionsError) && <section className="summary-questions"><div><span>BASED ON THIS VIDEO</span><h3>Questions to explore</h3></div>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="summary-question-list" onSelect={(question) => { setActiveTab('Chat'); void sendChatMessage(question); }}/>: questionSuggestionsLoading || questionSuggestionsError ? <p className="question-suggestions-status">{questionSuggestionsLoading ? 'Finding questions from the video…' : questionSuggestionsError}</p> : null}</section>}
           </>}
        </div>
-       : activeTab === 'Notes' ? <>
-          <form className="note-compose" onSubmit={(event) => { event.preventDefault(); void saveNote(); }}><textarea className="note-input" placeholder="Write a note about this video…" value={noteDraft} onChange={(event) => setNoteDraft(event.target.value)}/><button className="primary-action" type="submit" disabled={!contentId || !noteDraft.trim()}><StickyNote size={13}/>Save note</button></form>
-          <h2 className="section-heading">Highlights <span>{highlights.length}</span></h2>
-          {highlights.length ? highlights.map((highlight) => <article className="saved-item highlight-item" key={highlight.id}><p><span>{highlight.start_seconds !== null ? timestamp(highlight.start_seconds) : 'Saved passage'}</span>{highlight.selected_text}</p><button aria-label="Delete highlight" onClick={() => void deleteHighlight(highlight.id)}><Trash2 size={13}/></button></article>) : <div className="empty compact-empty"><Sparkles size={21}/><h2>No highlights yet</h2><p>Use Highlight on a transcript passage to save it here.</p></div>}
-          <h2 className="section-heading">Notes <span>{notes.length}</span></h2>
-          {notes.length ? notes.map((note) => <article className="saved-item" key={note.id}><p>{note.body}</p><button aria-label="Delete note" onClick={() => void deleteNote(note.id)}><Trash2 size={13}/></button></article>) : <p className="settings-help">Your notes will be saved with this video.</p>}
-        </>
+       : activeTab === 'Notes' ? <div className="notes-workspace">
+          {aiNoteBusy ? <section className="note-processing-card" role="status" aria-live="polite"><span className="note-processing-spinner"><span className="button-spinner"/></span><div><span className="note-kicker">AI NOTE</span><h2>Creating your note…</h2><p>Using the transcript around {noteStartSeconds === null ? 'this moment' : timestamp(noteStartSeconds)}. Your note will appear here when it’s ready.</p></div></section>
+           : noteDraft.trim() && !noteEditorOpen ? <article className="note-draft-card"><div className="note-draft-heading"><span className="note-item-time"><Play size={10} fill="currentColor"/>{noteStartSeconds === null ? 'Untimed draft' : timestamp(noteStartSeconds)}</span><span className="note-draft-label">{noteError ? 'Not saved' : noteDraftSource === 'ai' ? 'AI draft' : 'Note draft'}</span></div><p className="note-draft-body" dir={containsArabic(noteDraft) ? 'rtl' : 'ltr'} lang={containsArabic(noteDraft) ? 'ar' : undefined}>{noteDraft}</p>{noteError && <p className="note-error" role="alert">{noteError}</p>}<div className="note-draft-actions"><button type="button" className="note-secondary-action" onClick={() => setNoteEditorOpen(true)}>Edit</button><button type="button" className="note-secondary-action" onClick={() => exportNoteFile('current')}><Download size={13}/>Export note</button>{noteError ? <button type="button" className="note-secondary-action" onClick={() => void saveNote()} disabled={!contentId || noteSaveBusy}>{noteSaveBusy ? 'Saving…' : 'Retry save'}</button> : <span className="note-saved-state"><Check size={13}/>Saved automatically</span>}</div></article>
+           : noteEditorOpen ? <section className="note-composer note-composer-compact">
+              <div className="note-composer-heading"><div><span className="note-kicker">CAPTURE A MOMENT</span><h2>New note</h2></div><div className="note-time-control"><span><Play size={11} fill="currentColor"/>{noteStartSeconds === null ? 'No time set' : timestamp(noteStartSeconds)}</span><button type="button" onClick={() => void captureVideoMoment()} title="Capture the current YouTube timestamp"><RotateCw size={13}/>Mark</button></div></div>
+              <details className="note-instruction-disclosure"><summary><span><WandSparkles size={12}/>AI instruction</span><span>Optional<ChevronDown size={12}/></span></summary><textarea value={noteInstruction} onChange={(event) => setNoteInstruction(event.target.value)} placeholder="What should the note focus on?" rows={2}/></details>
+              <div className="note-ai-row"><span>Draft from the nearby transcript</span><button type="button" className="note-ai-button" onClick={() => void draftAiNote()} disabled={!contentId || noteStartSeconds === null || aiNoteBusy}>{aiNoteBusy ? <><span className="button-spinner"/>Drafting…</> : <><WandSparkles size={14}/>Draft with AI</>}</button></div>
+              <label className="note-body-field"><span>Your note</span><textarea className="note-input" dir="auto" placeholder="Write your own note, or draft one with AI…" value={noteDraft} onChange={(event) => { setNoteDraft(event.target.value); setNoteDraftSource('manual'); setNoteError(''); }} rows={3}/></label>
+              {noteError && <p className="note-error" role="alert">{noteError}</p>}
+              <div className="note-save-row"><span>{!contentId ? 'Sign in to save notes with this video.' : noteSaveBusy ? 'Saving note…' : noteError ? noteError : noteDraft.trim() ? 'Saves automatically when you pause.' : 'Your note will save automatically as you write.'}</span>{noteError && noteDraft.trim() && <button type="button" className="note-secondary-action" onClick={() => { noteSaveAttemptKey.current = ''; void saveNote(); }} disabled={!contentId || noteSaveBusy}>Retry</button>}</div>
+            </section> : null}
+          <section className="notes-list"><div className="notes-list-heading"><h2>Notes</h2><span>{notes.length}</span><div className="notes-list-actions"><button className="notes-export-button" type="button" onClick={() => exportNoteFile('all')} disabled={!notes.length && !noteDraft.trim()}><Download size={13}/>Export all</button>{!noteEditorOpen && <button className="notes-export-button" type="button" onClick={beginNewNote}><StickyNote size={13}/>New note</button>}</div></div>
+            {notes.length ? [...notes].reverse().map((note) => <article className="note-card" key={note.id}><div className="note-card-heading"><button className="note-item-time" onClick={() => void jumpToNote(note)} disabled={note.start_seconds === null} title={note.start_seconds === null ? 'No timestamp saved' : `Jump to ${timestamp(note.start_seconds)}`}><Play size={10} fill="currentColor"/>{note.start_seconds === null ? 'Untimed' : timestamp(note.start_seconds)}</button><span className="note-saved-pill"><Check size={11}/>Saved</span></div><p className="note-card-body" dir={containsArabic(note.body) ? 'rtl' : 'ltr'} lang={containsArabic(note.body) ? 'ar' : undefined}>{note.body}</p><div className="note-card-actions"><button type="button" className="note-card-action" onClick={() => void highlightNote(note)} disabled={note.start_seconds === null || !transcript.length}><Sparkles size={12}/>Highlight</button><button type="button" className="note-card-action" onClick={() => editSavedNote(note)}>Edit</button><button type="button" className="note-card-action" onClick={() => exportNoteFile('current', note)}><Download size={13}/>Export note</button><button type="button" className="note-card-delete" aria-label="Delete note" onClick={() => void deleteNote(note.id)}><Trash2 size={13}/></button></div></article>) : !noteDraft.trim() && !aiNoteBusy && !noteEditorOpen ? <div className="notes-empty"><StickyNote size={19}/><strong>No saved notes yet</strong><span>Your completed notes will appear here.</span><button type="button" className="note-secondary-action" onClick={beginNewNote}>Create a note</button></div> : null}
+          </section>
+        </div>
        : <div className="chat-stage">
-          {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-icon"><MessageCircle size={22}/><Sparkles size={12}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{chatQuestionSuggestions.length ? <ChatQuestionCards suggestions={chatQuestionSuggestions} disabled={!contentId || chatBusy} onSelect={(question) => void sendChatMessage(question)}/> : <div className="chat-suggestions-empty">{questionSuggestionsLoading ? <span className="button-spinner"/> : <Sparkles size={14}/>}<span>{questionSuggestionsLoading ? 'Finding specific questions from the video…' : questionSuggestionsError || 'No question suggestions are available right now.'}</span></div>}</div>}
-          {!!chatMessages.length && <div className="chat-history">{chatMessages.map((message, index) => <article className={message.role === 'user' ? 'chat-message user' : 'chat-message assistant'} key={index}><span>{message.role === 'user' ? 'You' : 'Noetix'}</span>{message.role === 'assistant' ? <ChatMarkdown text={message.body}/> : <p>{message.body}</p>}</article>)}{chatBusy && <article className="chat-message assistant"><span>Noetix</span><p className="chat-thinking">Thinking…</p></article>}{!!chatQuestionSuggestions.length && <section className="chat-followups"><span>QUESTIONS FROM THIS VIDEO</span><ChatQuestionCards suggestions={chatQuestionSuggestions} disabled={!contentId || chatBusy} className="chat-followup-cards" onSelect={(question) => void sendChatMessage(question)}/></section>}</div>}
-          <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form><p className="chat-helper">Answers are grounded in this video’s transcript.</p>
+          {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-icon"><MessageCircle size={22}/><Sparkles size={12}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} onSelect={(question) => void sendChatMessage(question)}/> : <div className="chat-suggestions-empty">{questionSuggestionsLoading ? <span className="button-spinner"/> : <Sparkles size={14}/>}<span>{questionSuggestionsLoading ? 'Finding specific questions from the video…' : questionSuggestionsError || (askedSuggestedQuestions.size ? 'You’ve explored all the suggested questions.' : 'No question suggestions are available right now.')}</span></div>}</div>}
+          {!!chatMessages.length && <div className="chat-history" ref={chatHistoryRef}>{chatMessages.map((message, index) => <div className={`chat-message-row ${message.role}`} key={`${message.role}-${index}`}><span className={`chat-avatar ${message.role}`} aria-hidden="true">{message.role === 'assistant' ? <img src={brandMark} alt=""/> : <CircleUserRound size={17}/>}</span><article className={`chat-message ${message.role}`}><span>{message.role === 'user' ? 'You' : 'Noetix'}</span>{message.role === 'assistant' ? <ChatMarkdown text={message.body} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/> : <p dir={containsArabic(message.body) ? 'rtl' : 'ltr'} lang={containsArabic(message.body) ? 'ar' : undefined}>{message.body}</p>}</article></div>)}{chatBusy && chatMessages[chatMessages.length - 1]?.role !== 'assistant' && <div className="chat-message-row assistant"><span className="chat-avatar assistant" aria-hidden="true"><img src={brandMark} alt=""/></span><article className="chat-message assistant"><span>Noetix</span><p className="chat-thinking"><span className="chat-thinking-dot"/>Thinking…</p></article></div>}{!!visibleChatQuestionSuggestions.length && <section className="chat-followups"><span>QUESTIONS FROM THIS VIDEO</span><ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="chat-followup-cards" onSelect={(question) => void sendChatMessage(question)}/></section>}</div>}
+          <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" dir="auto" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form><p className="chat-helper">Answers are grounded in this video’s transcript.</p>
         </div>}
     </section>
-    <footer className="footer"><div className="footer-actions"><ExportMenu contentType={activeTab === 'Transcript' ? 'transcript' : 'summary'} disabled={activeTab === 'Notes' || (activeTab === 'Transcript' ? !transcript.length : !summary)} exporting={exporting} onExport={exportContent}/><button className="footer-save" disabled={!contentId || (activeTab === 'Notes' && !noteDraft.trim())} onClick={() => activeTab === 'Notes' ? void saveNote() : setActiveTab('Notes')}><StickyNote size={14}/>{activeTab === 'Notes' ? 'Save note' : 'Save'}</button></div><span className="footer-state">{session ? (importingGuest ? 'Saving to account…' : 'Saved to account') : guestLocked ? 'Free video used' : 'One free video · Sign in to save'}</span></footer>
-    {settingsOpen && session && <AccountSettings apiBase={apiBase} session={session} onClose={() => setSettingsOpen(false)}/>}
+    <footer className="footer"><div className="footer-actions">{activeTab !== 'Notes' && <><ExportMenu contentType={activeTab === 'Transcript' ? 'transcript' : 'summary'} disabled={activeTab === 'Transcript' ? !transcript.length : !summary} exporting={exporting} onExport={exportContent}/><button className="footer-save" disabled={!contentId} onClick={() => setActiveTab('Notes')}><StickyNote size={14}/>Save</button></>}</div><span className="footer-state">{session ? (importingGuest ? 'Saving to account…' : 'Saved to account') : guestLocked ? 'Free video used' : 'One free video · Sign in to save'}</span></footer>
+    {settingsOpen && session && <AccountSettings apiBase={apiBase} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={(language) => {
+      setOutputLanguage(language);
+      setChatQuestionSuggestions([]);
+      setSummary('');
+      setSummaryError('');
+      autoSummaryKey.current = '';
+      if (transcript.length) void generateSummary(transcript, true);
+    }}/>}
   </main>;
 }
 

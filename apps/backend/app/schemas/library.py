@@ -6,6 +6,14 @@ from pydantic import BaseModel, Field
 
 class NoteCreate(BaseModel):
     body: str = Field(min_length=1, max_length=20_000)
+    start_seconds: float | None = Field(default=None, ge=0)
+    source_text: str | None = Field(default=None, max_length=20_000)
+    instruction: str | None = Field(default=None, max_length=2_000)
+
+
+class NoteDraftCreate(BaseModel):
+    start_seconds: float = Field(ge=0)
+    instruction: str = Field(default="", max_length=2_000)
 
 
 class NoteUpdate(BaseModel):

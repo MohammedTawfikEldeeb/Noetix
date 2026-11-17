@@ -161,6 +161,7 @@ class Summary(Base):
     summary_type: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'detailed'"))
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
     summary_text: Mapped[str] = mapped_column(Text, nullable=False)
+    output_language: Mapped[str | None] = mapped_column(String(35))
     model: Mapped[str | None] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
@@ -168,6 +169,7 @@ class Summary(Base):
 class Note(TimestampMixin, Base):
     __tablename__ = "notes"
     __table_args__ = (
+        CheckConstraint("start_seconds IS NULL OR start_seconds >= 0", name="ck_notes_start_seconds_nonnegative"),
         ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_notes_content_owner"),
         Index("ix_notes_user_content_created", "user_id", "content_id", "created_at"),
     )
@@ -176,6 +178,9 @@ class Note(TimestampMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     content_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    start_seconds: Mapped[float | None] = mapped_column()
+    source_text: Mapped[str | None] = mapped_column(Text)
+    instruction: Mapped[str | None] = mapped_column(Text)
 
 
 class Highlight(TimestampMixin, Base):

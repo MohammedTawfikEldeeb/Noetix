@@ -3,7 +3,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 
 from app.auth.security import AuthenticatedUser, get_optional_user
-from app.db.models import ContentItem, Summary
+from app.db.models import ContentItem, Summary, UserPreference
 from app.db.session import get_user_session
 from app.schemas.errors import error_payload
 from app.schemas.summaries import CreateSummaryRequest, SuggestQuestionsRequest
@@ -18,11 +18,16 @@ router = APIRouter(prefix="/summaries", tags=["summaries"])
 @router.post("/questions")
 async def create_question_suggestions(
     request: SuggestQuestionsRequest,
-    _user: AuthenticatedUser | None = Depends(get_optional_user),
+    user: AuthenticatedUser | None = Depends(get_optional_user),
 ) -> dict[str, object]:
     transcript = [segment.model_dump() for segment in request.transcript]
+    output_language = None
+    if user:
+        async with get_user_session(user.id) as session:
+            preference = await session.get(UserPreference, user.id)
+            output_language = preference.language if preference else None
     try:
-        questions = await suggest_video_questions(request.video_title, transcript)
+        questions = await suggest_video_questions(request.video_title, transcript, output_language)
     except (LLMProviderError, ValueError) as error:
         raise HTTPException(status_code=503, detail="Video question suggestions are temporarily unavailable.") from error
     return {"questions": questions}
@@ -39,8 +44,11 @@ async def create_summary_stream(
         raise HTTPException(status_code=422, detail=str(error)) from error
     content_id = None
     cached_summary_text = None
+    output_language = None
     if user:
         async with get_user_session(user.id) as session:
+            preference = await session.get(UserPreference, user.id)
+            output_language = preference.language if preference else None
             content = await session.scalar(select(ContentItem).where(
                 ContentItem.user_id == user.id,
                 ContentItem.source_type == "youtube",
@@ -59,6 +67,7 @@ async def create_summary_stream(
                     Summary.user_id == user.id,
                     Summary.content_id == content.id,
                     Summary.summary_type == request.summary_type,
+                    Summary.output_language == output_language if output_language is not None else Summary.output_language.is_(None),
                 ).order_by(Summary.version.desc()).limit(1)
             )
             cached_summary_text = (
@@ -88,7 +97,7 @@ async def create_summary_stream(
         chunks: list[str] = []
         yield sse_event({"type": "stage", "message": "Preparing your video summary…"})
         try:
-            async for delta in stream_video_summary(summary_request):
+            async for delta in stream_video_summary(summary_request, output_language):
                 chunks.append(delta)
                 yield sse_event({"type": "delta", "text": delta})
             result = "".join(chunks).strip()
@@ -113,6 +122,7 @@ async def create_summary_stream(
                         summary_type=request.summary_type,
                         version=version,
                         summary_text=result,
+                        output_language=output_language,
                     ))
             yield sse_event({"type": "done"})
         except (LLMProviderError, ValueError) as error:

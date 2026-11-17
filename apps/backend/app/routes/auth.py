@@ -34,6 +34,10 @@ class DeleteAccountRequest(BaseModel):
     confirmation: Literal["DELETE"]
 
 
+class OutputLanguagePreference(BaseModel):
+    language: Literal["auto", "en", "ar", "es", "fr", "de", "pt", "hi", "ja", "ko", "zh"]
+
+
 def normalize_phone(value: str) -> str:
     try:
         phone = phonenumbers.parse(value, None)
@@ -166,6 +170,21 @@ async def get_me(
             "language": preference.language if preference else None,
         },
     }
+
+
+@router.put("/preferences")
+async def update_preferences(
+    request: OutputLanguagePreference,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> dict[str, object]:
+    preference = await db.get(UserPreference, user.id)
+    if preference is None:
+        preference = UserPreference(user_id=user.id)
+        db.add(preference)
+    preference.language = None if request.language == "auto" else request.language
+    await db.flush()
+    return {"language": request.language}
 
 
 @router.post("/session")

@@ -1,8 +1,204 @@
+import brandMark from '../../../../assets/n_icon_withoutbackground.png';
+
 export default defineContentScript({
   matches: ['https://www.youtube.com/watch*'],
   runAt: 'document_idle',
   main() {
+    const actions = [
+      { id: 'Summary', label: 'Summary', icon: '<path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-2-5.8L4 11l6-2.2L12 3Z"/><path d="m19 14 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14Z"/>' },
+      { id: 'Transcript', label: 'Transcript', icon: '<path d="M6 5h12M6 9h12M6 13h8M6 17h6"/><path d="M4 2h16a2 2 0 0 1 2 2v16l-4-3H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/>' },
+      { id: 'Chat', label: 'Chat', icon: '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5 8 8 0 0 1-3.6-.9L4 20l1.6-4.3a7.5 7.5 0 1 1 14.4-4.2Z"/>' },
+      { id: 'Notes', label: 'Create note', icon: '<path d="M7 3h8l5 5v12a1 1 0 0 1-1 1H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M15 3v5h5M9 13h6M9 17h6"/>' },
+    ];
+    let statusTimer = 0;
+    let hoverCollapseTimer = 0;
+
+    const attachToolbar = () => {
+      const player = document.querySelector<HTMLElement>('#movie_player');
+      if (!player || player.querySelector(':scope > [data-noetix-toolbar]')) return;
+      const host = document.createElement('div');
+      host.dataset.noetixToolbar = 'true';
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.innerHTML = `
+        <style>
+          :host{position:absolute;z-index:90;top:50%;right:0;transform:translateY(-50%);font-family:Arial,Helvetica,sans-serif;color:#222;pointer-events:none}
+          *{box-sizing:border-box}
+          .toolbar{position:absolute;z-index:2;top:50%;right:43px;width:164px;padding:9px;border:1px solid #ffffffa8;border-radius:13px;background:#fcf9f4f2;box-shadow:0 8px 26px #0003;backdrop-filter:blur(14px);opacity:0;visibility:hidden;transform:translate(18px,-50%);transition:opacity .22s ease,transform .32s cubic-bezier(.2,.75,.25,1),visibility 0s linear .32s;pointer-events:none}
+          :host([data-expanded="true"]) .toolbar{opacity:1;visibility:visible;transform:translate(0,-50%);transition-delay:0s;pointer-events:auto}
+          .brand{height:23px;display:flex;align-items:center;gap:6px;margin-bottom:7px;padding:0 2px;color:#333;font-size:9px;font-weight:700;letter-spacing:.08em}
+          .mark{width:17px;height:17px;object-fit:contain}
+          .actions{display:grid;grid-template-columns:1fr;gap:3px}
+          button{height:36px;min-width:0;display:flex;align-items:center;justify-content:flex-start;gap:9px;padding:0 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:#39404d;font:500 10px Arial,Helvetica,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+          button:hover{border-color:#dbe4f7;background:#fff;color:#1649bd}
+          button:focus-visible{outline:2px solid #2458d3;outline-offset:1px}
+          button svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+          .collapse{width:23px;height:23px;justify-content:center;margin-left:auto;padding:0;border:0;background:#f1eee9;color:#6a6d73;font-size:16px}
+          .launcher{position:absolute;z-index:1;top:50%;right:0;width:39px;height:43px;justify-content:center;transform:translateY(-50%);padding:0;border:1px solid #ffffffa8;border-radius:12px 0 0 12px;background:#fcf9f4f2;box-shadow:0 5px 18px #0003;backdrop-filter:blur(12px);pointer-events:auto}
+          .launcher img{width:20px;height:20px;object-fit:contain}
+          .status{min-height:12px;margin-top:5px;color:#73736d;font-size:8px;line-height:1.35;text-align:center}
+          .toolbar[data-busy="true"] button{opacity:.58;pointer-events:none}
+          @media(max-width:520px){.toolbar{width:144px;padding:7px;right:38px}.actions{gap:2px}button{height:34px;font-size:9px}.launcher{width:34px;height:40px}}
+          .note-flow{position:absolute;z-index:3;top:50%;right:calc(100% + 9px);width:278px;transform:translateY(-50%);padding:12px;border:1px solid #ffffffa8;border-radius:13px;background:#fcf9f4f5;box-shadow:0 8px 26px #0003;backdrop-filter:blur(14px);pointer-events:auto}
+          .note-flow[hidden]{display:none}
+          .note-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;color:#292a2c;font-size:12px;font-weight:600}
+          .note-head small{color:#626b79;font-size:10px;font-weight:400}
+          .close{width:24px;height:24px;border:0;border-radius:7px;background:#f1eee9;color:#555;font-size:16px;cursor:pointer}
+          .mode-list{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:9px}
+          .mode{height:34px;border:1px solid #e5e1da;border-radius:8px;background:#fff;color:#414753;font:500 10px Arial,Helvetica,sans-serif;cursor:pointer}
+          .mode[aria-pressed="true"]{border-color:#b9c9f4;background:#f1f5ff;color:#1749b8}
+          .note-field{display:block;margin:0 0 9px;color:#596171;font-size:9px;line-height:1.4}
+          .note-field[hidden]{display:none}
+          .note-field textarea{width:100%;min-height:49px;margin-top:4px;padding:8px;border:1px solid #e3e0da;border-radius:8px;background:#fff;color:#24272d;font:10px/1.45 Arial,Helvetica,sans-serif;resize:vertical}
+          .note-submit{width:100%;height:34px;border:0;border-radius:8px;background:#2458d3;color:#fff;font:600 10px Arial,Helvetica,sans-serif;cursor:pointer}
+          .note-submit:disabled{opacity:.5;cursor:not-allowed}
+          .note-hint{margin:6px 0 0;color:#707782;font-size:9px;text-align:center}
+          @media(max-width:520px){.note-flow{width:min(278px,calc(100vw - 176px));min-width:200px}}
+        </style>
+        <section class="toolbar" aria-label="Noetix video actions">
+          <div class="brand"><img class="mark" src="${brandMark}" alt=""/><span>NOETIX</span><button type="button" class="collapse" aria-label="Collapse Noetix actions" title="Collapse">›</button></div>
+          <div class="actions">${actions.map(({ id, label, icon }) => `<button type="button" data-action="${id}" aria-label="Open ${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${label}</span></button>`).join('')}</div>
+          <div class="status" aria-live="polite"></div>
+        </section>
+        <button class="launcher" type="button" aria-label="Show Noetix actions" title="Noetix actions"><img src="${brandMark}" alt=""/></button>`;
+      const toolbar = shadow.querySelector<HTMLElement>('.toolbar')!;
+      const status = shadow.querySelector<HTMLElement>('.status')!;
+      const launcher = shadow.querySelector<HTMLButtonElement>('.launcher')!;
+      const noteFlow = document.createElement('section');
+      noteFlow.className = 'note-flow';
+      noteFlow.hidden = true;
+      noteFlow.setAttribute('aria-label', 'Create a timestamped note');
+      noteFlow.innerHTML = `
+        <div class="note-head"><span>Create note <small class="note-time"></small></span><button class="close" type="button" aria-label="Close note options">×</button></div>
+        <div class="mode-list"><button class="mode" type="button" data-mode="ai" aria-pressed="true">Draft with AI</button><button class="mode" type="button" data-mode="manual" aria-pressed="false">Write myself</button></div>
+        <label class="note-field instruction-field">Optional AI instruction<textarea class="instruction" placeholder="What should the note focus on?" maxlength="500"></textarea></label>
+        <label class="note-field manual-field" hidden>Your note<textarea class="body" placeholder="Write a note about this moment…" maxlength="4000"></textarea></label>
+        <button class="note-submit" type="button">Continue to notes</button>
+        <p class="note-hint">Saved with the video timestamp</p>`;
+      toolbar.appendChild(noteFlow);
+      const expand = () => {
+        window.clearTimeout(hoverCollapseTimer);
+        host.dataset.expanded = 'true';
+      };
+      const collapse = () => {
+        window.clearTimeout(hoverCollapseTimer);
+        host.dataset.expanded = 'false';
+      };
+      const collapseAfterPointerMoves = () => {
+        window.clearTimeout(hoverCollapseTimer);
+        hoverCollapseTimer = window.setTimeout(collapse, 420);
+      };
+      for (const target of [launcher, toolbar]) {
+        target.addEventListener('pointerenter', expand);
+        target.addEventListener('pointerleave', collapseAfterPointerMoves);
+        target.addEventListener('focusin', expand);
+        target.addEventListener('focusout', collapseAfterPointerMoves);
+      }
+      launcher.addEventListener('click', expand);
+      toolbar.querySelector<HTMLButtonElement>('.collapse')!.addEventListener('click', () => {
+        noteFlow.hidden = true;
+        collapse();
+      });
+      let noteMode: 'ai' | 'manual' = 'ai';
+      let clickedSeconds = 0;
+      const modeButtons = [...noteFlow.querySelectorAll<HTMLButtonElement>('button[data-mode]')];
+      const instructionField = noteFlow.querySelector<HTMLElement>('.instruction-field')!;
+      const manualField = noteFlow.querySelector<HTMLElement>('.manual-field')!;
+      const noteBody = noteFlow.querySelector<HTMLTextAreaElement>('textarea.body')!;
+      const noteInstruction = noteFlow.querySelector<HTMLTextAreaElement>('textarea.instruction')!;
+      const submitNote = noteFlow.querySelector<HTMLButtonElement>('.note-submit')!;
+      const updateNoteMode = (mode: 'ai' | 'manual') => {
+        noteMode = mode;
+        for (const button of modeButtons) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+        instructionField.hidden = mode !== 'ai';
+        manualField.hidden = mode !== 'manual';
+        submitNote.textContent = mode === 'ai' ? 'Draft with AI and open notes' : 'Open notes with my note';
+        submitNote.disabled = mode === 'manual' && !noteBody.value.trim();
+      };
+      for (const button of modeButtons) button.addEventListener('click', () => updateNoteMode(button.dataset.mode === 'manual' ? 'manual' : 'ai'));
+      noteFlow.querySelector<HTMLButtonElement>('.close')!.addEventListener('click', () => { noteFlow.hidden = true; });
+      noteBody.addEventListener('input', () => { submitNote.disabled = noteMode === 'manual' && !noteBody.value.trim(); });
+      submitNote.addEventListener('click', () => {
+        const video = player.querySelector<HTMLVideoElement>('video');
+        const seconds = Number.isFinite(clickedSeconds) ? clickedSeconds : Number(video?.currentTime) || 0;
+        toolbar.dataset.busy = 'true';
+        status.textContent = 'Opening your note…';
+        chrome.runtime.sendMessage({
+          type: 'NOETIX_OPEN_PAGE_ACTION',
+          action: 'Notes',
+          seconds,
+          noteMode,
+          instruction: noteMode === 'ai' ? noteInstruction.value.trim() : '',
+          body: noteMode === 'manual' ? noteBody.value.trim() : '',
+        }, (response?: { ok?: boolean; error?: string }) => {
+          const runtimeError = chrome.runtime.lastError;
+          toolbar.dataset.busy = 'false';
+          if (runtimeError?.message || !response?.ok) {
+            status.textContent = response?.error || 'Could not open Noetix. Try again.';
+            return;
+          }
+          noteFlow.hidden = true;
+          status.textContent = noteMode === 'ai' ? 'AI note is opening at this timestamp.' : 'Your note is opening at this timestamp.';
+          window.clearTimeout(statusTimer);
+          statusTimer = window.setTimeout(() => { status.textContent = ''; }, 2600);
+        });
+      });
+      shadow.addEventListener('click', (event) => {
+        const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-action]');
+        const action = button?.dataset.action;
+        if (!action || !['Summary', 'Transcript', 'Chat', 'Notes'].includes(action)) return;
+        const video = player.querySelector<HTMLVideoElement>('video');
+        if (action === 'Notes') {
+          clickedSeconds = Number.isFinite(video?.currentTime) ? Number(video?.currentTime) : 0;
+          const wholeSeconds = Math.floor(clickedSeconds);
+          const hours = Math.floor(wholeSeconds / 3_600);
+          const minutes = Math.floor((wholeSeconds % 3_600) / 60);
+          const seconds = wholeSeconds % 60;
+          const formattedTime = hours ? `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}` : `${minutes}:${String(seconds).padStart(2, '0')}`;
+          noteFlow.querySelector<HTMLElement>('.note-time')!.textContent = `· ${formattedTime}`;
+          noteFlow.hidden = false;
+          status.textContent = '';
+          updateNoteMode(noteMode);
+          return;
+        }
+        toolbar.dataset.busy = 'true';
+        status.textContent = `Opening ${action}…`;
+        chrome.runtime.sendMessage({
+          type: 'NOETIX_OPEN_PAGE_ACTION',
+          action,
+          seconds: action === 'Notes' && Number.isFinite(video?.currentTime) ? video?.currentTime : null,
+        }, (response?: { ok?: boolean; error?: string }) => {
+          const runtimeError = chrome.runtime.lastError;
+          toolbar.dataset.busy = 'false';
+          status.textContent = runtimeError?.message || !response?.ok
+            ? (response?.error || 'Could not open Noetix. Use the extension button to continue.')
+            : action === 'Notes' ? 'Opening a note at this timestamp.' : `${action} is ready in Noetix.`;
+          window.clearTimeout(statusTimer);
+          statusTimer = window.setTimeout(() => { status.textContent = ''; }, 2600);
+        });
+      });
+      player.appendChild(host);
+    };
+
+    attachToolbar();
+    window.setTimeout(attachToolbar, 500);
+    document.addEventListener('yt-navigate-finish', attachToolbar);
+
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message?.type === 'NOETIX_GET_VIDEO_TIME') {
+        const player = document.querySelector<HTMLVideoElement>('video');
+        sendResponse({ currentTime: Number.isFinite(player?.currentTime) ? player?.currentTime : null });
+        return;
+      }
+      if (message?.type === 'NOETIX_SEEK_VIDEO' && Number.isFinite(message.seconds)) {
+        const player = document.querySelector<HTMLVideoElement>('video');
+        if (!player) {
+          sendResponse({ ok: false });
+          return;
+        }
+        player.currentTime = Math.max(0, Number(message.seconds));
+        sendResponse({ ok: true, currentTime: player.currentTime });
+        return;
+      }
       if (message?.type !== 'NOETIX_READ_VIDEO_CONTEXT') return;
       const transcript = [...document.querySelectorAll('ytd-transcript-segment-renderer')].flatMap((row) => {
         const text = row.querySelector('.segment-text')?.textContent?.trim();
