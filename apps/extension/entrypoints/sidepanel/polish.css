@@ -146,3 +146,12 @@ body,button,input,textarea,select{font-family:var(--font-ui)}
 .chat-rich blockquote{margin:0;padding:8px 10px;border-left:3px solid #8da9e5;border-radius:0 7px 7px 0;background:#f4f6fb;color:#515754;font-size:11.5px;line-height:1.6}
 .chat-suggestions-empty{width:100%;max-width:350px;display:flex;align-items:center;justify-content:center;gap:7px;margin-top:17px;padding:13px 10px;border:1px dashed #dce3f2;border-radius:11px;background:#ffffff8c;color:#64718a;font-size:10px}
 .chat-suggestions-empty svg{color:#4267b5}
+
+.summary-questions{margin-top:12px;padding:12px;border:1px solid #e7e9ef;border-radius:13px;background:linear-gradient(145deg,#fff,#f7f8fc)}
+.summary-questions>div:first-child>span,.chat-followups>span{color:#6b7fa7;font-size:8px;font-weight:700;letter-spacing:.11em}
+.summary-questions h3{margin:4px 0 0;color:#20251f;font-size:14px;font-weight:650;letter-spacing:-.02em}
+.summary-question-list{max-width:none;gap:6px;margin-top:9px}
+.summary-question-list .chat-prompt{min-height:48px;padding:7px 9px}
+.chat-followups{display:grid;gap:8px;padding:4px 1px 6px}
+.chat-followup-cards{max-width:none;gap:6px;margin:0}
+.chat-followup-cards .chat-prompt{min-height:48px}

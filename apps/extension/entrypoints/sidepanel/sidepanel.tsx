@@ -59,6 +59,27 @@ function chatQuestionsFromTranscript(segments: Segment[]): ChatQuestionSuggestio
   });
 }
 
+function ChatQuestionCards({
+  suggestions,
+  disabled,
+  className = '',
+  onSelect,
+}: {
+  suggestions: ChatQuestionSuggestion[];
+  disabled: boolean;
+  className?: string;
+  onSelect: (question: string) => void;
+}) {
+  return <div className={`chat-prompts ${className}`.trim()}>{suggestions.map((suggestion) => {
+    const Icon = suggestion.icon === 'idea' ? Sparkles : suggestion.icon === 'evidence' ? BookOpen : MessageCircle;
+    return <button className="chat-prompt" key={suggestion.title} disabled={disabled} onClick={() => onSelect(suggestion.question)}>
+      <span className="chat-prompt-icon"><Icon size={15}/></span>
+      <span><strong>{suggestion.title}</strong><small>{suggestion.excerpt}</small></span>
+      <ArrowUpRight size={14}/>
+    </button>;
+  })}</div>;
+}
+
 function ChatMarkdown({ text }: { text: string }) {
   const lines = text.replace(/\r/g, '').replace(/\*{3,}/g, '**').split('\n');
   const blocks: ReactNode[] = [];
@@ -361,7 +382,7 @@ function VideoPanel({ session }: { session: Session | null }) {
   }, [page?.url, page?.type, apiBase, summary]);
 
   useEffect(() => {
-    if (activeTab === 'Transcript' && page?.type === 'youtube' && !transcriptLoaded && !busy) {
+    if ((activeTab === 'Transcript' || activeTab === 'Chat') && page?.type === 'youtube' && !transcriptLoaded && !busy) {
       void loadTranscript(page.url, apiBase);
     }
   }, [activeTab, page?.url, page?.type, transcriptLoaded, busy, apiBase]);
@@ -560,21 +581,22 @@ function VideoPanel({ session }: { session: Session | null }) {
     setSummaryError('');
     try {
       const videoId = youtubeVideoId(page.url);
+      let hasSavedSummary = false;
       if (videoId && session) {
         const savedSummary = await loadSavedContent(videoId, apiBase);
         if (savedSummary) {
           setSummary(savedSummary);
-          return;
+          hasSavedSummary = true;
         }
       }
       const transcriptForSummary = transcriptLoadPromise.current
         ? await transcriptLoadPromise.current
         : transcript.length ? transcript : await loadTranscript(page.url, apiBase);
       if (!transcriptForSummary?.length) {
-        setSummaryError('We couldn’t create a summary for this video. Captions may be unavailable, or the video service may be temporarily unreachable.');
+        if (!hasSavedSummary) setSummaryError('We couldn’t create a summary for this video. Captions may be unavailable, or the video service may be temporarily unreachable.');
         return;
       }
-      await generateSummary(transcriptForSummary);
+      if (!hasSavedSummary) await generateSummary(transcriptForSummary);
     } finally {
       summaryPreparingRef.current = false;
       setSummaryPreparing(false);
@@ -799,6 +821,7 @@ function VideoPanel({ session }: { session: Session | null }) {
           <p className="summary-intro">A detailed, transcript-grounded guide to the full video.</p>
           {summaryPreparing && !transcript.length ? <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Preparing your video summary…</strong><span>We’re gathering the key ideas and organizing them for you.</span></div> : !transcript.length ? <div className="empty summary-empty"><BookOpen size={23}/><h2>Summary unavailable</h2><p>{summaryError || (guestLocked ? 'Sign in to summarize another video.' : page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</p></div> : <>
             <div className="summary-actions"><div className="summary-action-buttons">{summary && <ExportMenu contentType="summary" disabled={summaryBusy || summaryPreparing} exporting={exporting} onExport={exportContent}/>}<button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate detailed summary</>}</button></div></div>
+            {!!summary && !!chatQuestionSuggestions.length && <section className="summary-questions"><div><span>FROM THIS VIDEO</span><h3>Questions to explore</h3></div><ChatQuestionCards suggestions={chatQuestionSuggestions} disabled={!contentId || chatBusy} className="summary-question-list" onSelect={(question) => { setActiveTab('Chat'); void sendChatMessage(question); }}/></section>}
             {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span><small>Check LLM_PROVIDER and the matching API key in apps/backend/.env, then restart the API.</small></div>}
             {summary ? <SummaryMarkdown text={summary}/>: !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The configured provider streams the result as it writes. You can switch providers in the backend configuration.</span></div> : null}
             {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Writing your summary…</strong><span>Turning the video’s key ideas into clear notes.</span></div>}
@@ -813,8 +836,8 @@ function VideoPanel({ session }: { session: Session | null }) {
           {notes.length ? notes.map((note) => <article className="saved-item" key={note.id}><p>{note.body}</p><button aria-label="Delete note" onClick={() => void deleteNote(note.id)}><Trash2 size={13}/></button></article>) : <p className="settings-help">Your notes will be saved with this video.</p>}
         </>
        : <div className="chat-stage">
-          {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-icon"><MessageCircle size={22}/><Sparkles size={12}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{chatQuestionSuggestions.length ? <div className="chat-prompts">{chatQuestionSuggestions.map((suggestion) => { const Icon = suggestion.icon === 'idea' ? Sparkles : suggestion.icon === 'evidence' ? BookOpen : MessageCircle; return <button className="chat-prompt" key={suggestion.title} disabled={!contentId || chatBusy} onClick={() => void sendChatMessage(suggestion.question)}><span className="chat-prompt-icon"><Icon size={15}/></span><span><strong>{suggestion.title}</strong><small>{suggestion.excerpt}</small></span><ArrowUpRight size={14}/></button>; })}</div> : <div className="chat-suggestions-empty"><Sparkles size={14}/><span>No transcript-based questions are available for this video.</span></div>}</div>}
-          {!!chatMessages.length && <div className="chat-history">{chatMessages.map((message, index) => <article className={message.role === 'user' ? 'chat-message user' : 'chat-message assistant'} key={index}><span>{message.role === 'user' ? 'You' : 'Noetix'}</span>{message.role === 'assistant' ? <ChatMarkdown text={message.body}/> : <p>{message.body}</p>}</article>)}{chatBusy && <article className="chat-message assistant"><span>Noetix</span><p className="chat-thinking">Thinking…</p></article>}</div>}
+          {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-icon"><MessageCircle size={22}/><Sparkles size={12}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{chatQuestionSuggestions.length ? <ChatQuestionCards suggestions={chatQuestionSuggestions} disabled={!contentId || chatBusy} onSelect={(question) => void sendChatMessage(question)}/> : <div className="chat-suggestions-empty"><Sparkles size={14}/><span>No transcript-based questions are available for this video.</span></div>}</div>}
+          {!!chatMessages.length && <div className="chat-history">{chatMessages.map((message, index) => <article className={message.role === 'user' ? 'chat-message user' : 'chat-message assistant'} key={index}><span>{message.role === 'user' ? 'You' : 'Noetix'}</span>{message.role === 'assistant' ? <ChatMarkdown text={message.body}/> : <p>{message.body}</p>}</article>)}{chatBusy && <article className="chat-message assistant"><span>Noetix</span><p className="chat-thinking">Thinking…</p></article>}{!!chatQuestionSuggestions.length && <section className="chat-followups"><span>QUESTIONS FROM THIS VIDEO</span><ChatQuestionCards suggestions={chatQuestionSuggestions} disabled={!contentId || chatBusy} className="chat-followup-cards" onSelect={(question) => void sendChatMessage(question)}/></section>}</div>}
           <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form><p className="chat-helper">Answers are grounded in this video’s transcript.</p>
         </div>}
     </section>
