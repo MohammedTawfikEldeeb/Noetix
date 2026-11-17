@@ -40,6 +40,7 @@ coverage/
 *.tmp
 *.log
 *.tsbuildinfo
+.vite/
 
 # Generated Stitch design workspace
 /stitch_ai_knowledge_assistant_workspace/

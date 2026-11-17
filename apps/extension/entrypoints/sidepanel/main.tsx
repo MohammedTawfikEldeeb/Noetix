@@ -5,6 +5,7 @@ import './style.css';
 import './auth.css';
 import './theme.css';
 import './design.css';
+import './polish.css';
 
 const rootElement = document.getElementById('root');
 

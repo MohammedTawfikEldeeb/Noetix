@@ -3,7 +3,7 @@ import { BookOpen, Sparkles, Search, Download, FileText, ListVideo, MessageCircl
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from './AccountSettings';
 import { apiFetch, authenticatedFetch, configuredApiBase, ensureOriginPermission, supabase } from './auth';
-import appIcon from '../../../../assets/n_icon_withoutbackground.png';
+import brandWordmark from '../../../../assets/fullword_notix_withoutbackground.png';
 import videoPreview from '../../../../assets/youtube-learning-thumbnail.png';
 
 const noetixWebBase = ((import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || 'http://localhost:5173').replace(/\/$/, '');
@@ -20,6 +20,21 @@ type ExportContentType = 'summary' | 'transcript';
 
 function displayVideoTitle(title: string) {
   return title.replace(/\s*-\s*YouTube\s*$/i, '').trim() || 'YouTube video';
+}
+
+function youtubeVideoId(url: string | undefined) {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname !== 'youtu.be' && parsed.hostname !== 'youtube.com' && !parsed.hostname.endsWith('.youtube.com')) return undefined;
+    const pathId = parsed.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{11})/i)?.[1];
+    const id = parsed.hostname === 'youtu.be'
+      ? parsed.pathname.split('/').filter(Boolean)[0]
+      : parsed.searchParams.get('v') ?? pathId;
+    return id && /^[\w-]{11}$/.test(id) ? id : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function ExportMenu({ contentType, disabled, exporting, onExport }: {
@@ -121,6 +136,7 @@ function VideoPanel({ session }: { session: Session | null }) {
   const [busy, setBusy] = useState(false);
   const [apiBase, setApiBase] = useState(configuredApiBase);
   const [activeTab, setActiveTab] = useState<PanelTab>('Transcript');
+  const [thumbnailFallbacks, setThumbnailFallbacks] = useState<Record<string, number>>({});
   const [transcript, setTranscript] = useState<Segment[]>([]);
   const [transcriptLoaded, setTranscriptLoaded] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -147,10 +163,27 @@ function VideoPanel({ session }: { session: Session | null }) {
   const summaryPreparingRef = useRef(false);
 
   useEffect(() => {
+    let currentTabId: number | undefined;
+    const readCurrentTab = (tabId: number) => {
+      currentTabId = tabId;
+      void chrome.tabs.get(tabId).then((tab) => {
+        const url = tab.url ?? tab.pendingUrl;
+        if (url) setPage(classify(url, tab.title ?? ''));
+      }).catch(() => undefined);
+    };
     void chrome.storage.local.get({ apiBase }).then((stored) => setApiBase(String(stored.apiBase ?? apiBase)));
     void chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
-      if (tab?.url) setPage(classify(tab.url, tab.title ?? ''));
+      if (tab?.id !== undefined) readCurrentTab(tab.id);
     });
+    const onTabActivated = (activeInfo: chrome.tabs.TabActiveInfo) => readCurrentTab(activeInfo.tabId);
+    const onTabUpdated = (tabId: number, changeInfo: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab) => {
+      if (tabId === currentTabId && (changeInfo.url || changeInfo.title)) {
+        const url = tab.url ?? tab.pendingUrl;
+        if (url) setPage(classify(url, tab.title ?? ''));
+      }
+    };
+    chrome.tabs.onActivated.addListener(onTabActivated);
+    chrome.tabs.onUpdated.addListener(onTabUpdated);
     void chrome.storage.session.get('pendingSource').then(async (stored: Record<string, unknown>) => {
       const pendingSource = stored.pendingSource as { url?: string; title?: string; autoProcess?: boolean } | undefined;
       if (!pendingSource) return;
@@ -171,6 +204,10 @@ function VideoPanel({ session }: { session: Session | null }) {
       setSummary(pending.summary ?? '');
       setStatus('Your free video is ready. Sign in when you want to save or export it.');
     });
+    return () => {
+      chrome.tabs.onActivated.removeListener(onTabActivated);
+      chrome.tabs.onUpdated.removeListener(onTabUpdated);
+    };
   }, []);
 
   useEffect(() => {
@@ -648,10 +685,15 @@ function VideoPanel({ session }: { session: Session | null }) {
   }
 
   const shownTranscript = transcript.filter((segment) => segment.text.toLowerCase().includes(searchTerm.toLowerCase()));
+  const currentVideoId = youtubeVideoId(page?.url);
+  const thumbnailVariant = currentVideoId ? (thumbnailFallbacks[currentVideoId] ?? 0) : 2;
+  const currentVideoThumbnail = currentVideoId && thumbnailVariant < 2
+    ? `https://i.ytimg.com/vi/${currentVideoId}/${thumbnailVariant === 0 ? 'maxresdefault' : 'hqdefault'}.jpg`
+    : videoPreview;
   return <main className="shell">
-    <header className="topbar"><div className="brand"><span className="mark"><img src={appIcon} alt="" /></span><div className="brand-line"><strong>Noetix</strong><span className="topbar-context">{activeTab}</span></div></div><div className="topbar-tools"><button className="icon-button" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } const loginUrl = new URL('/login', `${noetixWebBase}/`); loginUrl.searchParams.set('handoff', '1'); void chrome.tabs.create({ url: loginUrl.toString() }); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
+    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span><span className="topbar-context">{activeTab}</span></div><div className="topbar-tools"><button className="icon-button" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } const loginUrl = new URL('/login', `${noetixWebBase}/`); loginUrl.searchParams.set('handoff', '1'); void chrome.tabs.create({ url: loginUrl.toString() }); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
     <nav className="tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => tab === 'Summary' ? void openSummary() : setActiveTab(tab)}><Icon size={14}/>{tab}</button>; })}</nav>
-    {activeTab === 'Summary' ? <section className="video-card"><div className="video-thumb"><img src={videoPreview} alt="A lecture about artificial intelligence"/><span className="video-source"><Play size={12} fill="currentColor"/> YouTube</span></div><div className="video-info"><h1>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}</h1><div className="video-meta"><span>{page ? (page.url.match(/^https?:\/\/([^/]+)/)?.[1]?.replace(/^www\./, '') ?? 'YouTube video') : 'YouTube video'}</span><span>•</span><span>{busy ? 'Processing video…' : page ? 'Ready to explore' : 'Open a video to get started'}</span></div></div></section> : <div className="video-context"><span className="sync-dot"/>{activeTab === 'Chat' ? `Chatting with “${page ? displayVideoTitle(page.title) : 'this video'}”` : page ? displayVideoTitle(page.title) : 'Open a YouTube video'}<span className="context-status">{busy ? 'Processing…' : transcript.length ? `${transcript.length} transcript sections` : 'YouTube'}</span></div>}
+    {activeTab === 'Summary' ? <section className="video-card"><div className="video-thumb"><img src={currentVideoThumbnail} alt={page ? `Thumbnail for ${displayVideoTitle(page.title)}` : 'YouTube video thumbnail'} onError={() => { if (currentVideoId) setThumbnailFallbacks((current) => { const failedCount = current[currentVideoId] ?? 0; return failedCount < 2 ? { ...current, [currentVideoId]: failedCount + 1 } : current; }); }}/><span className="video-source"><Play size={12} fill="currentColor"/> YouTube</span></div><div className="video-info"><h1>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}</h1><div className="video-meta"><span>{page ? (page.url.match(/^https?:\/\/([^/]+)/)?.[1]?.replace(/^www\./, '') ?? 'YouTube video') : 'YouTube video'}</span><span>•</span><span>{busy ? 'Processing video…' : page ? 'Ready to explore' : 'Open a video to get started'}</span></div></div></section> : <div className="video-context"><span className="sync-dot"/>{activeTab === 'Chat' ? `Chatting with “${page ? displayVideoTitle(page.title) : 'this video'}”` : page ? displayVideoTitle(page.title) : 'Open a YouTube video'}<span className="context-status">{busy ? 'Processing…' : transcript.length ? `${transcript.length} transcript sections` : 'YouTube'}</span></div>}
     {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
     {activeTab === 'Transcript' && <>
       <div className="transcript-tools"><label className="search-box"><Search size={15}/><input aria-label="Search transcript" placeholder="Search transcript" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)}/>{searchTerm && <button onClick={() => setSearchTerm('')}>×</button>}</label><ExportMenu contentType="transcript" disabled={!transcript.length} exporting={exporting} onExport={exportContent}/></div>
