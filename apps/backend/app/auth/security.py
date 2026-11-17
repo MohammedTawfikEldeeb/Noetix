@@ -156,6 +156,13 @@ async def get_current_user(authorization: str | None = Header(default=None)) -> 
     return AuthenticatedUser(id=user_id, claims=claims, access_token=token)
 
 
+async def get_optional_user(authorization: str | None = Header(default=None)) -> AuthenticatedUser | None:
+    """Authenticate a supplied bearer token, while allowing unauthenticated guest requests."""
+    if not authorization:
+        return None
+    return await get_current_user(authorization)
+
+
 async def get_authenticated_db(user: AuthenticatedUser = Depends(get_current_user)) -> AsyncIterator[AsyncSession]:
     """Dependency used by routes requiring a user-scoped, RLS-enforced transaction."""
     async with get_user_session(user.id) as session:

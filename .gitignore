@@ -39,6 +39,7 @@ coverage/
 # Temporary files
 *.tmp
 *.log
+*.tsbuildinfo
 
 # Generated Stitch design workspace
 /stitch_ai_knowledge_assistant_workspace/

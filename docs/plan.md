@@ -5,6 +5,7 @@
 **Repository strategy:** Single monorepo with independently deployable extension and backend apps  
 **Product:** AI-powered Chrome Extension  
 **Primary interface:** Chrome Side Panel  
+**Website:** Public intro page, Google sign-in, and placeholder billing/account page
 **Backend:** FastAPI hosted on the product owner's VPS  
 **Initial deployment:** Docker Compose + PostgreSQL  
 **Queue strategy:** No Celery or Redis in the MVP
@@ -24,7 +25,7 @@ A user opens a YouTube video, launches the extension, retrieves its transcript, 
 
 **Core promise:** Understand content faster and move the useful result into the tools where you already work.
 
-Noetix is not another note-taking platform or knowledge-management dashboard.
+Noetix is not another note-taking platform or full knowledge-management dashboard. The website is a lightweight introduction, sign-in, and account entry point.
 
 ## Brand identity
 - **Name:** Noetix
@@ -37,6 +38,12 @@ Noetix is not another note-taking platform or knowledge-management dashboard.
 # 2. Scope
 
 ## MVP features
+
+### Website and account access
+- Add a public Noetix intro page with an extension install link.
+- Use website-based Google OAuth; do not sign in from the extension UI.
+- Let guests process one video per extension installation. Keep guest transcript and summary locally until sign-in, then attach them to the authenticated account.
+- Show plans with disabled checkout and “Pricing coming soon”; do not process payments or grant subscription entitlements.
 
 ### YouTube-first MVP
 - Detect YouTube pages and capture URL/title/channel metadata.
@@ -58,11 +65,11 @@ Noetix is not another note-taking platform or knowledge-management dashboard.
 - Let users review/edit results before export.
 
 ## Explicitly out of scope
-- Separate web dashboard.
+- Full web dashboard or permanent searchable personal knowledge library.
 - Permanent personal knowledge library.
 - Cross-source semantic search.
 - Team collaboration.
-- Billing/subscriptions.
+- Live billing, payment processing, and subscription entitlements.
 - Complex analytics.
 - Mobile apps.
 - Vector database.
@@ -599,4 +606,4 @@ Keep these configurable until tested:
 
 A user can open a YouTube video, retrieve its transcript, generate summaries and takeaways, read a transcript when available, ask questions, create notes, and export the result to Markdown, TXT, Notion, or Obsidian-compatible Markdown.
 
-The product runs with a FastAPI backend hosted on the product owner's VPS. The first release does not require Celery, Redis, a separate web dashboard, a vector database, or dedicated GPU infrastructure.
+The product uses a static React/Vite website, a Chrome extension, and a FastAPI backend hosted on the product owner's VPS. The website covers introduction, sign-in, and placeholder billing; there is no full searchable web dashboard. The first release does not require Celery, Redis, a vector database, or dedicated GPU infrastructure.

@@ -1,0 +1,157 @@
+import { useEffect, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import {
+  ArrowDownToLine, ArrowRight, AudioLines, Bookmark, Check, ChevronDown,
+  Chrome, Clock3, FileText, Highlighter, LockKeyhole, Play, Sparkles, Youtube,
+} from 'lucide-react';
+import { supabase, supabaseConfigured } from './supabase';
+import wordmark from '../../../assets/fullword_notix_withoutbackground.png';
+import appIcon from '../../../assets/n_icon_withoutbackground.png';
+import videoPreview from '../../../assets/youtube-learning-thumbnail.png';
+
+declare global {
+  interface Window {
+    chrome?: { runtime?: { sendMessage: (extensionId: string, message: unknown) => Promise<unknown> } };
+  }
+}
+
+const extensionId = import.meta.env.VITE_CHROME_EXTENSION_ID as string | undefined;
+const storeUrl = import.meta.env.VITE_CHROME_WEB_STORE_URL as string | undefined;
+
+function isHandoff() {
+  return new URLSearchParams(window.location.search).get('handoff') === '1';
+}
+
+async function sendSessionToExtension(session: Session) {
+  const params = new URLSearchParams(window.location.search);
+  if (!extensionId) throw new Error('The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID in apps/web/.env and restart the website.');
+  if (!window.chrome?.runtime?.sendMessage) throw new Error('This page cannot message Chrome extensions. Open Noetix in Chrome or Edge and retry.');
+  try {
+    const result = await window.chrome.runtime.sendMessage(extensionId, {
+      type: 'NOETIX_AUTH_SUCCESS', accessToken: session.access_token,
+      refreshToken: session.refresh_token, destination: params.get('destination'), contentType: params.get('contentType'),
+    });
+    if ((result as { ok?: boolean } | undefined)?.ok !== true) throw new Error('The extension rejected the sign-in handoff.');
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : '';
+    throw new Error(`Could not connect to the configured extension (${extensionId}). Check the installed extension ID and allow ${window.location.origin} in externally_connectable, then rebuild and reload the extension.${message ? ` Browser detail: ${message}` : ''}`);
+  }
+}
+
+function Brand({ compact = false }: { compact?: boolean }) {
+  return <a className={`brand${compact ? ' brand-compact' : ''}`} href="/" aria-label="Noetix home"><img src={compact ? appIcon : wordmark} alt="Noetix"/></a>;
+}
+
+function Navigation({ session }: { session: Session | null }) {
+  return <header className="site-header"><div className="nav wrap"><Brand/><nav aria-label="Main navigation"><a href="/#features">Features</a><a href="/#how-it-works">How It Works</a><a href="/pricing">Pricing</a></nav><div className="nav-actions"><a className="nav-signin" href={session ? '/account/billing' : '/login'}>{session ? 'My account' : 'Sign In'}</a><a className="button button-primary nav-cta" href={storeUrl || '#pricing'}>{storeUrl ? 'Get Started' : 'Explore Noetix'}<ArrowRight size={15}/></a></div></div></header>;
+}
+
+function ProductPreview() {
+  return <section className="preview-shell wrap" aria-label="Noetix product preview">
+    <div className="browser-bar"><div className="window-dots"><i/><i/><i/></div><div className="address-bar"><LockKeyhole size={12}/>youtube.com/watch?v=3jL8z1d0XkM</div><div className="browser-actions"><span>↗</span><span className="browser-extension"><img src={appIcon} alt=""/></span></div></div>
+    <div className="product-preview">
+      <div className="video-stage">
+        <div className="video-frame"><img className="video-artwork" src={videoPreview} alt="Preview of a lecture video about modern language models"/><div className="video-topline"><span>Lecture Series 04</span><span>4K 60FPS</span></div><button className="video-play" aria-label="Play preview"><Play size={20} fill="currentColor"/></button><div className="video-controls"><div className="video-progress"><span/></div><div className="video-control-row"><span><Play size={14} fill="currentColor"/> <AudioLines size={15}/> 08:42 / 24:15</span><span>CC　⚙　⛶</span></div></div></div>
+        <div className="video-details"><h2>The Architecture of Modern LLMs: Attention, Transformers, and Latent Reasoning</h2><div className="channel-row"><span className="channel-avatar">AI</span><strong>Applied Cognitive Research</strong><span>•</span><span>142k views</span><span>•</span><span>Streamed 2 days ago</span><span className="video-chip"><Bookmark size={13}/> Save</span></div></div>
+        <div className="comment-snippet">Featured comment: “The visual breakdown at 08:40 makes self-attention finally click.” <span>Read thread</span></div>
+      </div>
+      <aside className="companion-preview"><div className="companion-header"><div className="companion-brand"><img src={appIcon} alt=""/><strong>Noetix Sidebar</strong><span>Active</span></div><span className="companion-utility">•••</span></div><div className="synthesis-card"><div className="synthesis-title"><span><Sparkles size={14}/> Executive Synthesis</span><small>98% confidence</small></div><p>Modern LLMs decompose sequence prediction into orthogonal multi-head subspace projections. Feed-forward layers act as associative memory key-value retrieval banks.</p></div><div className="chapter-title">Key Markers &amp; Chapters <small>4 timestamps</small></div><div className="chapter-row"><time>02:15</time><span>Attention Mechanisms</span><Play size={13}/></div><div className="chapter-row"><time>08:40</time><span>Transformer Blocks &amp; Weights</span><AudioLines size={13}/></div><div className="chapter-row"><time>16:05</time><span>Inference Latency Trade-offs</span><Play size={13}/></div><div className="tag-row"><span>#SelfAttention</span><span>#KV-Cache</span><span>#Transformers</span></div><button className="notion-button"><ArrowDownToLine size={14}/> Export to Notion</button><small className="sync-status"><i/> Ready</small></aside>
+    </div>
+  </section>;
+}
+
+function HomePage({ session }: { session: Session | null }) {
+  const [connectionMessage, setConnectionMessage] = useState('');
+  const [connecting, setConnecting] = useState(false);
+  async function connectExtension() {
+    if (!session) return;
+    setConnecting(true); setConnectionMessage('');
+    try { await sendSessionToExtension(session); setConnectionMessage('Connected. Return to the Noetix extension to continue.'); }
+    catch (cause) { setConnectionMessage(cause instanceof Error ? cause.message : 'Could not connect to the extension.'); }
+    finally { setConnecting(false); }
+  }
+  return <>
+    <main>
+      <section className="hero wrap"><div className="announcement"><Sparkles size={14}/> Introducing Noetix 1.0 — Your AI Knowledge Companion</div><h1>Turn what you watch and read into knowledge.</h1><p>Noetix helps you capture ideas from YouTube, understand them with AI, and keep everything organized in the tools you already love.</p><div className="hero-actions">{session ? <button className="button button-primary" onClick={() => void connectExtension()} disabled={connecting}><Chrome size={17}/>{connecting ? 'Connecting…' : 'Connect extension'}</button> : <a className="button button-primary" href={storeUrl || '/login'}>{storeUrl ? 'Start for Free' : 'Start for Free'}<ArrowRight size={16}/></a>}<a className="button button-light" href="#features"><Sparkles size={16}/>Explore Features</a></div>{connectionMessage && <div className="connection-message" role="status">{connectionMessage}</div>}<div className="social-proof"><div className="avatar-stack"><i>MK</i><i>JR</i><i>AL</i><i>+9k</i></div><span>Trusted by researchers, creators, and knowledge workers.</span></div></section>
+      <ProductPreview/>
+      <section className="section wrap" id="features"><div className="section-kicker">CAPABILITIES</div><h2 className="section-title">Engineered for deep study, not surface scanning.</h2><p className="section-lead">A focused companion that captures high-signal ideas while you watch, then turns them into useful notes.</p><div className="capability-grid"><article className="capability-card"><div className="cap-icon"><Youtube size={21}/></div><h3>YouTube intelligence</h3><p>Turn a video into a clear, structured summary and jump back to pivotal moments.</p><ul><li><Check/>Timestamped transcript and highlights</li><li><Check/>Contextual questions about the video</li><li><Check/>Key takeaways and concepts</li></ul><span className="card-note"><Clock3/> Source-linked insights</span></article><article className="capability-card"><div className="cap-icon"><Highlighter size={21}/></div><h3>Focused review</h3><p>Keep important passages and your own notes together with the source video.</p><ul><li><Check/>Save transcript highlights</li><li><Check/>Write notes as you review</li><li><Check/>Return to timestamped moments</li></ul><span className="card-note"><Bookmark/> Your notes stay with the video</span></article><article className="capability-card"><div className="cap-icon"><ArrowDownToLine size={21}/></div><h3>Export anywhere</h3><p>Take your structured notes to the tools you already use.</p><ul><li><Check/>Markdown and plain text downloads</li><li><Check/>Notion export</li><li><Check/>Obsidian-compatible Markdown</li></ul><span className="card-note"><FileText/> Open formats, ready to keep</span></article></div></section>
+      <section className="workflow-section" id="how-it-works"><div className="wrap section"><div className="section-kicker">CALM WORKFLOW</div><h2 className="section-title">How Noetix transforms browsing into understanding</h2><p className="section-lead">Three effortless steps that integrate with your daily learning rhythm without breaking your flow.</p><div className="workflow-grid"><article><div className="workflow-card-head"><span className="step-number">01</span><Youtube className="workflow-icon"/></div><h3>Capture</h3><p>Open a YouTube video in your browser. The Noetix companion rests silently until summoned.</p><span className="workflow-note">Open the Noetix side panel</span></article><article><div className="workflow-card-head"><span className="step-number">02</span><Sparkles className="workflow-icon"/></div><h3>Understand</h3><p>Let Noetix AI generate summaries, extract timestamps, and clarify key ideas in seconds.</p><span className="workflow-note">Real-time contextual synthesis</span></article><article><div className="workflow-card-head"><span className="step-number">03</span><Bookmark className="workflow-icon"/></div><h3>Keep It</h3><p>Save your notes and highlights, then export structured content to the tools you use.</p><span className="workflow-note">Markdown · Notion · Obsidian</span></article></div></div></section>
+      <section className="pricing-section" id="pricing"><div className="wrap section"><div className="section-kicker">FAIR &amp; TRANSPARENT</div><h2 className="section-title">Simple plans for curious minds.</h2><p className="section-lead">Start for free. Paid plans are being prepared.</p><PlanCards/><a className="pricing-details-link" href="/pricing">View full pricing &amp; feature comparison<ArrowRight size={15}/></a></div></section>
+      <section className="faq-section wrap section" id="faq"><div className="section-kicker">FAQ</div><h2 className="section-title">Frequently asked questions</h2><p className="section-lead">Everything you need to know before you start.</p><div className="faq-list"><details><summary>What can I do before signing in?<ChevronDown/></summary><p>Process one video per extension installation and review its transcript and summary. Sign in when you want to save or export.</p></details><details><summary>Where does my saved content go?<ChevronDown/></summary><p>Your transcripts and summaries are attached to your Noetix account after you sign in. Notion exports require connecting your workspace.</p></details><details><summary>Are paid plans available?<ChevronDown/></summary><p>Not yet. Plan information is a preview; checkout and subscription billing are disabled.</p></details><details><summary>Do you store my YouTube history?<ChevronDown/></summary><p>No. Noetix processes the specific video you choose. It does not scan your browsing or YouTube history.</p></details></div></section>
+      <section className="closing-cta wrap"><div><span className="section-kicker">UNDERSTAND MORE. REMEMBER BETTER.</span><h2>Keep the ideas that matter.</h2><p>Start with a video and see what you can take away.</p></div><a className="button button-primary" href={storeUrl || '/login'}>{storeUrl ? 'Get Started Free' : 'Get Started'}<ArrowRight size={16}/></a></section>
+    </main><footer className="site-footer"><div className="wrap footer-content"><Brand/><span>Understand More. Remember Better.</span><a href="/login">Account sign in</a></div></footer>
+  </>;
+}
+
+function PlanCards() {
+  return <div className="pricing-grid"><article className="pricing-card"><div className="plan-head"><h3>Free</h3><span>PERSONAL</span></div><p>Essential capture and summaries for curious learners.</p><div className="price"><strong>$0</strong><span>/ forever free</span></div><a className="button button-outline" href={storeUrl || '/login'}>Get Started Free<ArrowRight size={15}/></a><div className="plan-includes"><strong>Included in Free</strong><ul><li><Check/>One video per extension install</li><li><Check/>Transcript and AI summary</li><li><Check/>Save notes and highlights</li><li><Check/>Markdown and TXT export</li></ul></div></article><article className="pricing-card featured-plan"><div className="popular-badge"><Sparkles size={13}/> COMING SOON</div><div className="plan-head"><h3>Noetix Plus</h3><span>UPGRADE</span></div><p>More room for your learning routine.</p><div className="price"><strong>Coming soon</strong></div><button className="button button-primary disabled-button" disabled>Checkout coming soon</button><div className="plan-includes"><strong>Planned features</strong><ul><li><Check/>More video summaries</li><li><Check/>Expanded saved content</li><li><Check/>All export formats</li><li><Check/>Priority model access</li></ul></div></article></div>;
+}
+
+function LoginPage({ handoff, session, authError }: { handoff: boolean; session: Session | null; authError: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(authError);
+  const [complete, setComplete] = useState(false);
+  useEffect(() => { setError(authError); }, [authError]);
+  useEffect(() => {
+    if (!handoff || !session || complete) return;
+    let active = true;
+    void sendSessionToExtension(session).then(() => { if (active) setComplete(true); }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not connect to the extension.'); });
+    return () => { active = false; };
+  }, [handoff, session, complete]);
+  async function signIn() {
+    setBusy(true); setError('');
+    const redirectTo = `${window.location.origin}/login${handoff ? window.location.search : ''}`;
+    const { error: signInError } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, queryParams: { prompt: 'select_account' } } });
+    if (signInError) { setError(signInError.message); setBusy(false); }
+  }
+  return <main className="auth-page"><div className="auth-wrap"><div className="auth-card"><Brand compact/><h1>{complete ? 'You’re signed in.' : 'Welcome to Noetix'}</h1><p>{complete ? 'Return to the extension to finish your export.' : handoff ? 'Sign in to save your transcript and summary to your account, then return to the extension to export.' : 'Sign in to turn what you watch into knowledge you can keep.'}</p>{!supabaseConfigured && <div className="inline-error">Add the Supabase URL and publishable key to the web app environment before signing in.</div>}{error && <div className="inline-error" role="alert">{error}</div>}{complete ? <a className="button button-primary full-button" href="/">Back to Noetix</a> : <button className="google-button" onClick={() => void signIn()} disabled={busy || !supabaseConfigured}><GoogleMark/>{busy ? 'Connecting to Google…' : 'Continue with Google'}</button>}<div className="terms-copy">By continuing, you agree to Noetix’s <a href="#terms">Terms of Service</a> and <a href="#privacy">Privacy Policy</a>.</div></div><div className="privacy-note"><LockKeyhole size={14}/><span>Noetix uses Google OAuth. We never access your Google password or private browsing.</span></div><a className="auth-return" href="/">Back to Noetix</a></div></main>;
+}
+
+function GoogleMark() { return <svg className="google-mark" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.36 5.36 0 0 1-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09Z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23Z"/><path fill="#FBBC05" d="M5.84 14.09a6.6 6.6 0 0 1 0-4.18V7.06H2.18a11 11 0 0 0 0 9.88l3.66-2.85Z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84C6.71 7.3 9.14 5.38 12 5.38Z"/></svg>; }
+
+function BillingPage({ session }: { session: Session | null }) {
+  if (!session) return <LoginPage handoff={false} session={null} authError="Sign in to view your account."/>;
+  return <main className="account-page wrap"><div className="section-kicker">YOUR ACCOUNT</div><h1>Billing &amp; plans</h1><p className="account-email">Signed in as <strong>{session.user.email}</strong></p><section className="billing-current"><div><span className="section-kicker">CURRENT PLAN</span><h2>Free account</h2><p>Paid subscriptions are not available yet. You can use your account to save summaries and export them.</p></div><span className="account-status"><i/>No active subscription</span></section><div className="account-plans"><div className="section-kicker">PLANS</div><h2>More room to learn.</h2><PlanCards/></div><button className="button button-outline signout-button" onClick={async () => { await supabase.auth.signOut(); window.location.assign('/'); }}>Sign out</button></main>;
+}
+
+function PricingPage({ session }: { session: Session | null }) {
+  const rows = [
+    { group: 'AI & summaries', feature: 'Video summaries', free: 'One video per install', plus: 'More summaries · planned' },
+    { group: 'AI & summaries', feature: 'Timestamped transcript', free: 'Included', plus: 'Included · planned' },
+    { group: 'AI & summaries', feature: 'Key takeaways and concepts', free: 'Included', plus: 'Included · planned' },
+    { group: 'AI & summaries', feature: 'Chat about the video', free: 'Included', plus: 'Expanded access · planned' },
+    { group: 'Notes & review', feature: 'Save notes and highlights', free: 'Included', plus: 'Included · planned' },
+    { group: 'Notes & review', feature: 'Jump to transcript timestamps', free: 'Included', plus: 'Included · planned' },
+    { group: 'Exports & integrations', feature: 'Markdown and TXT downloads', free: 'Included', plus: 'Included · planned' },
+    { group: 'Exports & integrations', feature: 'Notion export', free: 'Connect your workspace', plus: 'Included · planned' },
+    { group: 'Exports & integrations', feature: 'Obsidian-compatible Markdown', free: 'Included', plus: 'Included · planned' },
+    { group: 'Access & privacy', feature: 'Chrome extension', free: 'Included', plus: 'Included · planned' },
+    { group: 'Access & privacy', feature: 'Account sync', free: 'Sign in to save', plus: 'Expanded storage · planned' },
+  ];
+  return <><Navigation session={session}/><main className="pricing-route">
+    <section className="wrap pricing-route-heading"><div className="section-kicker"><i/> PRICING PLANS</div><h1>Predictable pricing for curious minds</h1><p>Start free with the core Noetix experience. Paid plans are coming soon.</p><div className="pricing-note"><LockKeyhole size={14}/> Checkout and subscriptions are not available yet.</div></section>
+    <section className="wrap"><PlanCards/></section>
+    <section className="wrap comparison-section"><div className="section-kicker">FULL COMPARISON</div><h2>Compare all capabilities</h2><p>Current features are shown alongside ideas being considered for a future plan.</p><div className="comparison-wrap"><table className="comparison-table"><thead><tr><th>Features</th><th>Free</th><th>Noetix Plus <small>Planned</small></th></tr></thead><tbody>{rows.map((row,index)=><tr key={`${row.group}-${row.feature}`} className={index===0 || rows[index-1]?.group!==row.group ? 'new-group' : ''}><th scope="row">{row.feature}<small>{index===0 || rows[index-1]?.group!==row.group ? row.group : ''}</small></th><td>{row.free}</td><td><span className={row.plus.includes('planned') ? 'planned-label' : ''}>{row.plus}</span></td></tr>)}</tbody></table></div></section>
+    <section className="wrap integration-detail"><div className="integration-copy"><span className="section-kicker">NATIVE INTEGRATIONS</span><h2>Take your notes to your second brain</h2><p>Export a clean Markdown file, create a Notion page, or keep an Obsidian-compatible note. Noetix keeps the source video and timestamps with your takeaways.</p><div className="integration-tags"><span>#Markdown</span><span>#Notion</span><span>#Obsidian</span></div></div><div className="integration-code"><div><span>video-notes.md</span><span className="ready-dot">READY</span></div><pre>{`---\ntitle: "Attention Mechanisms"\nsource: "youtube.com/watch?v=..."\ntags: [learning, ai]\n---\n\n## Key takeaways\n- Review ideas with timestamps.\n- Keep the source beside your notes.`}</pre></div></section>
+    <section className="wrap pricing-faq"><div className="section-kicker">QUESTIONS</div><h2>Pricing, plans, and your content</h2><div className="faq-list"><details><summary>How much will Noetix Plus cost?<ChevronDown/></summary><p>Pricing has not been announced. The paid plan is a preview and checkout is disabled.</p></details><details><summary>Can I subscribe or start a trial today?<ChevronDown/></summary><p>No. Noetix currently has no paid checkout or subscription entitlements.</p></details><details><summary>What do I get for free?<ChevronDown/></summary><p>You can process one video per extension installation. Sign in to save or export your work.</p></details><details><summary>How do exports work?<ChevronDown/></summary><p>Download Markdown or TXT, export to a connected Notion workspace, or create an Obsidian-compatible Markdown file.</p></details><details><summary>Does Noetix store my YouTube history?<ChevronDown/></summary><p>No. Noetix processes only the specific video you choose and does not scan your browsing history.</p></details></div></section>
+    <section className="wrap pricing-cta"><div><span className="section-kicker">GET STARTED</span><h2>Keep the ideas that matter.</h2><p>Add the Noetix companion and start with a video.</p></div><a className="button button-primary" href={storeUrl || (session ? '/account/billing' : '/login')}>Get started free<ArrowRight size={15}/></a></section>
+  </main><footer className="site-footer"><div className="wrap footer-content"><Brand/><span>Understand More. Remember Better.</span><a href="/login">Account sign in</a></div></footer></>;
+}
+
+export function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [authError, setAuthError] = useState('');
+  const path = window.location.pathname;
+  const handoff = isHandoff();
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data, error }) => { setSession(data.session); if (error) setAuthError(error.message); });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    if (hash.get('error_description')) setAuthError(hash.get('error_description') || 'Google sign-in failed.');
+    return () => subscription.unsubscribe();
+  }, []);
+  if (path === '/login') return <LoginPage handoff={handoff} session={session} authError={authError}/>;
+  if (path === '/pricing') return <PricingPage session={session}/>;
+  if (path === '/account/billing') return <><Navigation session={session}/><BillingPage session={session}/></>;
+  return <><Navigation session={session}/><HomePage session={session}/></>;
+}

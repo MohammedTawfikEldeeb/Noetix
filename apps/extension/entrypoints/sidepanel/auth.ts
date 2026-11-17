@@ -118,3 +118,11 @@ export async function authenticatedFetch(apiBase: string, path: string, init: Re
   }
   return response;
 }
+
+export async function apiFetch(apiBase: string, path: string, init: RequestInit = {}) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session) return authenticatedFetch(apiBase, path, init);
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  return fetch(`${apiBase.replace(/\/$/, '')}${path}`, { ...init, headers });
+}

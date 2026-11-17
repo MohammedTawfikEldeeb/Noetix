@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { SidePanel } from './sidepanel';
 import './style.css';
 import './auth.css';
+import './theme.css';
+import './design.css';
 
 const rootElement = document.getElementById('root');
 

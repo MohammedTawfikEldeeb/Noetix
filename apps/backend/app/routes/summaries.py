@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 
-from app.auth.security import AuthenticatedUser, get_current_user
+from app.auth.security import AuthenticatedUser, get_optional_user
 from app.db.models import ContentItem, Summary
 from app.db.session import get_user_session
 from app.schemas.errors import error_payload
@@ -18,38 +18,45 @@ router = APIRouter(prefix="/summaries", tags=["summaries"])
 @router.post("/stream")
 async def create_summary_stream(
     request: CreateSummaryRequest,
-    user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser | None = Depends(get_optional_user),
 ):
     try:
         video_id = youtube_video_id(str(request.source_url))
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    async with get_user_session(user.id) as session:
-        content = await session.scalar(select(ContentItem).where(
-            ContentItem.user_id == user.id,
-            ContentItem.source_type == "youtube",
-            ContentItem.source_id == video_id,
-        ))
-        if content is None:
-            raise HTTPException(status_code=404, detail="Load this video's transcript before generating a summary.")
-        content_id = content.id
-        title = content.title
-        canonical_url = content.source_url
-        transcript, segments = await transcript_for_content(session, content.id, user.id)
-        if transcript is None or not segments:
-            raise HTTPException(status_code=409, detail="Load this video's transcript before generating a summary.")
-        saved_summary = await session.scalar(
-            select(Summary).where(
-                Summary.user_id == user.id,
-                Summary.content_id == content.id,
-                Summary.summary_type == request.summary_type,
-            ).order_by(Summary.version.desc()).limit(1)
-        )
-        cached_summary_text = (
-            saved_summary.summary_text
-            if saved_summary is not None and not request.force_regenerate
-            else None
-        )
+    content_id = None
+    cached_summary_text = None
+    if user:
+        async with get_user_session(user.id) as session:
+            content = await session.scalar(select(ContentItem).where(
+                ContentItem.user_id == user.id,
+                ContentItem.source_type == "youtube",
+                ContentItem.source_id == video_id,
+            ))
+            if content is None:
+                raise HTTPException(status_code=404, detail="Load this video's transcript before generating a summary.")
+            content_id = content.id
+            title = content.title
+            canonical_url = content.source_url
+            transcript, segments = await transcript_for_content(session, content.id, user.id)
+            if transcript is None or not segments:
+                raise HTTPException(status_code=409, detail="Load this video's transcript before generating a summary.")
+            saved_summary = await session.scalar(
+                select(Summary).where(
+                    Summary.user_id == user.id,
+                    Summary.content_id == content.id,
+                    Summary.summary_type == request.summary_type,
+                ).order_by(Summary.version.desc()).limit(1)
+            )
+            cached_summary_text = (
+                saved_summary.summary_text
+                if saved_summary is not None and not request.force_regenerate
+                else None
+            )
+    else:
+        title = request.video_title
+        canonical_url = str(request.source_url)
+        segments = request.transcript
 
     summary_request = CreateSummaryRequest(
         video_title=title,
@@ -72,7 +79,7 @@ async def create_summary_stream(
                 chunks.append(delta)
                 yield sse_event({"type": "delta", "text": delta})
             result = "".join(chunks).strip()
-            if result:
+            if result and user and content_id:
                 async with get_user_session(user.id) as session:
                     content_exists = await session.scalar(
                         select(ContentItem.id).where(ContentItem.id == content_id, ContentItem.user_id == user.id).with_for_update()

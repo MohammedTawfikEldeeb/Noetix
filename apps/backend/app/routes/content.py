@@ -7,14 +7,17 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, StreamingResponse
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
+from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user, get_optional_user
 from app.db.models import ContentItem, Conversation, Highlight, Note, Summary
+from app.schemas.imports import ImportContentRequest
 from app.schemas.library import HighlightCreate, NoteCreate
 from app.schemas.content import ProcessContentRequest
 from app.schemas.errors import error_payload
+from app.services.content_store import save_transcript, upsert_youtube_content, youtube_video_id
+from app.db.session import get_user_session
 from app.utils.errors import ContentError
 from app.utils.sse import sse_event
 
@@ -39,7 +42,7 @@ async def process_payload(request: ProcessContentRequest, emit=None) -> dict[str
 
 
 @router.post("/process")
-async def process_content(request: ProcessContentRequest, _user: AuthenticatedUser = Depends(get_current_user)):
+async def process_content(request: ProcessContentRequest, _user: AuthenticatedUser | None = Depends(get_optional_user)):
     try:
         return await process_payload(request)
     except ContentError as error:
@@ -47,7 +50,7 @@ async def process_content(request: ProcessContentRequest, _user: AuthenticatedUs
 
 
 @router.post("/process/stream")
-async def process_content_stream(request: ProcessContentRequest, http_request: Request, _user: AuthenticatedUser = Depends(get_current_user)):
+async def process_content_stream(request: ProcessContentRequest, http_request: Request, _user: AuthenticatedUser | None = Depends(get_optional_user)):
     async def events():
         queue: list[str] = []
 
@@ -72,6 +75,58 @@ async def process_content_stream(request: ProcessContentRequest, http_request: R
             yield sse_event({"type": "error", **error_payload("INTERNAL_ERROR", "Processing failed unexpectedly.")["error"]})
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.post("/import", status_code=status.HTTP_200_OK)
+async def import_guest_content(
+    request: ImportContentRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, str]:
+    try:
+        video_id = youtube_video_id(str(request.source_url))
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    async with get_user_session(user.id) as session:
+        content_id = await upsert_youtube_content(
+            session,
+            user.id,
+            video_id,
+            title=request.title,
+            author=request.author,
+        )
+        await save_transcript(
+            session,
+            user_id=user.id,
+            content_id=content_id,
+            language=request.language,
+            provider="freetranscript",
+            segments=[segment.model_dump() for segment in request.transcript],
+        )
+        if request.summary:
+            current = await session.scalar(
+                select(Summary).where(
+                    Summary.user_id == user.id,
+                    Summary.content_id == content_id,
+                    Summary.summary_type == "detailed",
+                ).order_by(Summary.version.desc()).limit(1)
+            )
+            if current is None or current.summary_text != request.summary:
+                version = (await session.scalar(
+                    select(func.coalesce(func.max(Summary.version), 0)).where(
+                        Summary.user_id == user.id,
+                        Summary.content_id == content_id,
+                        Summary.summary_type == "detailed",
+                    )
+                )) + 1
+                session.add(Summary(
+                    user_id=user.id,
+                    content_id=content_id,
+                    summary_type="detailed",
+                    version=version,
+                    summary_text=request.summary,
+                ))
+    return {"content_id": str(content_id)}
 
 
 @router.get("/library")

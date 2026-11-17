@@ -1,0 +1,31 @@
+:root{color:#1c1c19;background:#fcf9f4}
+.shell,.auth-loading,.auth-shell{background:#fcf9f4;color:#1c1c19}
+.topbar{background:#fcf9f4ed;border-color:#e5e2dd}
+.mark{background:transparent!important;border-radius:0!important}
+.auth-brand .mark{color:#2563eb!important}
+.mark img{width:100%;height:100%;object-fit:contain}
+.account-button{border-color:#e5e2dd;color:#4a4b46}
+.account-button:hover{border-color:#c3c6d7;color:#004ac6}
+.video-card,.status-card{background:#f0ede8;color:#434655}
+.tabs{background:#f0ede8}
+.tab.active{color:#004ac6}
+.search-box,.segment,.summary-card,.saved-item,.chat-message,.notion-page,.settings-section,.settings-header{border-color:#e5e2dd}
+.search-box,.segment,.summary-card,.saved-item,.chat-message,.notion-page,.settings-header,.settings-secondary,.settings-signout,.account-button{background:#fff}
+.primary-action,.auth-primary,.settings-inline-form button,.settings-primary{background:#2563eb}
+.primary-action:hover:not(:disabled),.auth-primary:hover:not(:disabled){background:#1d4ed8}
+.auth-heading>span,.settings-kicker,.section-heading span{color:#004ac6}
+.auth-heading h1,.auth-brand strong,.settings-header h2,.section-heading{color:#1c1c19}
+.auth-heading p,.auth-help,.auth-legal,.settings-help,.summary-intro,.empty p,.saved-item p,.chat-message p,.search-box{color:#646660}
+.auth-input-wrap input,.auth-input{outline-color:#2563eb;border-color:#e5e2dd;color:#1c1c19}
+.auth-provider,.settings-secondary,.settings-signout{border-color:#e5e2dd;color:#30312d}
+.auth-provider:hover:not(:disabled),.settings-secondary:hover,.notion-page:hover{background:#f7f7f5;border-color:#d5d5cf}
+.settings-panel{background:#f6f3ee}
+.settings-header{border-color:#e5e2dd}
+.settings-row button,.text-danger{color:#004ac6}
+.notion-page.selected{border-color:#9cb8f3;background:#eef3ff;color:#004ac6}
+.segment time{background:#dbe1ff;color:#003ea8}
+.chat-message.user{background:#eef3ff;border-color:#dbe1ff}
+.chat-message>span,.saved-item p span{color:#004ac6}
+.summary-card h2 svg,.feature-symbol,.suggest-button,.segment-highlight{color:#2563eb}
+.segment-highlight{border-color:#dbe1ff;background:#f3f6ff}
+.summary-placeholder{background:linear-gradient(150deg,#fff,#f6f3ee);border-color:#d9d9d3}

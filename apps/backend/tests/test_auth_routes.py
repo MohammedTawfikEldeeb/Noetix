@@ -8,13 +8,40 @@ from app.auth.security import AuthenticatedUser, get_current_user
 from app.config.settings import settings
 from app.main import app
 from app.routes import auth as auth_routes
+from app.routes import transcripts as transcript_routes
 
 
-def test_user_data_routes_require_bearer_token():
+def test_guest_processing_is_public_but_account_data_requires_bearer_token(monkeypatch):
+    async def guest_transcript(_video_id, _language=None):
+        return {"title": "Guest video", "language": "en", "segments": [{"text": "Guest segment", "start_seconds": 0, "duration_seconds": 1}]}
+
+    monkeypatch.setattr(transcript_routes, "get_youtube_transcript", guest_transcript)
     client = TestClient(app)
     assert client.get("/api/v1/content/library").status_code == 401
-    assert client.get("/api/v1/transcripts/youtube/dQw4w9WgXcQ/stream").status_code == 401
-    assert client.post("/api/v1/content/process", json={"source_type": "youtube", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}).status_code == 401
+    guest_transcript_response = client.get("/api/v1/transcripts/youtube/dQw4w9WgXcQ/stream")
+    assert guest_transcript_response.status_code == 200
+    assert "Guest segment" in guest_transcript_response.text
+    assert "content_id" not in guest_transcript_response.text
+    assert client.post("/api/v1/content/process", json={"source_type": "youtube", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}).status_code == 200
+    assert client.post("/api/v1/content/import", json={
+        "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "title": "Guest video",
+        "transcript": [{"text": "Guest segment", "start_seconds": 0}],
+    }).status_code == 401
+
+
+def test_guest_summary_stream_does_not_require_login(monkeypatch):
+    async def stream_summary(_request):
+        yield "Guest summary"
+
+    monkeypatch.setattr("app.routes.summaries.stream_video_summary", stream_summary)
+    response = TestClient(app).post("/api/v1/summaries/stream", json={
+        "video_title": "Guest video",
+        "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "transcript": [{"text": "Guest segment", "start_seconds": 0}],
+    })
+    assert response.status_code == 200
+    assert "Guest summary" in response.text
 
 
 def test_phone_otp_routes_normalize_and_delegate_to_supabase(monkeypatch):

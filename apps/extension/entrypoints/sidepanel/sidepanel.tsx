@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, Sparkles, Search, Download, FileText, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, RefreshCw, WandSparkles, ExternalLink, Settings2, Send, Trash2 } from 'lucide-react';
+import { BookOpen, Sparkles, Search, Download, FileText, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, RefreshCw, WandSparkles, ExternalLink, Settings2, Send, Trash2, LockKeyhole } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from './AccountSettings';
-import { AuthPanel } from './AuthPanel';
-import { authenticatedFetch, configuredApiBase, supabase } from './auth';
+import { apiFetch, authenticatedFetch, configuredApiBase, ensureOriginPermission, supabase } from './auth';
+import appIcon from '../../../../assets/n_icon_withoutbackground.png';
+import videoPreview from '../../../../assets/youtube-learning-thumbnail.png';
+
+const noetixWebBase = ((import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || 'http://localhost:5173').replace(/\/$/, '');
+type PendingGuestResult = { source_url: string; title: string; author?: string | null; language?: string | null; transcript: Segment[]; summary?: string };
+type PendingExportIntent = { destination: ExportDestination; contentType: ExportContentType };
 
 type PageInfo = { url: string; title: string; type: 'youtube' | 'unsupported' };
 type ApiError = { detail?: string; error?: { code?: string; message?: string; retryable?: boolean } };
@@ -110,7 +115,7 @@ function classify(url: string, title: string): PageInfo {
   }
 }
 
-function VideoPanel({ session }: { session: Session }) {
+function VideoPanel({ session }: { session: Session | null }) {
   const [page, setPage] = useState<PageInfo>();
   const [status, setStatus] = useState('Ready when you are.');
   const [busy, setBusy] = useState(false);
@@ -135,6 +140,9 @@ function VideoPanel({ session }: { session: Session }) {
   const [summaryError, setSummaryError] = useState('');
   const [exporting, setExporting] = useState<ExportDestination | null>(null);
   const [exportNotice, setExportNotice] = useState<{ message: string; url?: string } | null>(null);
+  const [guestLocked, setGuestLocked] = useState(false);
+  const [importingGuest, setImportingGuest] = useState(false);
+  const [apiPermissionRequired, setApiPermissionRequired] = useState(false);
   const transcriptLoadPromise = useRef<Promise<Segment[] | null> | null>(null);
   const summaryPreparingRef = useRef(false);
 
@@ -154,7 +162,65 @@ function VideoPanel({ session }: { session: Session }) {
         void process(pendingSource.url, savedBase);
       }
     });
+    void chrome.storage.local.get('pendingGuestResult').then((stored) => {
+      const pending = stored.pendingGuestResult as PendingGuestResult | undefined;
+      if (!pending) return;
+      setPage(classify(pending.source_url, pending.title));
+      setTranscript(pending.transcript);
+      setTranscriptLoaded(true);
+      setSummary(pending.summary ?? '');
+      setStatus('Your free video is ready. Sign in when you want to save or export it.');
+    });
   }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    void (async () => {
+      const stored = await chrome.storage.local.get('pendingGuestResult');
+      const pending = stored.pendingGuestResult as PendingGuestResult | undefined;
+      if (!pending || cancelled) return;
+      setImportingGuest(true);
+      try {
+        const response = await authenticatedFetch(apiBase, '/content/import', {
+          method: 'POST',
+          body: JSON.stringify({
+            source_url: pending.source_url,
+            title: pending.title,
+            author: pending.author,
+            language: pending.language,
+            transcript: pending.transcript,
+            summary: pending.summary || null,
+          }),
+        });
+        if (!response.ok) throw new Error((await response.json().catch(() => null) as ApiError | null)?.detail ?? `Could not save this video (${response.status}).`);
+        const result = await response.json() as { content_id: string };
+        if (cancelled) return;
+        setPage(classify(pending.source_url, pending.title));
+        setTranscript(pending.transcript);
+        setTranscriptLoaded(true);
+        setSummary(pending.summary ?? '');
+        setContentId(result.content_id);
+        await chrome.storage.local.remove('pendingGuestResult');
+        setStatus('Your video is saved to your Noetix account.');
+      } catch (cause) {
+        if (!cancelled) setStatus(cause instanceof Error ? cause.message : 'Could not save your guest video.');
+      } finally {
+        if (!cancelled) setImportingGuest(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [session, apiBase]);
+
+  useEffect(() => {
+    if (!session || !contentId || importingGuest) return;
+    void chrome.storage.local.get('pendingExportIntent').then(async (stored) => {
+      const intent = stored.pendingExportIntent as PendingExportIntent | undefined;
+      if (!intent || !['obsidian', 'notion'].includes(intent.destination) || !['summary', 'transcript'].includes(intent.contentType)) return;
+      await chrome.storage.local.remove('pendingExportIntent');
+      void exportContent(intent.destination, intent.contentType);
+    });
+  }, [session, contentId, importingGuest]);
 
   useEffect(() => {
     if (!page?.url) return;
@@ -211,7 +277,7 @@ function VideoPanel({ session }: { session: Session }) {
       if (source.type === 'youtube' && tab?.id !== undefined) {
         try { context = await chrome.tabs.sendMessage(tab.id, { type: 'NOETIX_READ_VIDEO_CONTEXT' }); } catch { /* Transcript UI may not be open. */ }
       }
-      const response = await authenticatedFetch(base, '/content/process/stream', {
+      const response = await apiFetch(base, '/content/process/stream', {
         method: 'POST',
         body: JSON.stringify({ source_type: source.type, url, ...context }),
       });
@@ -240,11 +306,39 @@ function VideoPanel({ session }: { session: Session }) {
     const request = (async (): Promise<Segment[] | null> => {
     const videoId = new URL(url).searchParams.get('v') ?? url.match(/(?:youtu\.be\/|shorts\/|embed\/)([\w-]{11})/)?.[1];
     if (!videoId) { setStatus('Open a YouTube video to load its transcript.'); return null; }
+    if (!session) {
+      const stored = await chrome.storage.local.get(['guestVideoId', 'pendingGuestResult']);
+      const usedVideoId = stored.guestVideoId as string | undefined;
+      const pending = stored.pendingGuestResult as PendingGuestResult | undefined;
+      if (pending?.source_url && (new URL(pending.source_url).searchParams.get('v') ?? pending.source_url.match(/(?:youtu\.be\/|shorts\/|embed\/)([\w-]{11})/)?.[1]) === videoId) {
+        setTranscript(pending.transcript);
+        setTranscriptLoaded(true);
+        setSummary(pending.summary ?? '');
+        setPage((current) => current ? { ...current, title: pending.title } : current);
+        setStatus('Your free video is ready. Sign in when you want to save or export it.');
+        return pending.transcript;
+      }
+      if (usedVideoId && usedVideoId !== videoId) {
+        setGuestLocked(true);
+        setTranscriptLoaded(true);
+        setStatus('Your free video is used. Sign in to process and save another video.');
+        return null;
+      }
+      setGuestLocked(false);
+    }
+    const apiOrigin = `${new URL(base).origin}/*`;
+    if (!(await chrome.permissions.contains({ origins: [apiOrigin] }))) {
+      setApiPermissionRequired(true);
+      setTranscriptLoaded(true);
+      setStatus(`Allow Noetix to connect to ${new URL(base).host} to load this video.`);
+      return null;
+    }
+    setApiPermissionRequired(false);
     setTranscript([]); setSummary(''); setSummaryError(''); setBusy(true); setStatus('Loading transcript…');
     const loadedSegments: Segment[] = [];
     let completed = false;
     try {
-      const response = await authenticatedFetch(base, `/transcripts/youtube/${videoId}/stream`);
+      const response = await apiFetch(base, `/transcripts/youtube/${videoId}/stream`);
       if (!response.ok || !response.body) { const data = await response.json() as ApiError; throw new Error(data.detail ?? data.error?.message ?? `Transcript request failed (${response.status}).`); }
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
       while (true) {
@@ -264,7 +358,16 @@ function VideoPanel({ session }: { session: Session }) {
             completed = true;
             setTranscriptLoaded(true);
             if (event.data?.content_id) setContentId(event.data.content_id);
-            void loadSavedContent(videoId, base);
+            if (session) void loadSavedContent(videoId, base);
+            else {
+              const guestResult: PendingGuestResult = {
+                source_url: url,
+                title: event.data?.title ?? page?.title ?? 'YouTube video',
+                language: event.data?.language,
+                transcript: loadedSegments,
+              };
+              await chrome.storage.local.set({ guestVideoId: videoId, pendingGuestResult: guestResult });
+            }
             if (event.data?.title) setPage((current) => current ? { ...current, title: event.data?.title ?? current.title } : current);
             setStatus(`Transcript ready${event.data?.language ? ` · ${event.data.language}` : ''}.`);
           }
@@ -282,8 +385,9 @@ function VideoPanel({ session }: { session: Session }) {
   async function generateSummary(sourceTranscript = transcript, forceRegenerate = false) {
     if (!page || !sourceTranscript.length || summaryBusy) return;
     setSummary(''); setSummaryError(''); setSummaryBusy(true);
+    let generatedSummary = '';
     try {
-      const response = await authenticatedFetch(apiBase, '/summaries/stream', {
+      const response = await apiFetch(apiBase, '/summaries/stream', {
         method: 'POST',
         body: JSON.stringify({ video_title: displayVideoTitle(page.title), source_url: page.url, summary_type: 'detailed', force_regenerate: forceRegenerate, transcript: sourceTranscript.map(({ text, start_seconds }) => ({ text, start_seconds })) }),
       });
@@ -300,9 +404,17 @@ function VideoPanel({ session }: { session: Session }) {
         for (const frame of frames) {
           const line = frame.split('\n').find((part) => part.startsWith('data: ')); if (!line) continue;
           const event = JSON.parse(line.slice(6)) as { type: string; text?: string; message?: string };
-          if (event.type === 'delta' && event.text) setSummary((previous) => previous + event.text);
+          if (event.type === 'delta' && event.text) {
+            generatedSummary += event.text;
+            setSummary((previous) => previous + event.text);
+          }
           else if (event.type === 'error') throw new Error(event.message ?? 'Summary generation failed.');
         }
+      }
+      if (!session && generatedSummary.trim()) {
+        const stored = await chrome.storage.local.get('pendingGuestResult');
+        const pending = stored.pendingGuestResult as PendingGuestResult | undefined;
+        if (pending) await chrome.storage.local.set({ pendingGuestResult: { ...pending, summary: generatedSummary.trim() } });
       }
     } catch (error) {
       setSummaryError(error instanceof Error ? error.message : 'Could not generate the summary.');
@@ -321,7 +433,7 @@ function VideoPanel({ session }: { session: Session }) {
     setSummaryError('');
     try {
       const videoId = new URL(page.url).searchParams.get('v') ?? page.url.match(/(?:youtu\.be\/|shorts\/|embed\/)([\w-]{11})/)?.[1];
-      if (videoId) {
+      if (videoId && session) {
         const savedSummary = await loadSavedContent(videoId, apiBase);
         if (savedSummary) {
           setSummary(savedSummary);
@@ -485,6 +597,16 @@ function VideoPanel({ session }: { session: Session }) {
     if (!page) return;
     const markdown = markdownForExport(contentType);
     if (!markdown.trim()) return;
+    if (!session) {
+      await chrome.storage.local.set({ pendingExportIntent: { destination, contentType } satisfies PendingExportIntent });
+      const signInUrl = new URL('/login', `${noetixWebBase}/`);
+      signInUrl.searchParams.set('handoff', '1');
+      signInUrl.searchParams.set('destination', destination);
+      signInUrl.searchParams.set('contentType', contentType);
+      await chrome.tabs.create({ url: signInUrl.toString() });
+      setExportNotice({ message: 'Sign in in the Noetix tab. Your video will be saved and the export will resume automatically.' });
+      return;
+    }
     setExporting(destination);
     setExportNotice(null);
     let handoffWindow: Window | null = null;
@@ -527,15 +649,15 @@ function VideoPanel({ session }: { session: Session }) {
 
   const shownTranscript = transcript.filter((segment) => segment.text.toLowerCase().includes(searchTerm.toLowerCase()));
   return <main className="shell">
-    <header className="topbar"><div className="brand"><span className="mark"><Sparkles size={17} /></span><div><strong>Noetix</strong><small>Understand More. Remember Better.</small></div></div><button className="account-button" title="Account and connections" onClick={() => setSettingsOpen(true)}><Settings2 size={15}/><span>{session.user.email || session.user.phone || 'Account'}</span></button></header>
-    <section className="video-card"><div className="video-thumb"><Play size={17} fill="currentColor" /></div><div className="video-info"><div className="sync-line"><span className="sync-dot" /> {busy ? 'Syncing transcript' : 'YouTube video'} <span className="domain">• youtube.com</span></div><h1>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}</h1><div className="video-url">{page?.url ?? 'Your active video will appear here'}</div></div><button className="icon-button settings" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}>⋯</button></section>
+    <header className="topbar"><div className="brand"><span className="mark"><img src={appIcon} alt="" /></span><div className="brand-line"><strong>Noetix</strong><span className="topbar-context">{activeTab}</span></div></div><div className="topbar-tools"><button className="icon-button" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } const loginUrl = new URL('/login', `${noetixWebBase}/`); loginUrl.searchParams.set('handoff', '1'); void chrome.tabs.create({ url: loginUrl.toString() }); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
     <nav className="tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => tab === 'Summary' ? void openSummary() : setActiveTab(tab)}><Icon size={14}/>{tab}</button>; })}</nav>
+    {activeTab === 'Summary' ? <section className="video-card"><div className="video-thumb"><img src={videoPreview} alt="A lecture about artificial intelligence"/><span className="video-source"><Play size={12} fill="currentColor"/> YouTube</span></div><div className="video-info"><h1>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}</h1><div className="video-meta"><span>{page ? (page.url.match(/^https?:\/\/([^/]+)/)?.[1]?.replace(/^www\./, '') ?? 'YouTube video') : 'YouTube video'}</span><span>•</span><span>{busy ? 'Processing video…' : page ? 'Ready to explore' : 'Open a video to get started'}</span></div></div></section> : <div className="video-context"><span className="sync-dot"/>{activeTab === 'Chat' ? `Chatting with “${page ? displayVideoTitle(page.title) : 'this video'}”` : page ? displayVideoTitle(page.title) : 'Open a YouTube video'}<span className="context-status">{busy ? 'Processing…' : transcript.length ? `${transcript.length} transcript sections` : 'YouTube'}</span></div>}
     {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
     {activeTab === 'Transcript' && <>
       <div className="transcript-tools"><label className="search-box"><Search size={15}/><input aria-label="Search transcript" placeholder="Search transcript" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)}/>{searchTerm && <button onClick={() => setSearchTerm('')}>×</button>}</label><ExportMenu contentType="transcript" disabled={!transcript.length} exporting={exporting} onExport={exportContent}/></div>
       <div className="chapter-row"><button onClick={() => setChapter(chapter === 'All chapters' ? 'Chapter 1' : 'All chapters')}>{chapter}<ChevronDown size={14}/></button><span className="language">{transcript.length ? 'Transcript ready' : busy ? 'Loading…' : 'Auto transcript'}</span><button className="tool-button" onClick={() => {setTranscript([]);setTranscriptLoaded(false);}} title="Reload transcript"><RotateCw size={14}/></button></div>
     </>}
-    {busy && <section className="status-card"><span className="pulse" />{status}</section>}
+    {(busy || status !== 'Ready when you are.') && <section className="status-card"><span className={busy ? 'pulse' : 'status-dot'} />{status}{apiPermissionRequired && <button className="permission-action" onClick={() => void ensureOriginPermission(apiBase).then(() => { if (page) { setApiPermissionRequired(false); setTranscriptLoaded(false); void loadTranscript(page.url, apiBase); } }).catch((cause) => setStatus(cause instanceof Error ? cause.message : 'API access was not granted.'))}>Allow access</button>}</section>}
     <section className={`content-view ${activeTab.toLowerCase()}`}>
       {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p>{segment.text}</p><button className="segment-highlight" title="Save this passage as a highlight" onClick={() => void saveHighlight(segment)}><Sparkles size={12}/>Highlight</button></article>) : <div className="empty"><BookOpen size={24}/><h2>{transcriptLoaded ? 'Transcript unavailable' : 'Waiting for transcript'}</h2><p>{status}</p></div>
        : activeTab === 'Summary' ? <div className="summary-live">
@@ -562,8 +684,8 @@ function VideoPanel({ session }: { session: Session }) {
           <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><input aria-label="Ask about this video" placeholder="Ask about this video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form>
         </>}
     </section>
-    <footer className="footer"><span>NOETIX · YOUTUBE ASSISTANT</span><span>Saved to your account</span></footer>
-    {settingsOpen && <AccountSettings apiBase={apiBase} session={session} onClose={() => setSettingsOpen(false)}/>}
+    <footer className="footer"><div className="footer-actions"><ExportMenu contentType={activeTab === 'Transcript' ? 'transcript' : 'summary'} disabled={activeTab === 'Notes' || (activeTab === 'Transcript' ? !transcript.length : !summary)} exporting={exporting} onExport={exportContent}/><button className="footer-save" disabled={!contentId || (activeTab === 'Notes' && !noteDraft.trim())} onClick={() => activeTab === 'Notes' ? void saveNote() : setActiveTab('Notes')}><StickyNote size={14}/>{activeTab === 'Notes' ? 'Save note' : 'Save'}</button></div><span className="footer-state">{session ? (importingGuest ? 'Saving to account…' : 'Saved to account') : guestLocked ? 'Free video used' : 'One free video · Sign in to save'}</span></footer>
+    {settingsOpen && session && <AccountSettings apiBase={apiBase} session={session} onClose={() => setSettingsOpen(false)}/>}
   </main>;
 }
 
@@ -571,13 +693,31 @@ export function SidePanel() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
+    async function applyExternalSession(value: unknown) {
+      const pending = value as { accessToken?: unknown; refreshToken?: unknown } | undefined;
+      if (typeof pending?.accessToken !== 'string' || typeof pending.refreshToken !== 'string') return false;
+      const result = await supabase.auth.setSession({ access_token: pending.accessToken, refresh_token: pending.refreshToken });
+      if (result.error) return false;
+      setSession(result.data.session);
+      await chrome.storage.local.remove('pendingAuthSession');
+      return true;
+    }
+    void (async () => {
+      const [authState, stored] = await Promise.all([supabase.auth.getSession(), chrome.storage.local.get('pendingAuthSession')]);
+      const applied = await applyExternalSession(stored.pendingAuthSession);
+      if (!applied) setSession(authState.data.session);
+      setReady(true);
+    })();
+    const onStorageChanged = (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
+      if (areaName === 'local' && changes.pendingAuthSession?.newValue) void applyExternalSession(changes.pendingAuthSession.newValue);
+    };
+    chrome.storage.onChanged.addListener(onStorageChanged);
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
       setReady(true);
     });
-    return () => subscription.unsubscribe();
+    return () => { subscription.unsubscribe(); chrome.storage.onChanged.removeListener(onStorageChanged); };
   }, []);
   if (!ready) return <main className="auth-loading"><span className="button-spinner"/><span>Loading your account…</span></main>;
-  return session ? <VideoPanel session={session}/> : <AuthPanel/>;
+  return <VideoPanel session={session}/>;
 }

@@ -2,7 +2,7 @@
 
 ## 1. Configure Supabase Auth
 
-Create a Supabase Cloud project. In **Authentication → Sign-in / Providers**, enable Google and Phone; disable Apple, password/email, and every provider that Noetix does not support. Configure manual identity linking so a signed-in user can connect Google or a verified phone to the same account. Supabase stores the identities in `auth.users`/`auth.identities`; Noetix stores only the profile UUID and application data.
+Create a Supabase Cloud project. In **Authentication → Sign-in / Providers**, enable Google and disable providers not used by the website. The website is the primary sign-in surface; the extension receives the session only through Chrome external messaging. Supabase stores identities in `auth.users`/`auth.identities`; Noetix stores only the profile UUID and application data.
 
 Set a short access-token lifetime (one hour is a reasonable starting point). The API verifies issuer, audience, signature, expiry, role, and session UUID on every request, and checks its session revocation table; after sign-out, a copied access token is rejected. Do not log or copy bearer tokens.
 
@@ -11,13 +11,10 @@ Set a short access-token lifetime (one hour is a reasonable starting point). The
 1. Create an OAuth client in Google Cloud for a web application.
 2. In Supabase's Google provider settings, enter the Google client ID and client secret.
 3. Add Supabase's callback URL (`https://<project-ref>.supabase.co/auth/v1/callback`) as an authorized redirect URI in Google Cloud.
-4. Add the Chrome extension callback to Supabase's **Additional Redirect URLs**. The extension obtains its exact value from `chrome.identity.getRedirectURL()`; it looks like `https://<extension-id>.chromiumapp.org/`. Configure separate development and production extension IDs.
+4. Add the website sign-in callback (`https://<web-origin>/login`) to Supabase's **Additional Redirect URLs**. For local development, add `http://localhost:5173/login`.
+5. Keep the extension callback (`https://<extension-id>.chromiumapp.org/`) allow-listed for the account-settings Google reauthentication flow. Configure production and development extension IDs separately.
 
-### Phone OTP
-
-Enable Phone in Supabase Auth, configure an SMS provider and its credentials, and set its OTP message template. Keep Supabase's built-in phone OTP limits enabled. The backend also limits each normalized phone to 3 sends and 6 verifications per 15 minutes, and each source IP to 20 sends and 40 verifications per 15 minutes. If you enable Supabase CAPTCHA, first add a CAPTCHA challenge to the extension; the current extension does not render one, so keep `SUPABASE_CAPTCHA_REQUIRED=false` until that UI exists.
-
-Supabase provider setup references: [Google](https://supabase.com/docs/guides/auth/social-login/auth-google), [Phone OTP](https://supabase.com/docs/guides/auth/phone-login), and [identity linking](https://supabase.com/docs/guides/auth/auth-identity-linking).
+Supabase provider setup reference: [Google](https://supabase.com/docs/guides/auth/social-login/auth-google).
 
 ## 2. Configure extension and backend environment
 
@@ -26,6 +23,17 @@ Copy `apps/extension/.env.example` to `apps/extension/.env` and set:
 - `VITE_SUPABASE_URL`: project URL from Supabase.
 - `VITE_SUPABASE_PUBLISHABLE_KEY`: `sb_publishable_...`. It is public and compiled into the extension by design.
 - `VITE_NOETIX_API_BASE`: backend URL ending in `/api/v1`.
+- `VITE_NOETIX_WEB_URL`: website origin used for sign-in handoff.
+- `VITE_NOETIX_WEB_ORIGINS`: comma-separated website origins accepted for extension messaging.
+
+Copy `apps/web/.env.example` to `apps/web/.env` and set the same Supabase URL and publishable key, plus:
+
+- `VITE_CHROME_EXTENSION_ID`: the published extension ID (or the local development ID).
+- `VITE_CHROME_WEB_STORE_URL`: the exact Chrome Web Store listing URL; keep unset until the listing exists.
+
+The website host must serve the Vite single-page app fallback for `/login` and `/account/billing` routes.
+
+At extension build time, set `NOETIX_WEB_ORIGINS` to the comma-separated origins allowed to message the extension. Keep this list limited to the development website origin and the production website origin.
 
 Copy `apps/backend/.env.example` to `apps/backend/.env`. Set the same Supabase URL and publishable key, plus:
 
@@ -63,11 +71,11 @@ Set `DATABASE_URL` to the same host/database using `postgresql+asyncpg://noetix_
 
 The callback URL for Notion OAuth must exactly match `NOTION_REDIRECT_URI` in the Notion integration settings. In Notion, grant read/search and insert-content capabilities, then have each user share the desired destination page with the integration. Tokens are AES-GCM encrypted before storage.
 
-## 4. CORS and deployment
+## 4. Guest use, CORS, and deployment
 
-`CORS_ORIGIN_REGEX` defaults to a Chrome extension origin pattern. In production, set it to an anchored regex for the published extension ID, for example `^chrome-extension://abcdefghijklmnopabcdefghijklmnop$`. Do not allow `*`. The extension requests host permissions for the configured HTTPS API and Supabase origins.
+Guests may fetch one video's transcript and generate its summary; those results remain in extension storage. The one-video marker is local to the extension installation. These guest API operations are intentionally public and must not return or persist user-owned account data. `POST /api/v1/content/import` requires a valid bearer token before attaching the saved transcript and optional summary to an account.
 
-For the Supabase dashboard, OAuth callback URIs are the Supabase callback URL, while the post-auth redirect allow-list also includes the Chrome extension `chromiumapp.org` callback. Configure both correctly; they serve different redirects.
+`CORS_ORIGIN_REGEX` must match the published extension origin and website origin, for example `^(chrome-extension://<extension-id>|https://<web-origin>)$`. Keep it anchored; do not allow `*`. The extension's `externally_connectable.matches` and message listener enforce the same website-origin allowlist. The extension requests host permissions for configured API and Supabase origins.
 
 ## 5. Tests
 
@@ -80,11 +88,17 @@ uv run pytest -q
 
 For PostgreSQL RLS/rate-limit tests, set `TEST_DATABASE_URL` to a migrated test database reached as `noetix_runtime`, and `TEST_ADMIN_DATABASE_URL` to the test database as an administrator. The migration round-trip test creates a temporary database using `TEST_ADMIN_DATABASE_URL`, installs only a minimal Supabase Auth fixture, upgrades to head, downgrades to base, upgrades again, and checks Alembic metadata.
 
-Run extension checks:
+Run extension and website checks:
 
 ```powershell
 cd apps/extension
 npm run test
+npm run typecheck
+npm run build
+```
+
+```powershell
+cd apps/web
 npm run typecheck
 npm run build
 ```

@@ -1,0 +1,520 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><meta content="web_standard" name="shell-type"><title>Noetix — AI Knowledge Companion</title><link href="https://fonts.googleapis.com" rel="preconnect"><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base { html, body { margin: 0; padding: 0; } body { overscroll-behavior: none; } main > :first-child { margin-top: 0 !important; } main > :last-child { margin-bottom: 0 !important; } } ::-webkit-scrollbar { display: none; }</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "inverse-on-surface": "#f3f0eb", "on-error-container": "#93000a", "tertiary-fixed-dim": "#c8c7c0", "inverse-surface": "#31302d", "surface-container": "#f0ede8", "on-primary-fixed-variant": "#003ea8", "background": "#fcf9f4", "surface-dim": "#dcdad5", "on-tertiary-fixed": "#1b1c18", "error-container": "#ffdad6", "surface-container-lowest": "#ffffff", "on-secondary-container": "#00734b", "primary-fixed-dim": "#b4c5ff", "on-primary-fixed": "#00174b", "tertiary-fixed": "#e4e3db", "surface": "#fcf9f4", "surface-variant": "#e5e2dd", "outline-variant": "#c3c6d7", "on-tertiary": "#ffffff", "outline": "#737686", "secondary-fixed": "#93f7c1", "tertiary-container": "#6e6e68", "primary-container": "#2563eb", "tertiary": "#555650", "on-primary-container": "#eeefff", "surface-tint": "#0053db", "primary": "#004ac6", "inverse-primary": "#b4c5ff", "surface-container-low": "#f6f3ee", "on-secondary": "#ffffff", "surface-container-highest": "#e5e2dd", "on-tertiary-container": "#f3f1e9", "on-surface": "#1c1c19", "secondary-fixed-dim": "#77daa7", "on-background": "#1c1c19", "secondary-container": "#93f7c1", "on-surface-variant": "#434655", "on-tertiary-fixed-variant": "#474742", "on-secondary-fixed-variant": "#005234", "on-primary": "#ffffff", "error": "#ba1a1a", "primary-fixed": "#dbe1ff", "surface-container-high": "#ebe8e3", "on-secondary-fixed": "#002112", "secondary": "#006c46", "surface-bright": "#fcf9f4", "on-error": "#ffffff" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "space-xl": "2.5rem", "space-lg": "1.5rem", "margin-tablet": "1.5rem", "gutter": "1rem", "gutter-desktop": "1.5rem", "space-md": "1rem", "space-xs": "0.25rem", "margin-desktop": "2.5rem", "margin": "1rem", "space-sm": "0.5rem" }, "fontFamily": { "code": [ "JetBrains Mono" ], "body-lg": [ "Inter" ], "headline-lg-mobile": [ "Inter" ], "label-sm": [ "Inter" ], "headline-sm": [ "Inter" ], "body-sm": [ "Inter" ], "headline-lg": [ "Inter" ], "headline-md": [ "Inter" ], "body-md": [ "Inter" ], "display-mobile": [ "Inter" ], "display": [ "Inter" ], "label-md": [ "Inter" ] }, "fontSize": { "code": [ "13px", { "lineHeight": "20px", "letterSpacing": "0em", "fontWeight": "400" } ], "body-lg": [ "16px", { "lineHeight": "26px", "letterSpacing": "-0.005em", "fontWeight": "400" } ], "headline-lg-mobile": [ "24px", { "lineHeight": "30px", "letterSpacing": "-0.015em", "fontWeight": "600" } ], "label-sm": [ "11px", { "lineHeight": "16px", "letterSpacing": "0.01em", "fontWeight": "500" } ], "headline-sm": [ "17px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" } ], "body-sm": [ "12px", { "lineHeight": "18px", "letterSpacing": "0em", "fontWeight": "400" } ], "headline-lg": [ "30px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "600" } ], "headline-md": [ "22px", { "lineHeight": "28px", "letterSpacing": "-0.02em", "fontWeight": "600" } ], "body-md": [ "14px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "400" } ], "display-mobile": [ "30px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "600" } ], "display": [ "40px", { "lineHeight": "48px", "letterSpacing": "-0.025em", "fontWeight": "600" } ], "label-md": [ "13px", { "lineHeight": "18px", "letterSpacing": "-0.005em", "fontWeight": "500" } ] } } } };</script></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><header class="fixed top-0 left-0 right-0 z-50 bg-background/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]"><div class="h-16 max-w-7xl mx-auto px-margin md:px-margin-tablet lg:px-margin-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><a class="flex items-center gap-space-sm group" data-path="home" href="#"><img alt="Noetix Logo" class="h-7 w-auto object-contain" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBngAbK0BSMpB9qgk6hi_DJCAVSkwysyTjznFj8Quw9IWq-6t5UD9rkGgxOs8PNdZHoamwnP7ZyheruMFrdRabd6hqExUALyrrPTLvuPYC200RtStdxhTxp65eqF8k0SQBR19xAnGxYxm21Y9lZb3fIsJAXQCQTNeX9U5fZz3LKavdt2tCj3Csp3NbjMIsEG-Z2SFBbBZLuTfWqP-gscaEpCaOf-Nay6yHoEYWfDX_rzDkKbSISnNV7rg"></a></div><nav class="hidden md:flex items-center gap-space-lg" data-active-classes="text-on-surface font-semibold"><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors duration-150" data-path="features" href="#">Features</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors duration-150" data-path="how-it-works" href="#">How It Works</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors duration-150" data-path="pricing" href="#">Pricing</a></nav><div class="flex items-center gap-space-md"><a class="hidden sm:inline-flex font-label-md text-label-md text-on-surface-variant hover:text-on-surface px-space-sm py-space-xs transition-colors duration-150" data-path="login" href="#">Sign In</a><a class="inline-flex items-center justify-center bg-primary-container text-on-primary font-label-md text-label-md px-space-md py-space-sm rounded-lg hover:bg-primary transition-colors duration-150 shadow-[0_1px_2px_rgba(37,37,34,0.04)]" data-path="signup" href="#">Get Started</a><img alt="Profile" class="w-8 h-8 rounded-full object-cover hidden sm:block" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAZ97SfRmji7nZJK-vKZ9WYRfU9nrOnVieSjtv7ItBzOajROcYS1V86ZuBVs9UMcLE5y5wvxCDtpeXY7Msh4XIt4Oc90mTESBYTG2Azm6gBpwXwujhO9GzUvwsgxZPbeNN5BiWoi8QvA3-Kja6DezDjv0uNJmnjEeaLHjgaTKQq6_y68pXQXtml_2pjxPwGf2jHfWtcQj2Zu7T67KYp1CsF3iibZuWFtJuuHiefL7Ax"></div></div></header><main class="w-full pt-16 bg-background min-h-screen"><div class="flex flex-col w-full">
+<!-- Top Subtle Announcement Badge & Hero Header Area -->
+<section class="w-full max-w-7xl mx-auto px-margin md:px-margin-tablet lg:px-margin-desktop pt-12 md:pt-20 pb-16 flex flex-col items-center text-center">
+<div class="inline-flex items-center gap-space-xs bg-surface-container-high/80 px-space-md py-1.5 rounded-full text-on-surface-variant font-label-md text-label-md mb-space-lg shadow-sm">
+<span class="text-primary-container font-semibold">✦</span>
+<span>Introducing Noetix 1.0 — Your AI Knowledge Companion</span>
+</div>
+<h1 class="font-display text-display md:text-[54px] md:leading-[60px] max-w-4xl text-on-surface font-semibold tracking-tight mb-space-md">
+      Turn what you watch and read into knowledge.
+    </h1>
+<p class="font-body-lg text-body-lg text-on-surface-variant max-w-2xl mb-space-xl">
+      Noetix helps you capture ideas from YouTube and the web, understand them with AI, and keep everything organized in the tools you already love.
+    </p>
+<div class="flex flex-col sm:flex-row items-center gap-space-md mb-space-xl w-full sm:w-auto">
+<a class="w-full sm:w-auto inline-flex items-center justify-center gap-space-xs bg-primary-container text-on-primary font-label-md text-label-md px-6 py-3 rounded-lg hover:bg-primary transition-all duration-200 shadow-sm hover:shadow-md" data-path="signup" href="#">
+<span>Start for Free</span>
+<span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+</a>
+<a class="w-full sm:w-auto inline-flex items-center justify-center gap-space-xs bg-surface-container-lowest text-on-surface font-label-md text-label-md px-6 py-3 rounded-lg hover:bg-surface-container-low transition-all duration-200 shadow-sm" href="#features">
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant">explore</span>
+<span>Explore Features</span>
+</a>
+</div>
+<!-- Social Proof Metadata Strip -->
+<div class="flex flex-col items-center gap-space-sm pt-space-xs">
+<div class="flex items-center -space-x-2 mb-1">
+<div class="w-7 h-7 rounded-full bg-surface-container-high flex items-center justify-center text-[11px] font-label-sm font-semibold text-on-surface-variant shadow-sm">MK</div>
+<div class="w-7 h-7 rounded-full bg-secondary-fixed flex items-center justify-center text-[11px] font-label-sm font-semibold text-on-secondary-fixed shadow-sm">JR</div>
+<div class="w-7 h-7 rounded-full bg-primary-fixed flex items-center justify-center text-[11px] font-label-sm font-semibold text-on-primary-fixed shadow-sm">AL</div>
+<div class="w-7 h-7 rounded-full bg-surface-container-highest flex items-center justify-center text-[11px] font-label-sm font-semibold text-on-surface-variant shadow-sm">+9k</div>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+        Trusted by researchers, creators, and knowledge workers at modern companies.
+      </p>
+</div>
+</section>
+<!-- Product Mockup / Ultra-Sleek Interactive Preview -->
+<section class="w-full max-w-7xl mx-auto px-margin md:px-margin-tablet lg:px-margin-desktop mb-24">
+<div class="w-full bg-surface-container-lowest rounded-xl shadow-xl overflow-hidden">
+<!-- Browser Top Navigation Bar -->
+<div class="h-11 bg-surface-container-high px-4 flex items-center justify-between">
+<div class="flex items-center gap-2">
+<div class="w-3 h-3 rounded-full bg-[#FF5F56]/80"></div>
+<div class="w-3 h-3 rounded-full bg-[#FFBD2E]/80"></div>
+<div class="w-3 h-3 rounded-full bg-[#27C93F]/80"></div>
+</div>
+<div class="flex items-center gap-2 bg-surface-container-lowest px-3 py-1 rounded-md text-on-surface-variant font-code text-[11px] w-full max-w-md mx-4 shadow-sm">
+<span class="material-symbols-outlined text-[14px] text-tertiary">lock</span>
+<span class="truncate">youtube.com/watch?v=3jL8z1d0XkM</span>
+</div>
+<div class="flex items-center gap-2 text-tertiary">
+<span class="material-symbols-outlined text-[18px]">share</span>
+<div class="w-6 h-6 rounded bg-primary-container/10 flex items-center justify-center text-primary-container">
+<span class="material-symbols-outlined text-[16px]">extension</span>
+</div>
+</div>
+</div>
+<!-- Browser Viewport (Split Content Canvas & 380px AI Companion Pane) -->
+<div class="grid grid-cols-1 lg:grid-cols-12 min-h-[580px]">
+<!-- YouTube Main Player Area -->
+<div class="lg:col-span-8 bg-surface-container-low p-4 md:p-6 flex flex-col justify-between">
+<div class="flex flex-col gap-4">
+<!-- Simulated Video Stage with high fidelity context -->
+<div class="relative w-full aspect-video rounded-lg overflow-hidden bg-inverse-surface shadow-md group">
+<img class="w-full h-full object-cover" data-alt="A cinematic documentary lecture frame displaying neural network vector embeddings on an architectural chalkboard, soft ambient studio lighting, warm minimal color palette, crisp focus" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBLETex_CnRTUPW2Mc3cSNlsAggrfsnYpLcmrWxA0hAhKxEWqU8NNlZyGrzoFRp8vHf6RwRqjW-eEI5vtBmKh_5OmTDWd2Ft4DLBW-N5VZdKptuUbfJQhA41FgDVnhmvhCUJCIY96KhjIifY2NBYUdOb2666t_RlT7eXXpaj1lIhB4L5VKvQP2PdIbOQbvHO8ctGVAPqIAg4szZdWikzC6jB78h6XZvEWHlzeIGWcVf">
+<!-- Video Overlay UI Elements -->
+<div class="absolute inset-0 bg-gradient-to-t from-inverse-surface/90 via-transparent to-transparent flex flex-col justify-between p-4">
+<div class="flex items-center justify-between text-inverse-on-surface">
+<span class="font-label-sm text-label-sm bg-inverse-surface/60 backdrop-blur-md px-2 py-0.5 rounded">Lecture Series 04</span>
+<span class="font-code text-code text-[11px] bg-primary-container px-2 py-0.5 rounded font-medium">4K 60FPS</span>
+</div>
+<div>
+<div class="w-full bg-surface-container-highest/40 h-1.5 rounded-full overflow-hidden mb-3">
+<div class="bg-primary-container h-full w-[42%]"></div>
+</div>
+<div class="flex items-center justify-between text-inverse-on-surface font-code text-[12px]">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-[20px] cursor-pointer">pause</span>
+<span class="material-symbols-outlined text-[20px] cursor-pointer">volume_up</span>
+<span>08:42 / 24:15</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px]">closed_caption</span>
+<span class="material-symbols-outlined text-[18px]">settings</span>
+<span class="material-symbols-outlined text-[18px]">fullscreen</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Video Info & Meta -->
+<div class="flex flex-col gap-1 mt-1">
+<h2 class="font-headline-sm text-headline-sm text-on-surface font-semibold">
+                The Architecture of Modern LLMs: Attention, Transformers, and Latent Reasoning
+              </h2>
+<div class="flex items-center justify-between flex-wrap gap-2 text-on-surface-variant font-body-sm text-body-sm pt-1">
+<div class="flex items-center gap-2">
+<div class="w-6 h-6 rounded-full bg-surface-container-highest flex items-center justify-center font-bold text-[10px]">AI</div>
+<span class="font-medium text-on-surface">Applied Cognitive Research</span>
+<span class="text-tertiary">•</span>
+<span>142k views</span>
+<span class="text-tertiary">•</span>
+<span>Streamed 2 days ago</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="px-2.5 py-1 rounded bg-surface-container text-on-surface font-label-sm text-label-sm flex items-center gap-1">
+<span class="material-symbols-outlined text-[15px]">thumb_up</span> 12K
+                  </span>
+<span class="px-2.5 py-1 rounded bg-surface-container text-on-surface font-label-sm text-label-sm flex items-center gap-1">
+<span class="material-symbols-outlined text-[15px]">bookmark</span> Save
+                  </span>
+</div>
+</div>
+</div>
+</div>
+<!-- Video Comments Snippet -->
+<div class="mt-4 pt-3 bg-surface-container-lowest/60 p-3 rounded-lg flex items-center justify-between text-on-surface-variant font-body-sm text-body-sm">
+<span class="truncate">Featured comment: "The visual breakdown at 08:40 makes self-attention finally click."</span>
+<span class="font-label-sm text-primary-container font-medium shrink-0 ml-2">Read thread</span>
+</div>
+</div>
+<!-- Noetix AI Chrome Companion Side Panel (380px class styling) -->
+<div class="lg:col-span-4 bg-surface-container-lowest p-5 flex flex-col justify-between shadow-[-4px_0_16px_rgba(0,0,0,0.02)]">
+<div class="flex flex-col">
+<!-- Side Panel Header Bar -->
+<div class="flex items-center justify-between pb-3 mb-4 bg-surface-container-low/50 -mx-5 -mt-5 p-4">
+<div class="flex items-center gap-2">
+<img alt="Noetix App Icon" class="w-5 h-5 rounded object-contain shrink-0" src="https://lh3.googleusercontent.com/aida-public/AB6AXuD8bwsfCt2uIScUhAIjKxDilw2uJSf1NB6F6xwUJeqSIHRHUEC7ZaDEd_sd78HHH5Fvf7-3hCkqhBG8FcwuI0se5zy9O--hjJW28Tg44vXZfoZVBQXLy_hjAMAYBeqZqutkteGzQU4BYqOYjzaKKnzatWeGsv1tbSrIRGSHz3rnfXZGAtYOVY93vu4UOKrYls-9mRIL27tMTfmcTKVSlOQLekOofNdDMLRcn-P6mx75Y2LpCA896TMzDQ">
+<span class="font-headline-sm text-[14px] text-on-surface font-semibold tracking-tight">Noetix Sidebar</span>
+<span class="px-1.5 py-0.5 rounded text-[10px] bg-primary-fixed text-on-primary-fixed font-code">Active</span>
+</div>
+<div class="flex items-center gap-1 text-tertiary">
+<span class="material-symbols-outlined text-[18px] cursor-pointer hover:text-on-surface">tune</span>
+<span class="material-symbols-outlined text-[18px] cursor-pointer hover:text-on-surface">dock_to_right</span>
+</div>
+</div>
+<!-- AI Synthesis Summary Block with Left Accent Rail -->
+<div class="relative bg-surface-container-low/60 rounded-lg p-3.5 mb-4 pl-4 overflow-hidden">
+<div class="absolute left-0 top-0 bottom-0 w-[3px] bg-primary-container"></div>
+<div class="flex items-center justify-between mb-2">
+<span class="font-label-sm text-label-sm font-semibold uppercase text-primary-container tracking-wider flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">auto_awesome</span> Executive Synthesis
+                </span>
+<span class="font-code text-[10px] text-tertiary">98% confidence</span>
+</div>
+<ul class="flex flex-col gap-2 font-body-sm text-body-sm text-on-surface">
+<li class="flex items-start gap-2">
+<span class="text-primary-container font-bold">•</span>
+<span>Modern LLMs decompose sequence prediction into orthogonal multi-head subspace projections.</span>
+</li>
+<li class="flex items-start gap-2">
+<span class="text-primary-container font-bold">•</span>
+<span>Feed-forward layers act as associative memory key-value retrieval banks.</span>
+</li>
+</ul>
+</div>
+<!-- Timestamped Smart Chapters -->
+<div class="flex flex-col gap-2 mb-4">
+<div class="flex items-center justify-between text-on-surface-variant font-label-sm text-label-sm uppercase tracking-wider mb-1">
+<span>Key Markers &amp; Chapters</span>
+<span class="font-code text-[11px]">4 timestamps</span>
+</div>
+<!-- Timestamp item 1 -->
+<div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer group">
+<div class="flex items-center gap-2">
+<span class="font-code text-[11px] font-semibold text-primary-container bg-primary-container/10 px-1.5 py-0.5 rounded">02:15</span>
+<span class="font-body-sm text-body-sm font-medium text-on-surface">Attention Mechanisms</span>
+</div>
+<span class="material-symbols-outlined text-[16px] text-tertiary opacity-0 group-hover:opacity-100 transition-opacity">play_circle</span>
+</div>
+<!-- Timestamp item 2 (Active/Current) -->
+<div class="flex items-center justify-between p-2 rounded-lg bg-primary-fixed/30 text-on-surface transition-colors cursor-pointer">
+<div class="flex items-center gap-2">
+<span class="font-code text-[11px] font-semibold text-primary bg-surface-container-lowest px-1.5 py-0.5 rounded shadow-sm">08:40</span>
+<span class="font-body-sm text-body-sm font-semibold text-primary">Transformer Blocks &amp; Weights</span>
+</div>
+<span class="material-symbols-outlined text-[16px] text-primary">graphic_eq</span>
+</div>
+<!-- Timestamp item 3 -->
+<div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer group">
+<div class="flex items-center gap-2">
+<span class="font-code text-[11px] font-semibold text-on-surface-variant bg-surface-container-highest px-1.5 py-0.5 rounded">16:05</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Inference Latency Trade-offs</span>
+</div>
+<span class="material-symbols-outlined text-[16px] text-tertiary opacity-0 group-hover:opacity-100 transition-opacity">play_circle</span>
+</div>
+</div>
+<!-- Concept Tags Strip -->
+<div class="flex flex-wrap gap-1.5 mb-4">
+<span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">#SelfAttention</span>
+<span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">#KV-Cache</span>
+<span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">#Transformers</span>
+</div>
+</div>
+<!-- Bottom Action Suite: Export to Notion -->
+<div class="pt-3 bg-surface-container-low/40 -mx-5 -mb-5 p-4 flex flex-col gap-2">
+<button class="w-full inline-flex items-center justify-center gap-2 bg-on-surface text-surface font-label-md text-label-md py-2.5 rounded-lg hover:bg-inverse-surface transition-all shadow-sm">
+<span class="material-symbols-outlined text-[18px]">cloud_sync</span>
+<span>Export to Notion</span>
+</button>
+<div class="flex items-center justify-between text-on-surface-variant font-label-sm text-[11px] px-1">
+<span>Syncing with: "Research / Deep Dives"</span>
+<span class="text-secondary font-medium">Ready</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Core Features Section -->
+<section class="w-full max-w-7xl mx-auto px-margin md:px-margin-tablet lg:px-margin-desktop py-16" id="features">
+<div class="flex flex-col items-center text-center mb-14">
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-primary font-semibold mb-2">Capabilities</span>
+<h2 class="font-headline-lg text-headline-lg text-on-surface font-semibold tracking-tight">
+        Engineered for deep study, not surface scanning.
+      </h2>
+<p class="font-body-lg text-body-lg text-on-surface-variant max-w-xl mt-2">
+        A distraction-free synthesis engine that captures high-signal thoughts while you consume longform material.
+      </p>
+</div>
+<!-- Feature Grid -->
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+<!-- Card 1: YouTube Intelligence -->
+<div class="bg-surface-container-lowest rounded-xl p-space-lg flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow duration-200">
+<div>
+<div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-primary-container mb-space-md">
+<span class="material-symbols-outlined text-[24px]">smart_display</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-semibold mb-2">
+            YouTube Intelligence
+          </h3>
+<p class="font-body-md text-body-md text-on-surface-variant mb-space-md">
+            Transform hours of video into clear, structured executive notes. Jump directly to pivotal moments with automated timestamps.
+          </p>
+<ul class="flex flex-col gap-2 font-body-sm text-body-sm text-on-surface-variant">
+<li class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary">check</span>
+<span>Full clean transcripts with jump-to-time</span>
+</li>
+<li class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary">check</span>
+<span>Contextual Q&amp;A directly with video audio</span>
+</li>
+<li class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary">check</span>
+<span>Automatic chapter extraction &amp; core takeaways</span>
+</li>
+</ul>
+</div>
+<div class="mt-6 pt-4 bg-surface-container-low/60 rounded-lg p-3">
+<div class="flex items-center justify-between text-on-surface-variant font-code text-[11px]">
+<span>Average parse speed:</span>
+<span class="font-semibold text-on-surface">1.2s / hr video</span>
+</div>
+</div>
+</div>
+<!-- Card 2: Web Page Intelligence -->
+<div class="bg-surface-container-lowest rounded-xl p-space-lg flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow duration-200">
+<div>
+<div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-primary-container mb-space-md">
+<span class="material-symbols-outlined text-[24px]">article</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-semibold mb-2">
+            Web Page Intelligence
+          </h3>
+<p class="font-body-md text-body-md text-on-surface-variant mb-space-md">
+            Distill dense technical papers, essays, and reports. Highlight key passages and interrogate complex arguments in real time.
+          </p>
+<ul class="flex flex-col gap-2 font-body-sm text-body-sm text-on-surface-variant">
+<li class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary">check</span>
+<span>Select-and-synthesize contextual popovers</span>
+</li>
+<li class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary">check</span>
+<span>Multi-page article &amp; PDF summarization</span>
+</li>
+<li class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary">check</span>
+<span>Clutter-free distraction reader view</span>
+</li>
+</ul>
+</div>
+<div class="mt-6 pt-4 bg-surface-container-low/60 rounded-lg p-3">
+<div class="flex items-center justify-between text-on-surface-variant font-code text-[11px]">
+<span>Supported content:</span>
+<span class="font-semibold text-on-surface">Web, Substack, ArXiv</span>
+</div>
+</div>
+</div>
+<!-- Card 3: Export Anywhere -->
+<div class="bg-surface-container-lowest rounded-xl p-space-lg flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow duration-200">
+<div>
+<div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-primary-container mb-space-md">
+<span class="material-symbols-outlined text-[24px]">sync_alt</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-semibold mb-2">
+            Export Anywhere
+          </h3>
+<p class="font-body-md text-body-md text-on-surface-variant mb-space-md">
+            You own your thoughts. Move neatly formatted notes directly to your personal knowledge base without manual copy-pasting.
+          </p>
+<ul class="flex flex-col gap-2 font-body-sm text-body-sm text-on-surface-variant">
+<li class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary">check</span>
+<span>1-click sync to customized Notion databases</span>
+</li>
+<li class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary">check</span>
+<span>Obsidian export via clean YAML Frontmatter</span>
+</li>
+<li class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary">check</span>
+<span>Pure Markdown &amp; raw text clipboard copy</span>
+</li>
+</ul>
+</div>
+<div class="mt-6 pt-4 bg-surface-container-low/60 rounded-lg p-3">
+<div class="flex items-center justify-between text-on-surface-variant font-code text-[11px]">
+<span>Vault lock-in:</span>
+<span class="font-semibold text-secondary">Zero (Open formats)</span>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- How It Works Section: 3-Step Calm Workflow -->
+<section class="w-full bg-surface-container-low/60 py-20">
+<div class="max-w-7xl mx-auto px-margin md:px-margin-tablet lg:px-margin-desktop">
+<div class="flex flex-col items-center text-center mb-14">
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold mb-2">Calm Workflow</span>
+<h2 class="font-headline-lg text-headline-lg text-on-surface font-semibold tracking-tight">
+          How Noetix transforms browsing into understanding
+        </h2>
+<p class="font-body-md text-body-md text-on-surface-variant max-w-lg mt-2">
+          Three effortless steps that integrate with your daily research rhythm without breaking your flow.
+        </p>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+<!-- Step 1 -->
+<div class="bg-surface-container-lowest p-space-lg rounded-xl shadow-sm relative flex flex-col justify-between">
+<div>
+<div class="flex items-center justify-between mb-4">
+<span class="font-code text-code text-primary-container font-semibold bg-primary-fixed/40 px-2 py-0.5 rounded">01</span>
+<span class="material-symbols-outlined text-tertiary text-[20px]">browse_activity</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-semibold mb-2">Capture</h3>
+<p class="font-body-md text-body-md text-on-surface-variant mb-6">
+              Open any YouTube video or longform webpage in your browser. The Noetix companion rests silently until summoned.
+            </p>
+</div>
+<div class="bg-surface-container-low rounded-lg p-3 text-center">
+<span class="font-label-sm text-label-sm text-tertiary">Trigger via shortcut: <span class="font-code font-semibold text-on-surface">⌥ + Space</span></span>
+</div>
+</div>
+<!-- Step 2 -->
+<div class="bg-surface-container-lowest p-space-lg rounded-xl shadow-sm relative flex flex-col justify-between">
+<div>
+<div class="flex items-center justify-between mb-4">
+<span class="font-code text-code text-primary-container font-semibold bg-primary-fixed/40 px-2 py-0.5 rounded">02</span>
+<span class="material-symbols-outlined text-tertiary text-[20px]">psychology</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-semibold mb-2">Understand</h3>
+<p class="font-body-md text-body-md text-on-surface-variant mb-6">
+              Let Noetix AI generate executive summaries, extract timestamps, clarify complex terminology, and synthesize ideas in seconds.
+            </p>
+</div>
+<div class="bg-surface-container-low rounded-lg p-3 text-center">
+<span class="font-label-sm text-label-sm text-tertiary">Real-time contextual synthesis</span>
+</div>
+</div>
+<!-- Step 3 -->
+<div class="bg-surface-container-lowest p-space-lg rounded-xl shadow-sm relative flex flex-col justify-between">
+<div>
+<div class="flex items-center justify-between mb-4">
+<span class="font-code text-code text-primary-container font-semibold bg-primary-fixed/40 px-2 py-0.5 rounded">03</span>
+<span class="material-symbols-outlined text-tertiary text-[20px]">folder_special</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-semibold mb-2">Keep It</h3>
+<p class="font-body-md text-body-md text-on-surface-variant mb-6">
+              Seamlessly export structured notes into your personal Notion or Obsidian vault with automatic backlinks and tags.
+            </p>
+</div>
+<div class="bg-surface-container-low rounded-lg p-3 text-center">
+<span class="font-label-sm text-label-sm text-tertiary">Indexed and searchable forever</span>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Pricing Preview Section -->
+<section class="w-full max-w-7xl mx-auto px-margin md:px-margin-tablet lg:px-margin-desktop py-20">
+<div class="flex flex-col items-center text-center mb-12">
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-primary font-semibold mb-2">Fair &amp; Transparent</span>
+<h2 class="font-headline-lg text-headline-lg text-on-surface font-semibold tracking-tight">
+        Simple plans for curious minds
+      </h2>
+<p class="font-body-md text-body-md text-on-surface-variant max-w-md mt-2">
+        Get started for free today. Upgrade when you require unlimited research throughput.
+      </p>
+</div>
+<!-- Pricing Cards Container -->
+<div class="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+<!-- Free Plan Card -->
+<div class="bg-surface-container-lowest rounded-xl p-space-xl flex flex-col justify-between shadow-sm">
+<div>
+<div class="flex items-center justify-between mb-3">
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-semibold">Free</h3>
+<span class="font-label-sm text-label-sm bg-surface-container px-2 py-0.5 rounded text-on-surface-variant">Starter</span>
+</div>
+<div class="flex items-baseline gap-1 mb-space-md">
+<span class="font-display text-[36px] font-bold text-on-surface">$0</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">/ month</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mb-space-lg">
+            Essential tools for students and casual internet readers discovering intelligent notes.
+          </p>
+<div class="space-y-3 font-body-sm text-body-sm text-on-surface mb-8">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px] text-secondary">check_circle</span>
+<span>15 monthly AI synthesis actions</span>
+</div>
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px] text-secondary">check_circle</span>
+<span>Core YouTube video summaries</span>
+</div>
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px] text-secondary">check_circle</span>
+<span>Web article key takeaways</span>
+</div>
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px] text-secondary">check_circle</span>
+<span>Raw Markdown file download</span>
+</div>
+<div class="flex items-center gap-2.5 text-on-surface-variant opacity-60">
+<span class="material-symbols-outlined text-[17px]">remove</span>
+<span>Direct Notion sync (Pro only)</span>
+</div>
+</div>
+</div>
+<a class="w-full inline-flex items-center justify-center bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-label-md text-label-md py-3 rounded-lg transition-colors" data-path="signup" href="#">
+          Get Started Free
+        </a>
+</div>
+<!-- Pro Plan Card (Highlighted / Featured) -->
+<div class="bg-surface-container-lowest rounded-xl p-space-xl flex flex-col justify-between shadow-md relative">
+<div class="absolute -top-3 right-6 bg-primary-container text-on-primary font-label-sm text-label-sm font-semibold px-2.5 py-0.5 rounded-full shadow-sm">
+          Recommended
+        </div>
+<div>
+<div class="flex items-center justify-between mb-3">
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-semibold">Pro Companion</h3>
+<span class="font-label-sm text-label-sm bg-primary-fixed/40 px-2 py-0.5 rounded text-primary font-medium">All Features</span>
+</div>
+<div class="flex items-baseline gap-1 mb-space-md">
+<span class="font-display text-[36px] font-bold text-on-surface">$12</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">/ month</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mb-space-lg">
+            For researchers, analysts, and knowledge workers who digest extensive media daily.
+          </p>
+<div class="space-y-3 font-body-sm text-body-sm text-on-surface mb-8">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px] text-primary-container">check_circle</span>
+<span class="font-medium">Unlimited AI actions &amp; synthesis</span>
+</div>
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px] text-primary-container">check_circle</span>
+<span>Complete verbatim video transcripts</span>
+</div>
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px] text-primary-container">check_circle</span>
+<span>Interactive chat with video &amp; article content</span>
+</div>
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px] text-primary-container">check_circle</span>
+<span>Direct Notion &amp; Obsidian instant sync</span>
+</div>
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[17px] text-primary-container">check_circle</span>
+<span>Priority access to new AI models</span>
+</div>
+</div>
+</div>
+<a class="w-full inline-flex items-center justify-center bg-primary-container hover:bg-primary text-on-primary font-label-md text-label-md py-3 rounded-lg transition-colors shadow-sm" data-path="signup" href="#">
+          Start 14-Day Free Trial
+        </a>
+</div>
+</div>
+<!-- Comparison Link -->
+<div class="mt-8 text-center">
+<a class="inline-flex items-center gap-1 font-label-md text-label-md text-on-surface-variant hover:text-primary transition-colors" data-path="pricing" href="#">
+<span>View full pricing &amp; feature comparison</span>
+<span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+</a>
+</div>
+</section>
+<!-- Calm Editorial Callout Section -->
+<section class="w-full max-w-7xl mx-auto px-margin md:px-margin-tablet lg:px-margin-desktop pb-20">
+<div class="bg-surface-container rounded-2xl p-8 md:p-12 flex flex-col md:flex-row items-center justify-between gap-8">
+<div class="max-w-xl">
+<h3 class="font-headline-lg text-headline-lg text-on-surface font-semibold tracking-tight mb-2">
+          Ready to retain more of what you consume?
+        </h3>
+<p class="font-body-md text-body-md text-on-surface-variant">
+          Add Noetix to your Chrome browser in less than a minute. No credit card required to begin your library.
+        </p>
+</div>
+<div class="flex items-center gap-4 shrink-0">
+<a class="inline-flex items-center gap-2 bg-primary-container text-on-primary font-label-md text-label-md px-6 py-3 rounded-lg hover:bg-primary transition-colors shadow-sm" data-path="signup" href="#">
+<span class="material-symbols-outlined text-[18px]">add_circle</span>
+<span>Add to Chrome for Free</span>
+</a>
+</div>
+</div>
+</section>
+</div></main><footer class="w-full bg-surface-container-low"><div class="max-w-7xl mx-auto px-margin md:px-margin-tablet lg:px-margin-desktop py-space-xl"><div class="grid grid-cols-1 md:grid-cols-5 gap-space-xl"><div class="md:col-span-2 flex flex-col gap-space-sm"><div class="flex items-center gap-space-sm"><img alt="Noetix Logo" class="h-7 w-auto object-contain" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBngAbK0BSMpB9qgk6hi_DJCAVSkwysyTjznFj8Quw9IWq-6t5UD9rkGgxOs8PNdZHoamwnP7ZyheruMFrdRabd6hqExUALyrrPTLvuPYC200RtStdxhTxp65eqF8k0SQBR19xAnGxYxm21Y9lZb3fIsJAXQCQTNeX9U5fZz3LKavdt2tCj3Csp3NbjMIsEG-Z2SFBbBZLuTfWqP-gscaEpCaOf-Nay6yHoEYWfDX_rzDkKbSISnNV7rg"></div><p class="font-body-md text-body-md text-on-surface-variant max-w-sm mt-space-xs">Turn what you watch and read into knowledge.</p><div class="mt-space-md flex items-center gap-space-xs"><span class="inline-flex items-center px-space-sm py-space-xs rounded-lg bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm">AI Knowledge Synthesis</span><span class="inline-flex items-center px-space-sm py-space-xs rounded-lg bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm">Local First</span></div></div><div class="flex flex-col gap-space-sm"><h3 class="font-label-md text-label-md text-on-surface font-semibold tracking-normal uppercase">Product</h3><div class="flex flex-col gap-space-xs"><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors duration-150" data-path="features" href="#">Features</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors duration-150" data-path="chrome-extension" href="#">Chrome Extension</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors duration-150" data-path="integrations" href="#">Integrations</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors duration-150" data-path="pricing" href="#">Pricing</a></div></div><div class="flex flex-col gap-space-sm"><h3 class="font-label-md text-label-md text-on-surface font-semibold tracking-normal uppercase">Company</h3><div class="flex flex-col gap-space-xs"><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors duration-150" data-path="about" href="#">About</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors duration-150" data-path="privacy-policy" href="#">Privacy Policy</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors duration-150" data-path="terms-of-service" href="#">Terms of Service</a></div></div><div class="flex flex-col gap-space-sm"><h3 class="font-label-md text-label-md text-on-surface font-semibold tracking-normal uppercase">Contact</h3><div class="flex flex-col gap-space-xs"><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors duration-150" data-path="contact" href="#">Support &amp; Feedback</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors duration-150" data-path="contact" href="#">hello@noetix.ai</a></div></div></div><div class="mt-space-xl pt-space-lg flex flex-col sm:flex-row items-center justify-between gap-space-md text-on-surface-variant"><p class="font-body-sm text-body-sm">© 2025 Noetix Inc. All rights reserved.</p><p class="font-body-sm text-body-sm">Designed for deep thought and quiet clarity.</p></div></div></footer>
+
+</body></html>

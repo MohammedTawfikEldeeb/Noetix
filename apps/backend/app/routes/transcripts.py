@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
-from app.auth.security import AuthenticatedUser, get_current_user
+from app.auth.security import AuthenticatedUser, get_optional_user
 from app.db.models import ContentItem
 from app.db.session import get_user_session
 from app.schemas.errors import error_payload
@@ -29,6 +29,19 @@ def _stream_events(title: str, language: str | None, segments: list[dict[str, ob
     return events()
 
 
+def _guest_stream_events(title: str, language: str | None, segments: list[dict[str, object]]):
+    async def events():
+        yield sse_event({"type": "stage", "stage": "fetching_transcript", "message": "Loading transcript…"})
+        for offset in range(0, len(segments), 3):
+            yield sse_event({"type": "chunk", "segments": segments[offset:offset + 3]})
+        yield sse_event({
+            "type": "result",
+            "data": {"title": title, "language": language, "segment_count": len(segments)},
+        })
+
+    return events()
+
+
 def _failed_events(error: TranscriptProviderError):
     async def events():
         yield sse_event({"type": "stage", "stage": "fetching_transcript", "message": "Loading transcript…"})
@@ -41,31 +54,32 @@ def _failed_events(error: TranscriptProviderError):
 async def get_youtube_transcript_stream(
     video_id: str,
     lang: str | None = None,
-    user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser | None = Depends(get_optional_user),
 ):
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
         raise HTTPException(status_code=422, detail="Invalid YouTube video ID.")
 
     data: dict[str, object] | None = None
     content_id: UUID | None = None
-    async with get_user_session(user.id) as db:
-        content = await db.scalar(select(ContentItem).where(
-            ContentItem.user_id == user.id,
-            ContentItem.source_type == "youtube",
-            ContentItem.source_id == video_id,
-        ))
-        if content is not None:
-            transcript, stored_segments = await transcript_for_content(db, content.id, user.id)
-            if transcript is not None and stored_segments:
-                data = {
-                    "title": content.title,
-                    "language": transcript.language,
-                    "segments": [
-                        {"text": row.text, "start_seconds": row.start_seconds, "duration_seconds": row.duration_seconds}
-                        for row in stored_segments
-                    ],
-                }
-                content_id = content.id
+    if user:
+        async with get_user_session(user.id) as db:
+            content = await db.scalar(select(ContentItem).where(
+                ContentItem.user_id == user.id,
+                ContentItem.source_type == "youtube",
+                ContentItem.source_id == video_id,
+            ))
+            if content is not None:
+                transcript, stored_segments = await transcript_for_content(db, content.id, user.id)
+                if transcript is not None and stored_segments:
+                    data = {
+                        "title": content.title,
+                        "language": transcript.language,
+                        "segments": [
+                            {"text": row.text, "start_seconds": row.start_seconds, "duration_seconds": row.duration_seconds}
+                            for row in stored_segments
+                        ],
+                    }
+                    content_id = content.id
     if data is None:
         try:
             data = await get_youtube_transcript(video_id, lang)
@@ -74,21 +88,24 @@ async def get_youtube_transcript_stream(
         title = str(data.get("title") or "YouTube video")[:500]
         segments = list(data["segments"])
         language = str(data.get("language"))[:35] if data.get("language") else lang
-        async with get_user_session(user.id) as db:
-            content_id = await upsert_youtube_content(db, user.id, video_id, title=title)
-            await save_transcript(
-                db,
-                user_id=user.id,
-                content_id=content_id,
-                language=language,
-                provider="freetranscript",
-                segments=segments,
-            )
+        if user:
+            async with get_user_session(user.id) as db:
+                content_id = await upsert_youtube_content(db, user.id, video_id, title=title)
+                await save_transcript(
+                    db,
+                    user_id=user.id,
+                    content_id=content_id,
+                    language=language,
+                    provider="freetranscript",
+                    segments=segments,
+                )
 
-    assert data is not None and content_id is not None
+    assert data is not None
+    title = str(data.get("title") or "YouTube video")
+    language = str(data.get("language")) if data.get("language") else lang
+    segments = list(data["segments"])
     return StreamingResponse(
-        _stream_events(str(data.get("title") or "YouTube video"), str(data.get("language")) if data.get("language") else lang,
-                       list(data["segments"]), content_id),
+        _stream_events(title, language, segments, content_id) if content_id else _guest_stream_events(title, language, segments),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

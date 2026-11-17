@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_tab" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "tertiary": "#555650", "on-error-container": "#93000a", "surface-container-highest": "#e5e2dd", "on-surface-variant": "#434655", "primary": "#004ac6", "background": "#fcf9f4", "tertiary-fixed-dim": "#c8c7c0", "on-secondary-container": "#00734b", "on-secondary-fixed": "#002112", "tertiary-fixed": "#e4e3db", "error": "#ba1a1a", "surface-container-high": "#ebe8e3", "on-primary-fixed-variant": "#003ea8", "on-surface": "#1c1c19", "on-secondary-fixed-variant": "#005234", "on-error": "#ffffff", "on-secondary": "#ffffff", "on-tertiary-container": "#f3f1e9", "on-primary": "#ffffff", "primary-fixed-dim": "#b4c5ff", "surface": "#fcf9f4", "tertiary-container": "#6e6e68", "surface-variant": "#e5e2dd", "on-primary-fixed": "#00174b", "surface-tint": "#0053db", "inverse-surface": "#31302d", "surface-bright": "#fcf9f4", "inverse-primary": "#b4c5ff", "on-background": "#1c1c19", "outline": "#737686", "secondary": "#006c46", "on-primary-container": "#eeefff", "secondary-fixed": "#93f7c1", "secondary-container": "#93f7c1", "outline-variant": "#c3c6d7", "primary-fixed": "#dbe1ff", "primary-container": "#2563eb", "inverse-on-surface": "#f3f0eb", "surface-container-low": "#f6f3ee", "surface-container-lowest": "#ffffff", "error-container": "#ffdad6", "surface-container": "#f0ede8", "surface-dim": "#dcdad5", "secondary-fixed-dim": "#77daa7", "on-tertiary": "#ffffff", "on-tertiary-fixed": "#1b1c18", "on-tertiary-fixed-variant": "#474742" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "space-xs": "0.25rem", "margin-desktop": "2.5rem", "space-xl": "2.5rem", "margin": "1rem", "space-lg": "1.5rem", "gutter": "1rem", "space-md": "1rem", "gutter-desktop": "1.5rem", "margin-tablet": "1.5rem", "space-sm": "0.5rem" }, "fontFamily": { "body-sm": ["Inter"], "headline-lg": ["Inter"], "display-mobile": ["Inter"], "body-lg": ["Inter"], "code": ["JetBrains Mono"], "label-md": ["Inter"], "label-sm": ["Inter"], "display": ["Inter"], "headline-lg-mobile": ["Inter"], "headline-sm": ["Inter"], "body-md": ["Inter"], "headline-md": ["Inter"] }, "fontSize": { "body-sm": ["12px", { "lineHeight": "18px", "letterSpacing": "0em", "fontWeight": "400" }], "headline-lg": ["30px", { "lineHeight": "38px", "letterSpacing": "-0.02em", "fontWeight": "600" }], "display-mobile": ["30px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "600" }], "body-lg": ["16px", { "lineHeight": "26px", "letterSpacing": "-0.005em", "fontWeight": "400" }], "code": ["13px", { "lineHeight": "20px", "letterSpacing": "0em", "fontWeight": "400" }], "label-md": ["13px", { "lineHeight": "18px", "letterSpacing": "-0.005em", "fontWeight": "500" }], "label-sm": ["11px", { "lineHeight": "16px", "letterSpacing": "0.01em", "fontWeight": "500" }], "display": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.025em", "fontWeight": "600" }], "headline-lg-mobile": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.015em", "fontWeight": "600" }], "headline-sm": ["17px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "body-md": ["14px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "400" }], "headline-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.02em", "fontWeight": "600" }] } } } };</script><style>@layer base{html,body{width:100%;margin:0;padding:0;}body{overscroll-behavior-y:none;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface text-on-surface antialiased flex flex-col min-h-screen selection:bg-primary/10"><header class="fixed top-0 w-full z-50 pt-safe bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.03)]"><div class="h-24 px-space-md flex flex-col justify-between py-space-xs"><div class="flex items-center justify-between w-full h-11"><div class="flex items-center gap-space-xs"><span class="flex items-center justify-center w-8 h-8 rounded-lg bg-surface-container-low"><span class="material-symbols-outlined text-primary text-[20px]">auto_awesome</span></span><div class="flex items-center gap-space-xs"><span class="font-headline-sm text-headline-sm tracking-tight text-on-surface lowercase">noetix</span><span class="px-space-xs py-0.5 rounded-full bg-surface-container-highest text-on-surface-variant font-label-sm text-label-sm">Notes</span></div></div><div class="flex items-center gap-space-xs"><button aria-label="Keep Pinned" class="w-11 h-11 flex items-center justify-center rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors" type="button"><span class="material-symbols-outlined text-[18px]">push_pin</span></button><button aria-label="Settings" class="w-11 h-11 flex items-center justify-center rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors" type="button"><span class="material-symbols-outlined text-[18px]">settings</span></button><div class="w-11 h-11 flex items-center justify-center pl-space-xs"><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida/ALJJyrAH5fwdzXakGUWhigtA02DGX1ImN_pjk1rExAWb9NuGhGHpAT_lhLcKqj85clLlDISZOa5N-1SHtpHUTf8RY0-Obi5nVEkDql1QjpOqwAt8AaSoWAvVa5V2CahLUvzEo5z1MrWBHy_zy5_TSZke-MTYZS2i4KN124Slehn_ftW9iCkTlKG9fa2To0hYR80RC3v5Z6RAJWvcMU47j0NqmsKd1VamEq_YOxX--mTmZ5fvqy8Lo0wTy8UJjP-o"/></div></div></div><div class="w-full pb-1"><nav class="flex items-center justify-between p-0.5 rounded-lg bg-surface-container-low shadow-[0_1px_4px_rgba(0,0,0,0.02)]" data-active-classes="bg-surface-container-lowest text-primary shadow-[0_1px_3px_rgba(0,0,0,0.06)] font-semibold"><a class="flex-1 h-8 flex items-center justify-center rounded-md font-label-md text-label-md text-on-surface-variant transition-all" data-path="summary" href="#">Summary</a><a class="flex-1 h-8 flex items-center justify-center rounded-md font-label-md text-label-md text-on-surface-variant transition-all" data-path="transcript" href="#">Transcript</a><a aria-current="page" class="flex-1 h-8 flex items-center justify-center rounded-md transition-all bg-surface-container-lowest text-primary shadow-[0_1px_3px_rgba(0,0,0,0.06)] font-semibold" data-path="notes" href="#">Notes</a><a class="flex-1 h-8 flex items-center justify-center rounded-md font-label-md text-label-md text-on-surface-variant transition-all" data-path="chat" href="#">Chat</a></nav></div></div></header><main class="flex flex-col relative w-full px-space-md pt-24 pb-14 bg-surface min-h-screen"><div class="flex flex-col w-full pb-6 space-y-space-md">
+<!-- Top Action & Source Context -->
+<div class="flex flex-col gap-space-xs pt-1">
+<div class="flex items-center justify-between gap-space-xs">
+<button class="flex-1 h-9 px-space-md rounded-lg bg-primary-container text-on-primary font-label-md text-label-md flex items-center justify-between shadow-sm active:scale-[0.98] transition-transform" id="btn-new-note" type="button">
+<span class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[18px]">add</span>
+<span>New Timestamped Note</span>
+</span>
+<span class="font-code text-code text-on-primary/80 bg-black/15 px-1.5 py-0.5 rounded text-[10px]">⌘N</span>
+</button>
+<button class="w-9 h-9 flex items-center justify-center rounded-lg bg-surface-container-low text-on-surface-variant hover:text-on-surface transition-colors" title="Filter notes" type="button">
+<span class="material-symbols-outlined text-[18px]">filter_list</span>
+</button>
+</div>
+<!-- Active Video Linked Anchor Pill -->
+<div class="flex items-center gap-1.5 px-space-sm py-1 rounded-full bg-surface-container-low text-on-surface-variant">
+<span class="material-symbols-outlined text-[15px] text-primary">link</span>
+<span class="font-label-sm text-label-sm truncate">Linked to: <span class="font-medium text-on-surface">Building AI Agents</span> <span class="font-code text-tertiary text-[10px]">(48:20)</span></span>
+<span class="ml-auto w-1.5 h-1.5 rounded-full bg-secondary shrink-0" title="Sync active"></span>
+</div>
+</div>
+<!-- Active Inline Note Editor Card -->
+<section class="rounded-xl bg-surface-container-lowest p-space-md shadow-sm transition-all relative">
+<div class="flex items-center justify-between mb-space-sm">
+<div class="flex items-center gap-space-xs">
+<span class="inline-flex items-center gap-1 px-space-xs py-0.5 rounded bg-primary/10 text-primary font-code text-code text-[11px] font-semibold">
+<span class="material-symbols-outlined text-[13px]">play_circle</span>
+<span>11:42</span>
+</span>
+<span class="font-label-sm text-label-sm text-tertiary">Current video time</span>
+</div>
+<span class="w-2 h-2 rounded-full bg-primary/40 animate-pulse" title="Editor live"></span>
+</div>
+<div class="space-y-space-sm">
+<textarea class="w-full bg-transparent font-body-md text-body-md text-on-surface resize-none focus:outline-none placeholder:text-outline" id="note-input" placeholder="Capture synthetic thoughts or observations..." rows="4">Key takeaway on Test-Time Compute: Karpathy emphasizes that search over tokens (beam search / Monte Carlo) yields higher accuracy than larger static parameter weights. Investigate tree-of-thought implementations.</textarea>
+<!-- Tag Picker Row -->
+<div class="flex items-center flex-wrap gap-1.5 pt-1">
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-container-low text-primary font-label-sm text-label-sm font-medium">
+<span>#Agents</span>
+<button class="text-on-surface-variant hover:text-on-surface flex items-center" type="button"><span class="material-symbols-outlined text-[12px]">close</span></button>
+</span>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-container-low text-primary font-label-sm text-label-sm font-medium">
+<span>#Architecture</span>
+<button class="text-on-surface-variant hover:text-on-surface flex items-center" type="button"><span class="material-symbols-outlined text-[12px]">close</span></button>
+</span>
+<button class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm transition-colors" id="btn-add-tag" type="button">
+<span class="material-symbols-outlined text-[13px]">add</span>
+<span>Add tag</span>
+</button>
+</div>
+<!-- Editor Card Action Footer -->
+<div class="pt-space-sm mt-space-xs flex flex-col gap-space-xs">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1 text-secondary font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-[14px]">check_circle</span>
+<span class="text-[11px]">All changes saved to local cache</span>
+</div>
+<div class="flex items-center gap-space-xs">
+<button class="h-8 px-space-sm rounded-lg text-tertiary hover:text-on-surface hover:bg-surface-container-low font-label-md text-label-md transition-colors" type="button">Discard</button>
+<button class="h-8 px-space-md rounded-lg bg-primary-container text-on-primary font-label-md text-label-md shadow-sm active:scale-95 transition-transform flex items-center gap-1" id="btn-save-note" type="button">
+<span>Save note</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Saved Notes List -->
+<section class="space-y-space-sm">
+<div class="flex items-center justify-between px-space-xs">
+<div class="flex items-center gap-1.5">
+<span class="font-headline-sm text-headline-sm text-on-surface">Timeline Notes</span>
+<span class="px-1.5 py-0.2 rounded-full bg-surface-container-high text-on-surface-variant font-code text-code text-[11px]">3</span>
+</div>
+<button class="font-label-sm text-label-sm text-primary flex items-center gap-0.5 hover:underline" type="button">
+<span>Sort by time</span>
+<span class="material-symbols-outlined text-[14px]">arrow_downward</span>
+</button>
+</div>
+<!-- Note Card 1 -->
+<article class="p-space-md rounded-xl bg-surface-container-lowest shadow-sm hover:shadow transition-shadow space-y-space-sm relative group">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-xs">
+<button class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface font-code text-code text-[11px] hover:bg-primary-fixed hover:text-on-primary-fixed transition-colors" title="Seek to 02:15" type="button">
+<span class="material-symbols-outlined text-[12px] text-primary">play_arrow</span>
+<span>02:15</span>
+</button>
+<span class="font-label-sm text-label-sm text-tertiary">12m ago</span>
+</div>
+<button aria-label="Note options" class="w-7 h-7 flex items-center justify-center rounded text-tertiary hover:text-on-surface hover:bg-surface-container-low transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<p class="font-body-md text-body-md text-on-surface">Zero-shot prompt chaining failure modes: Error propagation scales quadratically unless validated with typed Pydantic models at each hop.</p>
+<!-- Attached Transcription Quote Block -->
+<div class="p-space-sm rounded-lg bg-surface-container-low text-on-surface-variant flex items-start gap-space-xs">
+<span class="material-symbols-outlined text-[15px] text-tertiary shrink-0 mt-0.5">format_quote</span>
+<span class="font-body-sm text-body-sm italic line-clamp-2">"...error propagation across sequential dependencies..."</span>
+</div>
+<div class="flex items-center gap-1.5 pt-0.5">
+<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-surface-container-low text-tertiary font-label-sm text-label-sm">#Reliability</span>
+</div>
+</article>
+<!-- Note Card 2 -->
+<article class="p-space-md rounded-xl bg-surface-container-lowest shadow-sm hover:shadow transition-shadow space-y-space-sm relative group">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-xs">
+<button class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface font-code text-code text-[11px] hover:bg-primary-fixed hover:text-on-primary-fixed transition-colors" title="Seek to 24:35" type="button">
+<span class="material-symbols-outlined text-[12px] text-primary">play_arrow</span>
+<span>24:35</span>
+</button>
+<span class="font-label-sm text-label-sm text-tertiary">25m ago</span>
+</div>
+<button aria-label="Note options" class="w-7 h-7 flex items-center justify-center rounded text-tertiary hover:text-on-surface hover:bg-surface-container-low transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+<p class="font-body-md text-body-md text-on-surface">Tool routing architecture: Python interpreter + SQL executor + Web search. Always provide structured fallback when API timeout occurs.</p>
+<div class="flex items-center gap-1.5 pt-0.5">
+<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-surface-container-low text-tertiary font-label-sm text-label-sm">#Tools</span>
+</div>
+</article>
+</section>
+<!-- Sticky-Safe Bottom Export Area -->
+<div class="pt-space-xs">
+<button class="w-full h-10 px-space-md rounded-lg bg-surface-container-high text-on-surface hover:bg-surface-container-highest font-label-md text-label-md flex items-center justify-center gap-space-xs active:scale-[0.99] transition-all" id="btn-export-markdown" type="button">
+<span class="material-symbols-outlined text-[18px] text-primary">markdown</span>
+<span>Export 3 Notes to Markdown</span>
+</button>
+<div class="hidden mt-2 p-2 rounded-lg bg-inverse-surface text-inverse-on-surface text-center font-label-sm text-label-sm shadow-md transition-opacity" id="toast">
+      Markdown copied to clipboard!
+    </div>
+</div>
+</div>
+<script>
+  (function() {
+    const newNoteBtn = document.getElementById('btn-new-note');
+    const noteInput = document.getElementById('note-input');
+    const saveBtn = document.getElementById('btn-save-note');
+    const exportBtn = document.getElementById('btn-export-markdown');
+    const toast = document.getElementById('toast');
+
+    if (newNoteBtn && noteInput) {
+      newNoteBtn.addEventListener('click', function() {
+        noteInput.focus();
+        noteInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
+
+    if (saveBtn) {
+      saveBtn.addEventListener('click', function() {
+        const originalText = saveBtn.innerText;
+        saveBtn.innerText = 'Saved!';
+        saveBtn.classList.add('bg-secondary');
+        setTimeout(() => {
+          saveBtn.innerText = originalText;
+          saveBtn.classList.remove('bg-secondary');
+        }, 1500);
+      });
+    }
+
+    if (exportBtn && toast) {
+      exportBtn.addEventListener('click', function() {
+        toast.classList.remove('hidden');
+        toast.classList.add('opacity-100');
+        setTimeout(() => {
+          toast.classList.add('hidden');
+        }, 2200);
+      });
+    }
+  })();
+</script></main><footer class="fixed bottom-0 w-full z-50 pb-safe bg-surface/90 backdrop-blur-xl shadow-[0_-1px_6px_rgba(0,0,0,0.03)]"><div class="h-12 px-space-md flex items-center justify-between"><div class="flex items-center gap-space-xs"><button class="h-8 px-space-sm rounded-lg bg-surface-container-lowest text-on-surface-variant hover:text-on-surface flex items-center gap-1 font-label-sm text-label-sm shadow-[0_1px_2px_rgba(0,0,0,0.04)]" type="button"><span class="material-symbols-outlined text-[16px]">ios_share</span><span>Export</span></button><button class="h-8 px-space-sm rounded-lg bg-surface-container-lowest text-on-surface-variant hover:text-on-surface flex items-center gap-1 font-label-sm text-label-sm shadow-[0_1px_2px_rgba(0,0,0,0.04)]" type="button"><span class="material-symbols-outlined text-[16px]">bookmark_add</span><span>Save</span></button></div><div class="flex items-center gap-space-xs"><span class="font-code text-code text-tertiary flex items-center gap-1 bg-surface-container-high px-1.5 py-0.5 rounded text-[11px]"><span>⌘</span><span>K</span></span><span class="font-label-sm text-label-sm text-tertiary">Command</span></div></div></footer></body></html>
