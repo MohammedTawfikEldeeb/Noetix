@@ -135,7 +135,7 @@ function VideoPanel({ session }: { session: Session | null }) {
   const [status, setStatus] = useState('Ready when you are.');
   const [busy, setBusy] = useState(false);
   const [apiBase, setApiBase] = useState(configuredApiBase);
-  const [activeTab, setActiveTab] = useState<PanelTab>('Transcript');
+  const [activeTab, setActiveTab] = useState<PanelTab>('Summary');
   const [thumbnailFallbacks, setThumbnailFallbacks] = useState<Record<string, number>>({});
   const [transcript, setTranscript] = useState<Segment[]>([]);
   const [transcriptLoaded, setTranscriptLoaded] = useState(false);
@@ -161,6 +161,7 @@ function VideoPanel({ session }: { session: Session | null }) {
   const [apiPermissionRequired, setApiPermissionRequired] = useState(false);
   const transcriptLoadPromise = useRef<Promise<Segment[] | null> | null>(null);
   const summaryPreparingRef = useRef(false);
+  const autoSummaryKey = useRef('');
 
   useEffect(() => {
     let currentTabId: number | undefined;
@@ -273,8 +274,18 @@ function VideoPanel({ session }: { session: Session | null }) {
   }, [page?.url]);
 
   useEffect(() => {
-    if (activeTab === 'Transcript' && page?.type === 'youtube' && !transcriptLoaded && !busy) void loadTranscript(page.url, apiBase);
-  }, [activeTab, page, transcriptLoaded, busy, apiBase]);
+    if (!page?.url || page.type !== 'youtube' || summary) return;
+    const key = `${apiBase}:${page.url}`;
+    if (autoSummaryKey.current === key) return;
+    autoSummaryKey.current = key;
+    void openSummary();
+  }, [page?.url, page?.type, apiBase, summary]);
+
+  useEffect(() => {
+    if (activeTab === 'Transcript' && page?.type === 'youtube' && !transcriptLoaded && !busy) {
+      void loadTranscript(page.url, apiBase);
+    }
+  }, [activeTab, page?.url, page?.type, transcriptLoaded, busy, apiBase]);
 
   async function loadSavedContent(videoId: string, base = apiBase): Promise<string | null> {
     const response = await authenticatedFetch(base, `/content/youtube/${videoId}`);
@@ -341,7 +352,7 @@ function VideoPanel({ session }: { session: Session | null }) {
   async function loadTranscript(url: string, base: string): Promise<Segment[] | null> {
     if (transcriptLoadPromise.current) return transcriptLoadPromise.current;
     const request = (async (): Promise<Segment[] | null> => {
-    const videoId = new URL(url).searchParams.get('v') ?? url.match(/(?:youtu\.be\/|shorts\/|embed\/)([\w-]{11})/)?.[1];
+    const videoId = youtubeVideoId(url);
     if (!videoId) { setStatus('Open a YouTube video to load its transcript.'); return null; }
     if (!session) {
       const stored = await chrome.storage.local.get(['guestVideoId', 'pendingGuestResult']);
@@ -469,7 +480,7 @@ function VideoPanel({ session }: { session: Session | null }) {
     setSummaryPreparing(true);
     setSummaryError('');
     try {
-      const videoId = new URL(page.url).searchParams.get('v') ?? page.url.match(/(?:youtu\.be\/|shorts\/|embed\/)([\w-]{11})/)?.[1];
+      const videoId = youtubeVideoId(page.url);
       if (videoId && session) {
         const savedSummary = await loadSavedContent(videoId, apiBase);
         if (savedSummary) {
@@ -481,7 +492,7 @@ function VideoPanel({ session }: { session: Session | null }) {
         ? await transcriptLoadPromise.current
         : transcript.length ? transcript : await loadTranscript(page.url, apiBase);
       if (!transcriptForSummary?.length) {
-        setSummaryError('Could not load a transcript for this video. Check the transcript tab for details, then try again.');
+        setSummaryError('We couldn’t create a summary for this video. Captions may be unavailable, or the video service may be temporarily unreachable.');
         return;
       }
       await generateSummary(transcriptForSummary);
@@ -690,6 +701,7 @@ function VideoPanel({ session }: { session: Session | null }) {
   const currentVideoThumbnail = currentVideoId && thumbnailVariant < 2
     ? `https://i.ytimg.com/vi/${currentVideoId}/${thumbnailVariant === 0 ? 'maxresdefault' : 'hqdefault'}.jpg`
     : videoPreview;
+  const showStatusCard = apiPermissionRequired || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status));
   return <main className="shell">
     <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span><span className="topbar-context">{activeTab}</span></div><div className="topbar-tools"><button className="icon-button" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } const loginUrl = new URL('/login', `${noetixWebBase}/`); loginUrl.searchParams.set('handoff', '1'); void chrome.tabs.create({ url: loginUrl.toString() }); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
     <nav className="tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => tab === 'Summary' ? void openSummary() : setActiveTab(tab)}><Icon size={14}/>{tab}</button>; })}</nav>
@@ -697,19 +709,19 @@ function VideoPanel({ session }: { session: Session | null }) {
     {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
     {activeTab === 'Transcript' && <>
       <div className="transcript-tools"><label className="search-box"><Search size={15}/><input aria-label="Search transcript" placeholder="Search transcript" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)}/>{searchTerm && <button onClick={() => setSearchTerm('')}>×</button>}</label><ExportMenu contentType="transcript" disabled={!transcript.length} exporting={exporting} onExport={exportContent}/></div>
-      <div className="chapter-row"><button onClick={() => setChapter(chapter === 'All chapters' ? 'Chapter 1' : 'All chapters')}>{chapter}<ChevronDown size={14}/></button><span className="language">{transcript.length ? 'Transcript ready' : busy ? 'Loading…' : 'Auto transcript'}</span><button className="tool-button" onClick={() => {setTranscript([]);setTranscriptLoaded(false);}} title="Reload transcript"><RotateCw size={14}/></button></div>
+      <div className="chapter-row"><button onClick={() => setChapter(chapter === 'All chapters' ? 'Chapter 1' : 'All chapters')}>{chapter}<ChevronDown size={14}/></button><button className="tool-button" onClick={() => {setTranscript([]);setTranscriptLoaded(false);}} title="Reload transcript"><RotateCw size={14}/></button></div>
     </>}
-    {(busy || status !== 'Ready when you are.') && <section className="status-card"><span className={busy ? 'pulse' : 'status-dot'} />{status}{apiPermissionRequired && <button className="permission-action" onClick={() => void ensureOriginPermission(apiBase).then(() => { if (page) { setApiPermissionRequired(false); setTranscriptLoaded(false); void loadTranscript(page.url, apiBase); } }).catch((cause) => setStatus(cause instanceof Error ? cause.message : 'API access was not granted.'))}>Allow access</button>}</section>}
+    {showStatusCard && <section className="status-card"><span className="status-dot" />{apiPermissionRequired ? 'Allow Noetix to connect to the video service.' : status}{apiPermissionRequired && <button className="permission-action" onClick={() => void ensureOriginPermission(apiBase).then(() => { if (page) { setApiPermissionRequired(false); setTranscriptLoaded(false); void openSummary(); } }).catch((cause) => setStatus(cause instanceof Error ? cause.message : 'API access was not granted.'))}>Allow access</button>}</section>}
     <section className={`content-view ${activeTab.toLowerCase()}`}>
-      {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p>{segment.text}</p><button className="segment-highlight" title="Save this passage as a highlight" onClick={() => void saveHighlight(segment)}><Sparkles size={12}/>Highlight</button></article>) : <div className="empty"><BookOpen size={24}/><h2>{transcriptLoaded ? 'Transcript unavailable' : 'Waiting for transcript'}</h2><p>{status}</p></div>
+      {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p>{segment.text}</p><button className="segment-highlight" title="Save this passage as a highlight" onClick={() => void saveHighlight(segment)}><Sparkles size={12}/>Highlight</button></article>) : <div className="empty"><BookOpen size={24}/><h2>{transcriptLoaded ? 'Transcript unavailable' : 'Transcript will appear here'}</h2><p>{transcriptLoaded ? 'This video doesn’t have an accessible transcript yet.' : 'Your video is being prepared.'}</p></div>
        : activeTab === 'Summary' ? <div className="summary-live">
-          <div className="summary-heading"><div><div className="eyebrow">VIDEO INSIGHTS</div><h2>Summary</h2></div><span className="model-chip"><span className="sync-dot"/>LLM · streaming</span></div>
+          <div className="summary-heading"><div><div className="eyebrow">VIDEO INSIGHTS</div><h2>Summary</h2></div></div>
           <p className="summary-intro">A detailed, transcript-grounded guide to the full video.</p>
-          {summaryPreparing && !transcript.length ? <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Loading video transcript…</strong><span>Once it is ready, the detailed summary will start automatically.</span></div> : !transcript.length ? <div className="empty summary-empty"><BookOpen size={23}/><h2>Transcript needed</h2><p>Could not find a transcript to summarize. Check the transcript tab, then click Summary to try again.</p></div> : <>
-            <div className="summary-actions"><span>{summary ? 'Detailed notes · generated from transcript' : `${transcript.length} transcript sections ready`}</span><div className="summary-action-buttons">{summary && <ExportMenu contentType="summary" disabled={summaryBusy || summaryPreparing} exporting={exporting} onExport={exportContent}/>}<button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate detailed summary</>}</button></div></div>
+          {summaryPreparing && !transcript.length ? <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Preparing your video summary…</strong><span>We’re gathering the key ideas and organizing them for you.</span></div> : !transcript.length ? <div className="empty summary-empty"><BookOpen size={23}/><h2>Summary unavailable</h2><p>{summaryError || (guestLocked ? 'Sign in to summarize another video.' : page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</p></div> : <>
+            <div className="summary-actions"><div className="summary-action-buttons">{summary && <ExportMenu contentType="summary" disabled={summaryBusy || summaryPreparing} exporting={exporting} onExport={exportContent}/>}<button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate detailed summary</>}</button></div></div>
             {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span><small>Check LLM_PROVIDER and the matching API key in apps/backend/.env, then restart the API.</small></div>}
             {summary ? <SummaryMarkdown text={summary}/>: !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The configured provider streams the result as it writes. You can switch providers in the backend configuration.</span></div> : null}
-            {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Reading the transcript…</strong><span>Connecting to the summary model.</span></div>}
+            {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Writing your summary…</strong><span>Turning the video’s key ideas into clear notes.</span></div>}
             {summaryBusy && summary && <div className="stream-indicator"><span className="pulse"/>Writing summary…</div>}
           </>}
        </div>

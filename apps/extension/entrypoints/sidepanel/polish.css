@@ -89,3 +89,5 @@ body,button,input,textarea,select{font-family:var(--font-ui)}
 .account-button,.settings-connected,.settings-identity,.settings-signout{font-size:11px}
 .settings-help,.auth-help,.auth-legal{font-size:10px;line-height:1.55}
 .footer,.footer-state{font-size:9px;line-height:1.4}
+
+.chapter-row .tool-button{margin-left:auto}
