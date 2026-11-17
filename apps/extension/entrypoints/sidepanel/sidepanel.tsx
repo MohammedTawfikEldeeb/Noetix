@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BookOpen, Sparkles, Search, Download, FileText, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, RefreshCw, WandSparkles, ExternalLink, Settings2, Send, Trash2, LockKeyhole, ArrowUpRight } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from './AccountSettings';
@@ -35,6 +35,85 @@ function youtubeVideoId(url: string | undefined) {
   } catch {
     return undefined;
   }
+}
+
+type ChatQuestionSuggestion = { title: string; excerpt: string; question: string; icon: 'idea' | 'evidence' | 'connection' };
+
+function chatQuestionsFromTranscript(segments: Segment[]): ChatQuestionSuggestion[] {
+  const sentences = segments
+    .flatMap(({ text }) => text.split(/(?<=[.!?])\s+/))
+    .map((sentence) => sentence.replace(/\s+/g, ' ').trim())
+    .filter((sentence) => sentence.length >= 32);
+  const sourceLines = sentences.length ? sentences : segments.map(({ text }) => text.replace(/\s+/g, ' ').trim()).filter((line) => line.length >= 18);
+  const prompts = [
+    { title: 'Unpack this idea', icon: 'idea' as const, question: (quote: string) => `Can you explain this idea in simple terms: “${quote}”?` },
+    { title: 'Ask about the evidence', icon: 'evidence' as const, question: (quote: string) => `What examples or evidence support this point: “${quote}”?` },
+    { title: 'Connect the point', icon: 'connection' as const, question: (quote: string) => `How does this point connect to the video’s main message: “${quote}”?` },
+  ];
+  if (!sourceLines.length) return [];
+  return prompts.map((prompt, index) => {
+    const targetIndex = sourceLines.length > 1 ? Math.round(index * (sourceLines.length - 1) / (prompts.length - 1)) : 0;
+    const line = sourceLines[targetIndex] ?? '';
+    const quote = line.length > 88 ? `${line.slice(0, 84).replace(/\s+\S*$/, '')}…` : line;
+    return { title: prompt.title, excerpt: quote ? `“${quote}”` : 'From this video’s transcript', question: prompt.question(quote) };
+  });
+}
+
+function ChatMarkdown({ text }: { text: string }) {
+  const lines = text.replace(/\r/g, '').replace(/\*{3,}/g, '**').split('\n');
+  const blocks: ReactNode[] = [];
+  const isBlockStart = (line: string) => /^(?:#{1,4}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)/.test(line.trim());
+
+  function inline(value: string, keyPrefix: string): ReactNode[] {
+    const parts = value.split(/(\*\*.+?\*\*|__.+?__|`[^`]+`|\*[^*\n]+\*)/g).filter(Boolean);
+    return parts.map((part, index) => {
+      const key = `${keyPrefix}-${index}`;
+      if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) return <strong key={key}>{part.slice(2, -2)}</strong>;
+      if (part.startsWith('`') && part.endsWith('`')) return <code key={key}>{part.slice(1, -1)}</code>;
+      if (part.startsWith('*') && part.endsWith('*')) return <em key={key}>{part.slice(1, -1)}</em>;
+      return part;
+    });
+  }
+
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index]?.trim() ?? '';
+    if (!line) { index += 1; continue; }
+    const heading = line.match(/^(#{1,4})\s+(.+)$/);
+    if (heading) {
+      blocks.push(<h3 key={`heading-${index}`}>{inline(heading[2] ?? '', `heading-${index}`)}</h3>);
+      index += 1;
+      continue;
+    }
+    const listItem = line.match(/^([-*+])\s+(.+)|^(\d+)[.)]\s+(.+)/);
+    if (listItem) {
+      const ordered = Boolean(listItem[3]);
+      const items: string[] = [];
+      while (index < lines.length) {
+        const match = (lines[index] ?? '').trim().match(/^([-*+])\s+(.+)|^(\d+)[.)]\s+(.+)/);
+        if (!match || Boolean(match[3]) !== ordered) break;
+        items.push(match[2] ?? match[4] ?? '');
+        index += 1;
+      }
+      const List = ordered ? 'ol' : 'ul';
+      blocks.push(<List key={`list-${index}`}>{items.map((item, itemIndex) => <li key={itemIndex}>{inline(item, `list-${index}-${itemIndex}`)}</li>)}</List>);
+      continue;
+    }
+    if (line.startsWith('>')) {
+      blocks.push(<blockquote key={`quote-${index}`}>{inline(line.replace(/^>\s?/, ''), `quote-${index}`)}</blockquote>);
+      index += 1;
+      continue;
+    }
+    const paragraph = [line];
+    index += 1;
+    while (index < lines.length && lines[index]?.trim() && !isBlockStart(lines[index] ?? '')) {
+      paragraph.push((lines[index] ?? '').trim());
+      index += 1;
+    }
+    blocks.push(<p key={`paragraph-${index}`}>{inline(paragraph.join(' '), `paragraph-${index}`)}</p>);
+  }
+
+  return <div className="chat-rich">{blocks}</div>;
 }
 
 function ExportMenu({ contentType, disabled, exporting, onExport }: {
@@ -696,6 +775,7 @@ function VideoPanel({ session }: { session: Session | null }) {
   }
 
   const shownTranscript = transcript.filter((segment) => segment.text.toLowerCase().includes(searchTerm.toLowerCase()));
+  const chatQuestionSuggestions = useMemo(() => chatQuestionsFromTranscript(transcript), [transcript]);
   const currentVideoId = youtubeVideoId(page?.url);
   const thumbnailVariant = currentVideoId ? (thumbnailFallbacks[currentVideoId] ?? 0) : 2;
   const currentVideoThumbnail = currentVideoId && thumbnailVariant < 2
@@ -733,8 +813,8 @@ function VideoPanel({ session }: { session: Session | null }) {
           {notes.length ? notes.map((note) => <article className="saved-item" key={note.id}><p>{note.body}</p><button aria-label="Delete note" onClick={() => void deleteNote(note.id)}><Trash2 size={13}/></button></article>) : <p className="settings-help">Your notes will be saved with this video.</p>}
         </>
        : <div className="chat-stage">
-          {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-icon"><MessageCircle size={22}/><Sparkles size={12}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p><div className="chat-prompts"><button className="chat-prompt" disabled={!contentId || chatBusy} onClick={() => void sendChatMessage('What are the key takeaways?')}><span className="chat-prompt-icon"><Sparkles size={15}/></span><span><strong>Key takeaways</strong><small>Find the main ideas</small></span><ArrowUpRight size={14}/></button><button className="chat-prompt" disabled={!contentId || chatBusy} onClick={() => void sendChatMessage('Explain this in simple terms.')}><span className="chat-prompt-icon"><BookOpen size={15}/></span><span><strong>Explain a concept</strong><small>Make a tricky idea clearer</small></span><ArrowUpRight size={14}/></button><button className="chat-prompt" disabled={!contentId || chatBusy} onClick={() => void sendChatMessage('What counterpoints should I consider?')}><span className="chat-prompt-icon"><MessageCircle size={15}/></span><span><strong>Explore another view</strong><small>Look for counterpoints</small></span><ArrowUpRight size={14}/></button></div></div>}
-          {!!chatMessages.length && <div className="chat-history">{chatMessages.map((message, index) => <article className={message.role === 'user' ? 'chat-message user' : 'chat-message assistant'} key={index}><span>{message.role === 'user' ? 'You' : 'Noetix'}</span><p>{message.body}</p></article>)}{chatBusy && <article className="chat-message assistant"><span>Noetix</span><p className="chat-thinking">Thinking…</p></article>}</div>}
+          {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-icon"><MessageCircle size={22}/><Sparkles size={12}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{chatQuestionSuggestions.length ? <div className="chat-prompts">{chatQuestionSuggestions.map((suggestion) => { const Icon = suggestion.icon === 'idea' ? Sparkles : suggestion.icon === 'evidence' ? BookOpen : MessageCircle; return <button className="chat-prompt" key={suggestion.title} disabled={!contentId || chatBusy} onClick={() => void sendChatMessage(suggestion.question)}><span className="chat-prompt-icon"><Icon size={15}/></span><span><strong>{suggestion.title}</strong><small>{suggestion.excerpt}</small></span><ArrowUpRight size={14}/></button>; })}</div> : <div className="chat-suggestions-empty"><Sparkles size={14}/><span>No transcript-based questions are available for this video.</span></div>}</div>}
+          {!!chatMessages.length && <div className="chat-history">{chatMessages.map((message, index) => <article className={message.role === 'user' ? 'chat-message user' : 'chat-message assistant'} key={index}><span>{message.role === 'user' ? 'You' : 'Noetix'}</span>{message.role === 'assistant' ? <ChatMarkdown text={message.body}/> : <p>{message.body}</p>}</article>)}{chatBusy && <article className="chat-message assistant"><span>Noetix</span><p className="chat-thinking">Thinking…</p></article>}</div>}
           <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form><p className="chat-helper">Answers are grounded in this video’s transcript.</p>
         </div>}
     </section>
