@@ -58,3 +58,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 @keyframes thumbnail-arrive{from{opacity:.75;filter:saturate(.8)}to{opacity:1;filter:saturate(1)}}
 @keyframes soft-pulse{0%{box-shadow:0 0 0 0 #2458d355}75%,100%{box-shadow:0 0 0 7px #2458d300}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+:root{--font-ui:"Segoe UI Variable","Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;font-family:var(--font-ui);font-optical-sizing:auto;font-synthesis:none;text-rendering:optimizeLegibility}
+body,button,input,textarea,select{font-family:var(--font-ui)}
+.video-info h1,.summary-heading h2,.section-heading,.auth-heading h1{font-weight:650;letter-spacing:-.03em}
+.summary-live,.summary-heading h2,.streamed-card h2,.summary-copy,.summary-table,.export-trigger,.export-options button,.export-notice{font-family:var(--font-ui)}
+.summary-copy p,.segment p{line-height:1.68}
+.tab,.primary-action,.auth-provider,.auth-primary,.settings-primary{font-weight:600}
+.footer{letter-spacing:.04em}
