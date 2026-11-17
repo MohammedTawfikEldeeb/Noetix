@@ -6,13 +6,26 @@ from app.auth.security import AuthenticatedUser, get_optional_user
 from app.db.models import ContentItem, Summary
 from app.db.session import get_user_session
 from app.schemas.errors import error_payload
-from app.schemas.summaries import CreateSummaryRequest
+from app.schemas.summaries import CreateSummaryRequest, SuggestQuestionsRequest
 from app.services.content_store import transcript_for_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
-from app.services.summaries import stream_video_summary
+from app.services.summaries import stream_video_summary, suggest_video_questions
 from app.utils.sse import sse_event
 
 router = APIRouter(prefix="/summaries", tags=["summaries"])
+
+
+@router.post("/questions")
+async def create_question_suggestions(
+    request: SuggestQuestionsRequest,
+    _user: AuthenticatedUser | None = Depends(get_optional_user),
+) -> dict[str, object]:
+    transcript = [segment.model_dump() for segment in request.transcript]
+    try:
+        questions = await suggest_video_questions(request.video_title, transcript)
+    except (LLMProviderError, ValueError) as error:
+        raise HTTPException(status_code=503, detail="Video question suggestions are temporarily unavailable.") from error
+    return {"questions": questions}
 
 
 @router.post("/stream")
