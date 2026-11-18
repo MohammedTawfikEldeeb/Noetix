@@ -1,29 +1,58 @@
 import asyncio
+import hashlib
+import ipaddress
 import json
 import re
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import desc, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user, get_optional_user
-from app.db.models import ContentItem, Conversation, Highlight, Note, Summary, UserPreference
+from app.db.models import ContentItem, Conversation, Highlight, Note, Summary, UserPreference, WebPageContent
 from app.schemas.imports import ImportContentRequest
-from app.schemas.library import HighlightCreate, NoteCreate, NoteDraftCreate, NoteUpdate
+from app.schemas.library import HighlightCreate, NoteCreate, NoteDraftCreate, NoteUpdate, WebPageCreate, WebPageNoteDraftCreate
 from app.schemas.content import ProcessContentRequest
 from app.schemas.errors import error_payload
 from app.services.content_store import save_transcript, transcript_for_content, upsert_youtube_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
-from app.services.notes import draft_timestamped_note
+from app.services.notes import draft_timestamped_note, draft_webpage_note
 from app.db.session import get_user_session
 from app.utils.errors import ContentError
 from app.utils.sse import sse_event
 
 router = APIRouter(prefix="/content", tags=["content"])
+
+TRACKING_PARAMS = {"fbclid", "gclid", "dclid", "mc_cid", "mc_eid", "ref", "source"}
+
+
+def canonical_webpage_url(raw_url: str) -> str:
+    parsed = urlsplit(raw_url.strip())
+    hostname = (parsed.hostname or "").lower().rstrip(".")
+    if parsed.scheme not in {"http", "https"} or not hostname or parsed.username or parsed.password:
+        raise HTTPException(status_code=422, detail="Only public HTTP and HTTPS webpages are supported.")
+    if hostname == "localhost" or hostname.endswith((".localhost", ".local", ".internal")):
+        raise HTTPException(status_code=422, detail="Private and browser-internal pages are not supported.")
+    try:
+        address = ipaddress.ip_address(hostname)
+        if not address.is_global:
+            raise HTTPException(status_code=422, detail="Private and browser-internal pages are not supported.")
+    except ValueError:
+        if "." not in hostname:
+            raise HTTPException(status_code=422, detail="Provide a public webpage URL.")
+    query = [(key, value) for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+             if not key.lower().startswith("utm_") and key.lower() not in TRACKING_PARAMS]
+    path = re.sub(r"/{2,}", "/", parsed.path or "/")
+    return urlunsplit((parsed.scheme.lower(), parsed.netloc.lower(), path, urlencode(query, doseq=True), ""))
+
+
+def sha256_text(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 async def process_payload(request: ProcessContentRequest, emit=None) -> dict[str, object]:
@@ -151,6 +180,82 @@ async def list_library(
         "processing_status": item.processing_status,
         "updated_at": item.updated_at.isoformat(),
     } for item in items]}
+
+
+@router.post("/webpage")
+async def upsert_webpage(
+    request: WebPageCreate,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, object]:
+    canonical_url = canonical_webpage_url(request.url)
+    extracted_text = "\n".join(line.strip() for line in request.extracted_text.splitlines() if line.strip())[:160_000]
+    if not extracted_text:
+        raise HTTPException(status_code=422, detail="No readable text was found on this page.")
+    source_id = sha256_text(canonical_url)
+    text_hash = sha256_text(extracted_text)
+    async with get_user_session(user.id) as session:
+        values = {
+            "user_id": user.id, "source_type": "webpage", "source_id": source_id,
+            "source_url": canonical_url, "title": request.title.strip()[:500] or canonical_url,
+            "author": None, "duration_seconds": None, "processing_status": "ready",
+        }
+        content_id = await session.scalar(insert(ContentItem).values(**values).on_conflict_do_update(
+            index_elements=[ContentItem.user_id, ContentItem.source_type, ContentItem.source_id],
+            set_={"source_url": canonical_url, "title": values["title"], "processing_status": "ready", "updated_at": func.now()},
+        ).returning(ContentItem.id))
+        assert content_id is not None
+        await session.execute(insert(WebPageContent).values(
+            content_id=content_id, user_id=user.id, extracted_text=extracted_text, text_sha256=text_hash,
+        ).on_conflict_do_update(
+            index_elements=[WebPageContent.content_id],
+            set_={"extracted_text": extracted_text, "text_sha256": text_hash, "updated_at": func.now()},
+        ))
+    return {"content_id": str(content_id), "page_id": source_id, "url": canonical_url, "title": values["title"], "text_sha256": text_hash}
+
+
+@router.get("/webpage/{page_id}")
+async def get_webpage(
+    page_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, object]:
+    async with get_user_session(user.id) as session:
+        content = await session.scalar(select(ContentItem).where(
+            ContentItem.user_id == user.id, ContentItem.source_type == "webpage", ContentItem.source_id == page_id,
+        ))
+        if content is None:
+            raise HTTPException(status_code=404, detail="Webpage is not in your library.")
+        body = await session.scalar(select(WebPageContent).where(WebPageContent.content_id == content.id, WebPageContent.user_id == user.id))
+        preference = await session.get(UserPreference, user.id)
+        language = preference.language if preference else None
+        summary_rows = list((await session.scalars(select(Summary).where(
+            Summary.user_id == user.id, Summary.content_id == content.id,
+            Summary.output_language == language if language is not None else Summary.output_language.is_(None),
+        ).order_by(Summary.created_at.desc()).limit(100))).all())
+        notes = list((await session.scalars(select(Note).where(Note.user_id == user.id, Note.content_id == content.id).order_by(Note.created_at))).all())
+        highlights = list((await session.scalars(select(Highlight).where(Highlight.user_id == user.id, Highlight.content_id == content.id).order_by(desc(Highlight.created_at)))).all())
+        unique_highlights: list[Highlight] = []
+        seen_highlights: set[str] = set()
+        for highlight in highlights:
+            identity = json.dumps([highlight.selected_text, highlight.anchor_data], sort_keys=True, ensure_ascii=False)
+            if identity in seen_highlights:
+                await session.delete(highlight)
+                continue
+            seen_highlights.add(identity)
+            unique_highlights.append(highlight)
+        highlights = list(reversed(unique_highlights))
+        conversations = list((await session.scalars(select(Conversation).where(Conversation.user_id == user.id, Conversation.content_id == content.id).order_by(desc(Conversation.updated_at)))).all())
+        text_hash = body.text_sha256 if body else ""
+        page_summary = next((row for row in summary_rows if row.scope == "page" and row.source_hash == text_hash), None)
+        selection_summaries = [row for row in summary_rows if row.scope == "selection"]
+        return {
+            "id": str(content.id), "page_id": page_id, "url": content.source_url, "title": content.title,
+            "extracted_text": body.extracted_text if body else "", "text_sha256": text_hash,
+            "summary": {"id": str(page_summary.id), "text": page_summary.summary_text, "output_language": page_summary.output_language} if page_summary else None,
+            "selection_summaries": [{"id": str(row.id), "text": row.summary_text, "selected_text": row.selected_text, "created_at": row.created_at.isoformat()} for row in selection_summaries],
+            "notes": [{"id": str(row.id), "body": row.body, "source_text": row.source_text, "instruction": row.instruction, "created_at": row.created_at.isoformat()} for row in notes],
+            "highlights": [{"id": str(row.id), "selected_text": row.selected_text, "color": row.color, "anchor_data": row.anchor_data, "note": row.note, "created_at": row.created_at.isoformat()} for row in highlights],
+            "conversations": [{"id": str(row.id), "title": row.title, "updated_at": row.updated_at.isoformat()} for row in conversations],
+        }
 
 
 @router.get("/youtube/{video_id}")
@@ -295,6 +400,30 @@ async def draft_note(
     return {"body": body, "source_text": source_text}
 
 
+@router.post("/webpage-note-draft")
+async def draft_webpage_note_route(
+    request: WebPageNoteDraftCreate,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> dict[str, str]:
+    content = await db.scalar(select(ContentItem).where(
+        ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage",
+    ))
+    if content is None:
+        raise HTTPException(status_code=404, detail="Webpage is not in your library.")
+    page = await db.scalar(select(WebPageContent).where(WebPageContent.content_id == content.id, WebPageContent.user_id == user.id))
+    if page is None:
+        raise HTTPException(status_code=409, detail="Reload this webpage before drafting a note.")
+    source_text = request.selected_text.strip() if request.selected_text else page.extracted_text[:12_000]
+    preference = await db.get(UserPreference, user.id)
+    language = preference.language if preference else None
+    try:
+        body = await draft_webpage_note(content.title, source_text, request.instruction, language)
+    except (LLMProviderError, ValueError) as error:
+        raise HTTPException(status_code=503, detail="AI note drafting is temporarily unavailable.") from error
+    return {"body": body, "source_text": source_text}
+
+
 @router.delete("/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_note(
     note_id: UUID,
@@ -313,17 +442,26 @@ async def create_highlight(
     request: HighlightCreate,
     user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_authenticated_db),
-) -> dict[str, str]:
+) -> dict[str, object]:
     if await db.scalar(select(ContentItem.id).where(ContentItem.id == content_id, ContentItem.user_id == user.id)) is None:
         raise HTTPException(status_code=404, detail="Video is not in your library.")
     if request.end_seconds is not None and request.start_seconds is None:
         raise HTTPException(status_code=422, detail="A highlight end timestamp requires a start timestamp.")
     if request.end_seconds is not None and request.start_seconds is not None and request.end_seconds < request.start_seconds:
         raise HTTPException(status_code=422, detail="The highlight end timestamp must follow its start timestamp.")
+    existing_rows = list((await db.scalars(select(Highlight).where(
+        Highlight.user_id == user.id, Highlight.content_id == content_id,
+        Highlight.selected_text == request.selected_text.strip(),
+    ).order_by(desc(Highlight.created_at)))).all())
+    existing = next((row for row in existing_rows if row.anchor_data == request.anchor_data), None)
+    if existing is not None:
+        existing.color = request.color
+        await db.flush()
+        return {"id": str(existing.id), "selected_text": existing.selected_text, "color": existing.color, "anchor_data": existing.anchor_data}
     highlight = Highlight(user_id=user.id, content_id=content_id, **request.model_dump())
     db.add(highlight)
     await db.flush()
-    return {"id": str(highlight.id)}
+    return {"id": str(highlight.id), "selected_text": highlight.selected_text, "color": highlight.color, "anchor_data": highlight.anchor_data}
 
 
 @router.delete("/highlights/{highlight_id}", status_code=status.HTTP_204_NO_CONTENT)

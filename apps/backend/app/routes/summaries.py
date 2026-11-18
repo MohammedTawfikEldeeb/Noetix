@@ -3,16 +3,85 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 
 from app.auth.security import AuthenticatedUser, get_optional_user
-from app.db.models import ContentItem, Summary, UserPreference
+from app.db.models import ContentItem, Summary, UserPreference, WebPageContent
 from app.db.session import get_user_session
 from app.schemas.errors import error_payload
 from app.schemas.summaries import CreateSummaryRequest, SuggestQuestionsRequest
+from app.schemas.library import WebPageSummaryCreate
 from app.services.content_store import transcript_for_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
-from app.services.summaries import stream_video_summary, suggest_video_questions
+from app.services.summaries import stream_video_summary, stream_webpage_summary, suggest_video_questions
 from app.utils.sse import sse_event
 
 router = APIRouter(prefix="/summaries", tags=["summaries"])
+
+
+@router.post("/webpage/stream")
+async def create_webpage_summary_stream(
+    request: WebPageSummaryCreate,
+    user: AuthenticatedUser = Depends(get_optional_user),
+):
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in to summarize and save webpage content.")
+    async with get_user_session(user.id) as session:
+        content = await session.scalar(select(ContentItem).where(
+            ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage",
+        ))
+        if content is None:
+            raise HTTPException(status_code=404, detail="Webpage is not in your library.")
+        page_content = await session.scalar(select(WebPageContent).where(WebPageContent.content_id == content.id, WebPageContent.user_id == user.id))
+        if page_content is None:
+            raise HTTPException(status_code=409, detail="Reload the webpage text before summarizing it.")
+        preference = await session.get(UserPreference, user.id)
+        output_language = preference.language if preference else None
+        scope = "selection" if request.selection_text else "page"
+        selected_text = request.selection_text.strip() if request.selection_text else None
+        query = select(Summary).where(
+            Summary.user_id == user.id, Summary.content_id == content.id,
+            Summary.summary_type == "detailed", Summary.scope == scope,
+            Summary.output_language == output_language if output_language is not None else Summary.output_language.is_(None),
+            Summary.source_hash == page_content.text_sha256,
+        )
+        if selected_text is not None:
+            query = query.where(Summary.selected_text == selected_text)
+        saved = await session.scalar(query.order_by(Summary.version.desc()).limit(1))
+        cached_summary = saved.summary_text if saved and not request.force_regenerate else None
+        title, url, page_text, page_hash = content.title, content.source_url, page_content.extracted_text, page_content.text_sha256
+
+    source_text = selected_text if selected_text is not None else page_text
+
+    async def events():
+        if cached_summary:
+            yield sse_event({"type": "delta", "text": cached_summary})
+            yield sse_event({"type": "done"})
+            return
+        parts: list[str] = []
+        try:
+            async for delta in stream_webpage_summary(title, url, source_text, output_language, selected=selected_text is not None):
+                parts.append(delta)
+                yield sse_event({"type": "delta", "text": delta})
+            result = "".join(parts).strip()
+            if not result:
+                yield sse_event({"type": "error", "message": "The assistant returned an empty summary."})
+                return
+            async with get_user_session(user.id) as session:
+                owned = await session.scalar(select(ContentItem.id).where(ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage"))
+                if owned is None:
+                    yield sse_event({"type": "error", "message": "Webpage is no longer in your library."})
+                    return
+                version = (await session.scalar(select(func.coalesce(func.max(Summary.version), 0)).where(
+                    Summary.user_id == user.id, Summary.content_id == request.content_id, Summary.summary_type == "detailed",
+                ))) + 1
+                session.add(Summary(
+                    user_id=user.id, content_id=request.content_id, summary_type="detailed", version=version,
+                    summary_text=result, output_language=output_language, scope=scope,
+                    selected_text=selected_text, source_hash=page_hash,
+                ))
+            yield sse_event({"type": "done"})
+        except (LLMProviderError, ValueError) as error:
+            yield sse_event({"type": "error", "message": str(error)})
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
 
 @router.post("/questions")

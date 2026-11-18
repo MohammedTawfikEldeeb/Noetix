@@ -25,6 +25,26 @@ class HighlightCreate(BaseModel):
     note: str | None = Field(default=None, max_length=20_000)
     start_seconds: float | None = Field(default=None, ge=0)
     end_seconds: float | None = Field(default=None, ge=0)
+    color: Literal["blue", "yellow", "green", "pink"] = "yellow"
+    anchor_data: dict[str, str] | None = None
+
+
+class WebPageCreate(BaseModel):
+    url: str = Field(min_length=8, max_length=4_000)
+    title: str = Field(min_length=1, max_length=500)
+    extracted_text: str = Field(min_length=1, max_length=160_000)
+
+
+class WebPageSummaryCreate(BaseModel):
+    content_id: UUID
+    selection_text: str | None = Field(default=None, min_length=1, max_length=20_000)
+    force_regenerate: bool = False
+
+
+class WebPageNoteDraftCreate(BaseModel):
+    content_id: UUID
+    selected_text: str | None = Field(default=None, max_length=20_000)
+    instruction: str = Field(default="", max_length=2_000)
 
 
 class ChatMessageCreate(BaseModel):

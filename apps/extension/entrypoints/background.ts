@@ -3,6 +3,10 @@ export default defineBackground(() => {
     ((import.meta.env.VITE_NOETIX_WEB_ORIGINS as string | undefined) || 'http://localhost:5173,http://127.0.0.1:5173,https://noetix.app')
       .split(',').map((value) => value.trim()).filter(Boolean).map((value) => new URL(value).origin),
   );
+  const isWebPage = (rawUrl?: string) => {
+    try { const url = new URL(rawUrl || ''); return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== 'youtube.com' && !url.hostname.endsWith('.youtube.com') && url.hostname !== 'youtu.be'; }
+    catch { return false; }
+  };
 
   chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
     let senderOrigin = '';
@@ -20,6 +24,40 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message && typeof message === 'object' && message.type === 'NOETIX_WEBPAGE_NAVIGATED' && sender.tab?.id !== undefined && typeof message.url === 'string') {
+      const navigatingTabId = sender.tab.id;
+      const windowId = sender.tab.windowId;
+      void chrome.storage.session.get('noetixActiveWebPage').then(async ({ noetixActiveWebPage }) => {
+        const openedFor = noetixActiveWebPage as { tabId?: number; url?: string } | undefined;
+        if (!openedFor || openedFor.tabId !== navigatingTabId || openedFor.url === message.url) return;
+        await chrome.storage.session.remove('noetixActiveWebPage');
+        if (windowId !== undefined) void chrome.sidePanel.close({ windowId }).catch(() => undefined);
+      });
+      return false;
+    }
+    if (message && typeof message === 'object' && message.type === 'NOETIX_WEBPAGE_ACTION') {
+      if (sender.tab?.id === undefined || typeof message.selectedText !== 'string') return false;
+      let pageUrl: URL;
+      let tabUrl: URL;
+      try { pageUrl = new URL(sender.url || sender.tab.url || ''); tabUrl = new URL(sender.tab.url || ''); } catch { return false; }
+      if (!['http:', 'https:'].includes(pageUrl.protocol) || pageUrl.origin !== tabUrl.origin) return false;
+      const action = message.action;
+      if (!['highlight', 'summary', 'note', 'chat'].includes(action)) return false;
+      const anchor = message.anchorData && typeof message.anchorData === 'object' ? message.anchorData as Record<string, unknown> : {};
+      const pendingWebSelection = {
+        url: pageUrl.toString(), action, selectedText: message.selectedText.slice(0, 20_000),
+        anchorData: { exact: String(anchor.exact || '').slice(0, 20_000), prefix: String(anchor.prefix || '').slice(0, 100), suffix: String(anchor.suffix || '').slice(0, 100) },
+        color: ['blue', 'yellow', 'green', 'pink'].includes(message.color) ? message.color : null,
+        actionId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+      const opening = chrome.sidePanel.open({ tabId: sender.tab.id });
+      const storing = chrome.storage.session.set({ pendingWebSelection });
+      void Promise.all([opening, storing]).then(() => {
+        void chrome.runtime.sendMessage({ type: 'NOETIX_WEBPAGE_ACTION', ...pendingWebSelection }).catch(() => undefined);
+        sendResponse({ ok: true });
+      }).catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : 'Could not open Noetix.' }));
+      return true;
+    }
     if (!message || typeof message !== 'object' || message.type !== 'NOETIX_OPEN_PAGE_ACTION') return false;
     const action = message.action;
     if (!['Summary', 'Transcript', 'Chat', 'Notes'].includes(action) || sender.tab?.id === undefined) return false;
@@ -51,15 +89,59 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onInstalled.addListener(() => {
-    void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+    void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
   });
 
-  chrome.action.onClicked.addListener(async (tab) => {
+  chrome.action.onClicked.addListener((tab) => {
     if (tab.id === undefined) return;
-    const { pendingSource } = await chrome.storage.session.get('pendingSource');
-    if (pendingSource) {
-      await chrome.storage.session.set({ pendingSource: { ...pendingSource, autoProcess: true } });
+    let pagePermission: Promise<boolean> | undefined;
+    let pageUrl: URL | undefined;
+    if (typeof tab.url === 'string') {
+      try {
+        const url = new URL(tab.url);
+        const youtube = url.hostname === 'youtube.com' || url.hostname.endsWith('.youtube.com') || url.hostname === 'youtu.be';
+        if (!youtube && (url.protocol === 'http:' || url.protocol === 'https:')) {
+          pageUrl = url;
+          void chrome.storage.session.set({ noetixActiveWebPage: { tabId: tab.id, url: url.href } });
+          pagePermission = chrome.permissions.request({ origins: [`${url.origin}/*`] });
+        } else void chrome.storage.session.remove('noetixActiveWebPage');
+      } catch { /* Restricted browser pages do not receive page access. */ }
     }
+    const opening = chrome.sidePanel.open({ tabId: tab.id });
+    void opening.catch(() => undefined);
+    if (pagePermission && pageUrl) {
+          void pagePermission.then(async (granted) => {
+            if (!granted) {
+              void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_PERMISSION_DENIED', url: pageUrl!.href }).catch(() => undefined);
+              return;
+            }
+            await chrome.scripting.executeScript({ target: { tabId: tab.id! }, files: ['page-agent.js'] });
+            void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_ACTIVATED', url: pageUrl!.href }).catch(() => undefined);
+          }).catch(() => undefined);
+    }
+    void chrome.storage.session.get('pendingSource').then(({ pendingSource }) => {
+      if (pendingSource) return chrome.storage.session.set({ pendingSource: { ...pendingSource, autoProcess: true } });
+      return undefined;
+    });
+  });
+
+  chrome.tabs.onActivated.addListener((activeInfo) => {
+    void chrome.storage.session.get('noetixActiveWebPage').then(async ({ noetixActiveWebPage }) => {
+      const openedFor = noetixActiveWebPage as { tabId?: number } | undefined;
+      if (!openedFor || openedFor.tabId === activeInfo.tabId) return;
+      await chrome.storage.session.remove('noetixActiveWebPage');
+      void chrome.sidePanel.close({ windowId: activeInfo.windowId }).catch(() => undefined);
+    });
+  });
+
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (!changeInfo.url || !isWebPage(changeInfo.url)) return;
+    void chrome.storage.session.get('noetixActiveWebPage').then(async ({ noetixActiveWebPage }) => {
+      const openedFor = noetixActiveWebPage as { tabId?: number; url?: string } | undefined;
+      if (!openedFor || openedFor.tabId !== tabId || openedFor.url === changeInfo.url) return;
+      await chrome.storage.session.remove('noetixActiveWebPage');
+      if (tab.windowId !== undefined) void chrome.sidePanel.close({ windowId: tab.windowId }).catch(() => undefined);
+    });
   });
 
 });

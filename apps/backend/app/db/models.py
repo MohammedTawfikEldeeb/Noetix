@@ -88,8 +88,8 @@ class IntegrationConnection(TimestampMixin, Base):
 class ContentItem(TimestampMixin, Base):
     __tablename__ = "content_items"
     __table_args__ = (
-        CheckConstraint("source_type = 'youtube'", name="ck_content_items_youtube_only"),
-        CheckConstraint("source_id ~ '^[A-Za-z0-9_-]{11}$'", name="ck_content_items_youtube_id"),
+        CheckConstraint("source_type IN ('youtube', 'webpage')", name="ck_content_items_source_type"),
+        CheckConstraint("(source_type = 'youtube' AND source_id ~ '^[A-Za-z0-9_-]{11}$') OR (source_type = 'webpage' AND source_id ~ '^[a-f0-9]{64}$')", name="ck_content_items_source_id"),
         CheckConstraint("processing_status IN ('new', 'processing', 'ready', 'failed')", name="ck_content_items_processing_status"),
         CheckConstraint("duration_seconds IS NULL OR duration_seconds >= 0", name="ck_content_items_duration_nonnegative"),
         UniqueConstraint("id", "user_id", name="uq_content_items_id_user"),
@@ -100,12 +100,26 @@ class ContentItem(TimestampMixin, Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
     source_type: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'youtube'"))
-    source_id: Mapped[str] = mapped_column(String(11), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(64), nullable=False)
     source_url: Mapped[str] = mapped_column(Text, nullable=False)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     author: Mapped[str | None] = mapped_column(String(255))
     duration_seconds: Mapped[int | None] = mapped_column(Integer)
     processing_status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'new'"))
+
+
+class WebPageContent(Base):
+    __tablename__ = "webpage_contents"
+    __table_args__ = (
+        ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_webpage_contents_content_owner"),
+        Index("ix_webpage_contents_user_content", "user_id", "content_id"),
+    )
+
+    content_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    extracted_text: Mapped[str] = mapped_column(Text, nullable=False)
+    text_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
 class Transcript(TimestampMixin, Base):
@@ -149,6 +163,7 @@ class Summary(Base):
     __tablename__ = "summaries"
     __table_args__ = (
         CheckConstraint("summary_type IN ('quick', 'detailed')", name="ck_summaries_type"),
+        CheckConstraint("scope IN ('page', 'selection')", name="ck_summaries_scope"),
         CheckConstraint("version > 0", name="ck_summaries_version_positive"),
         ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_summaries_content_owner"),
         UniqueConstraint("content_id", "summary_type", "version", name="uq_summaries_content_type_version"),
@@ -162,6 +177,9 @@ class Summary(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
     summary_text: Mapped[str] = mapped_column(Text, nullable=False)
     output_language: Mapped[str | None] = mapped_column(String(35))
+    scope: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'page'"))
+    selected_text: Mapped[str | None] = mapped_column(Text)
+    source_hash: Mapped[str | None] = mapped_column(String(64))
     model: Mapped[str | None] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
@@ -198,6 +216,8 @@ class Highlight(TimestampMixin, Base):
     note: Mapped[str | None] = mapped_column(Text)
     start_seconds: Mapped[float | None] = mapped_column()
     end_seconds: Mapped[float | None] = mapped_column()
+    color: Mapped[str] = mapped_column(String(12), nullable=False, server_default=text("'yellow'"))
+    anchor_data: Mapped[dict | None] = mapped_column(JSON)
 
 
 class Conversation(TimestampMixin, Base):

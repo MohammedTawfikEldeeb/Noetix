@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BookOpen, Sparkles, Search, Download, FileText, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, RefreshCw, WandSparkles, ExternalLink, Settings2, Send, Trash2, LockKeyhole, ArrowUpRight, Check, CircleUserRound } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from './AccountSettings';
+import { WebPagePanel } from './WebPagePanel';
+import { SummaryResponseCard } from './SummaryResponse';
+import { ChatMessageRow, ChatThinkingRow } from './ChatMessage';
 import { apiFetch, authenticatedFetch, configuredApiBase, ensureOriginPermission, supabase } from './auth';
 import { readCachedVideo, removeCachedUser, writeCachedVideo, type CachedVideoSnapshot } from './videoCache';
 import { clearOutputLanguage, getOutputLanguage, saveOutputLanguage } from './preferences';
@@ -14,7 +17,7 @@ type PendingGuestResult = { source_url: string; title: string; author?: string |
 type PendingExportIntent = { destination: ExportDestination; contentType: ExportContentType };
 type VideoNote = { id: string; body: string; start_seconds: number | null; source_text?: string | null; instruction?: string | null; created_at?: string };
 
-type PageInfo = { url: string; title: string; type: 'youtube' | 'unsupported' };
+type PageInfo = { url: string; title: string; type: 'youtube' | 'webpage' | 'unsupported' };
 type ApiError = { detail?: string; error?: { code?: string; message?: string; retryable?: boolean } };
 type ProcessResult = { transcript_status?: string; warnings?: string[]; content?: string };
 type PanelTab = 'Summary' | 'Transcript' | 'Notes' | 'Chat';
@@ -191,72 +194,15 @@ function ExportMenu({ contentType, disabled, exporting, onExport }: {
   </div>;
 }
 
-function SummaryMarkdown({ text }: { text: string }) {
-  const isArabic = containsArabic(text);
-  const sections: { title: string; lines: string[] }[] = [];
-  for (const line of text.split('\n')) {
-    const heading = line.match(/^#{1,3}\s+(.+)/);
-    if (heading) sections.push({ title: (heading[1] ?? 'Summary').replaceAll('**', ''), lines: [] });
-    else {
-      if (!sections.length) sections.push({ title: 'Summary', lines: [] });
-      const currentSection = sections[sections.length - 1];
-      if (currentSection) currentSection.lines.push(line);
-    }
-  }
-
-  function cellsFromRow(line: string) {
-    return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim().replaceAll('**', ''));
-  }
-
-  function isTableDivider(line: string) {
-    const cells = cellsFromRow(line);
-    return line.includes('|') && cells.length > 1 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
-  }
-
-  function renderLines(lines: string[]) {
-    const nodes: ReactNode[] = [];
-    let lineIndex = 0;
-    while (lineIndex < lines.length) {
-      const line = lines[lineIndex] ?? '';
-      const nextLine = lines[lineIndex + 1];
-      if (line.includes('|') && nextLine && isTableDivider(nextLine)) {
-        const headers = cellsFromRow(line);
-        const rows: string[][] = [];
-        lineIndex += 2;
-        while (lineIndex < lines.length && lines[lineIndex]?.includes('|')) {
-          rows.push(cellsFromRow(lines[lineIndex] ?? ''));
-          lineIndex += 1;
-        }
-        nodes.push(<div className="summary-table-wrap" key={`table-${lineIndex}-${nodes.length}`}><table className="summary-table">
-          <thead><tr>{headers.map((cell, cellIndex) => <th key={cellIndex}>{cell}</th>)}</tr></thead>
-          <tbody>{rows.map((row, tableRowIndex) => <tr key={tableRowIndex}>{headers.map((_, cellIndex) => <td key={cellIndex}>{row[cellIndex] ?? ''}</td>)}</tr>)}</tbody>
-        </table></div>);
-        continue;
-      }
-      if (line.includes('|') && !nextLine) { lineIndex += 1; continue; }
-      if (isTableDivider(line)) { lineIndex += 1; continue; }
-      const bullet = line.match(/^\s*[-*•]\s+(.+)/);
-      const numbered = line.match(/^\s*\d+[.)]\s+(.+)/);
-      const content = (bullet?.[1] ?? numbered?.[1] ?? line).replaceAll('**', '').trim();
-      if (content) {
-        if (bullet || numbered) nodes.push(<p className="summary-bullet" key={lineIndex}><span>{numbered ? `${line.match(/^\s*(\d+)/)?.[1]}.` : '•'}</span>{content}</p>);
-        else nodes.push(<p key={lineIndex}>{content}</p>);
-      }
-      lineIndex += 1;
-    }
-    return nodes;
-  }
-
-  return <div className={`summary-sections${isArabic ? ' is-rtl' : ''}`} dir={isArabic ? 'rtl' : 'ltr'} lang={isArabic ? 'ar' : undefined}>{sections.map((section, sectionIndex) => <article className="summary-card streamed-card" key={`${section.title}-${sectionIndex}`}>
-    <h2>{sectionIndex === 0 ? <Sparkles size={15}/> : null}{section.title}</h2>
-    <div className="summary-copy">{renderLines(section.lines)}</div>
-  </article>)}</div>;
+function SummaryMarkdown({ text, onTimestamp }: { text: string; onTimestamp?: (seconds: number) => void }) {
+  return <SummaryResponseCard type="video" text={text} onTimestamp={onTimestamp} />;
 }
 
 function classify(url: string, title: string): PageInfo {
   try {
     const parsed = new URL(url);
-    const type = parsed.hostname === 'youtube.com' || parsed.hostname.endsWith('.youtube.com') || parsed.hostname === 'youtu.be' ? 'youtube' : 'unsupported';
+    const youtube = parsed.hostname === 'youtube.com' || parsed.hostname.endsWith('.youtube.com') || parsed.hostname === 'youtu.be';
+    const type = youtube ? 'youtube' : parsed.protocol === 'http:' || parsed.protocol === 'https:' ? 'webpage' : 'unsupported';
     return { url, title: title || parsed.hostname, type };
   } catch {
     return { url, title, type: 'unsupported' };
@@ -393,8 +339,8 @@ function VideoPanel({ session }: { session: Session | null }) {
     void chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
       if (tab?.id !== undefined) readCurrentTab(tab.id);
     });
-    const onTabActivated = (activeInfo: chrome.tabs.TabActiveInfo) => readCurrentTab(activeInfo.tabId);
-    const onTabUpdated = (tabId: number, changeInfo: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab) => {
+    const onTabActivated = (activeInfo: { tabId: number }) => readCurrentTab(activeInfo.tabId);
+    const onTabUpdated = (tabId: number, changeInfo: { url?: string; title?: string }, tab: chrome.tabs.Tab) => {
       if (tabId === currentTabId && (changeInfo.url || changeInfo.title)) {
         const url = tab.url ?? tab.pendingUrl;
         if (url) setPage(classify(url, tab.title ?? ''));
@@ -458,8 +404,9 @@ function VideoPanel({ session }: { session: Session | null }) {
         void consumePendingSource(changes.pendingSource.newValue as Parameters<typeof consumePendingSource>[0]);
       }
     };
-    const onRuntimeMessage = (message: { type?: string; pendingSource?: Parameters<typeof consumePendingSource>[0] }) => {
+    const onRuntimeMessage = (message: { type?: string; pendingSource?: Parameters<typeof consumePendingSource>[0]; url?: string; title?: string }) => {
       if (message?.type === 'NOETIX_PAGE_ACTION') void consumePendingSource(message.pendingSource);
+      if (message?.type === 'NOETIX_WEBPAGE_NAVIGATED' && message.url) setPage(classify(message.url, message.title ?? ''));
     };
     chrome.runtime.onMessage.addListener(onRuntimeMessage);
     chrome.storage.onChanged.addListener(onStorageChanged);
@@ -468,7 +415,7 @@ function VideoPanel({ session }: { session: Session | null }) {
       if (!pending) return;
       setPage(classify(pending.source_url, pending.title));
       setTranscript(pending.transcript);
-      transcriptLoadedVideoId.current = youtubeVideoId(pending.source_url);
+      transcriptLoadedVideoId.current = youtubeVideoId(pending.source_url) ?? null;
       setTranscriptLoaded(true);
       setSummary(pending.summary ?? '');
       setStatus('Your free video is ready. Sign in when you want to save or export it.');
@@ -506,7 +453,7 @@ function VideoPanel({ session }: { session: Session | null }) {
         if (cancelled) return;
         setPage(classify(pending.source_url, pending.title));
         setTranscript(pending.transcript);
-        transcriptLoadedVideoId.current = youtubeVideoId(pending.source_url);
+        transcriptLoadedVideoId.current = youtubeVideoId(pending.source_url) ?? null;
         setTranscriptLoaded(true);
         setSummary(pending.summary ?? '');
         setContentId(result.content_id);
@@ -1298,12 +1245,13 @@ function VideoPanel({ session }: { session: Session | null }) {
         const line = frame.split('\n').find((part) => part.startsWith('data: '));
         if (!line) return;
         const event = JSON.parse(line.slice(6)) as { type: string; text?: string; message?: string; conversation_id?: string };
-        if (event.type === 'delta' && event.text) {
-          streamedAnswer += event.text;
+        const delta = event.text;
+        if (event.type === 'delta' && delta) {
+          streamedAnswer += delta;
           setChatMessages((current) => {
             const last = current[current.length - 1];
-            if (last?.role === 'assistant') return [...current.slice(0, -1), { ...last, body: last.body + event.text }];
-            return [...current, { role: 'assistant', body: event.text }];
+            if (last?.role === 'assistant') return [...current.slice(0, -1), { ...last, body: last.body + delta }];
+            return [...current, { role: 'assistant', body: delta }];
           });
         } else if (event.type === 'done' && event.conversation_id) {
           resolvedConversationId = event.conversation_id;
@@ -1332,9 +1280,11 @@ function VideoPanel({ session }: { session: Session | null }) {
         if (videoId) {
           const cached = await readCachedVideo(session.user.id, videoId);
           const snapshot = cached?.snapshot ?? emptyVideoSnapshot(videoId, page?.title ?? 'YouTube video');
-          const nextHistory = [...(snapshot.chatHistories[resolvedConversationId] ?? []), { role: 'user' as const, body: text }, { role: 'assistant' as const, body: streamedAnswer }];
           const nextConversationId = resolvedConversationId;
-          if (nextConversationId) await writeCachedVideo(session.user.id, { ...snapshot, chatHistories: { ...snapshot.chatHistories, [nextConversationId]: nextHistory } });
+          if (nextConversationId) {
+            const nextHistory = [...(snapshot.chatHistories[nextConversationId] ?? []), { role: 'user' as const, body: text }, { role: 'assistant' as const, body: streamedAnswer }];
+            await writeCachedVideo(session.user.id, { ...snapshot, chatHistories: { ...snapshot.chatHistories, [nextConversationId]: nextHistory } });
+          }
         }
       }
     } catch (error) {
@@ -1490,6 +1440,8 @@ function VideoPanel({ session }: { session: Session | null }) {
     ? `https://i.ytimg.com/vi/${currentVideoId}/${thumbnailVariant === 0 ? 'maxresdefault' : 'hqdefault'}.jpg`
     : videoPreview;
   const showStatusCard = cacheStale || apiPermissionRequired || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status));
+  if (page?.type === 'webpage') return <WebPagePanel key={page.url} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage}/>;
+  if (page?.type === 'unsupported') return <main className="shell webpage-shell"><header className="topbar"><strong>Noetix</strong></header><section className="webpage-heading"><span className="webpage-domain">PAGE ACCESS UNAVAILABLE</span><h1>This page can’t be opened in Noetix</h1><p>Noetix works on readable public webpages and YouTube. Browser settings pages, extension stores, and protected pages are restricted by Chrome.</p></section></main>;
   return <main className="shell">
     <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span><span className="topbar-context">{activeTab}</span></div><div className="topbar-tools"><button className="icon-button" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } const loginUrl = new URL('/login', `${noetixWebBase}/`); loginUrl.searchParams.set('handoff', '1'); void chrome.tabs.create({ url: loginUrl.toString() }); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
     <nav className="tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => tab === 'Summary' ? void openSummary() : setActiveTab(tab)}><Icon size={14}/>{tab}</button>; })}</nav>
@@ -1508,7 +1460,7 @@ function VideoPanel({ session }: { session: Session | null }) {
           {summaryPreparing && !transcript.length ? <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Preparing your video summary…</strong><span>We’re gathering the key ideas and organizing them for you.</span></div> : !transcript.length ? <div className="empty summary-empty"><BookOpen size={23}/><h2>Summary unavailable</h2><p>{summaryError || (guestLocked ? 'Sign in to summarize another video.' : page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</p></div> : <>
             <div className="summary-actions"><div className="summary-action-buttons">{summary && <ExportMenu contentType="summary" disabled={summaryBusy || summaryPreparing} exporting={exporting} onExport={exportContent}/>}<button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate detailed summary</>}</button></div></div>
             {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span><small>Check LLM_PROVIDER and the matching API key in apps/backend/.env, then restart the API.</small></div>}
-            {summary ? <SummaryMarkdown text={summary}/>: !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The configured provider streams the result as it writes. You can switch providers in the backend configuration.</span></div> : null}
+            {summary ? <SummaryMarkdown text={summary} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/> : !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The configured provider streams the result as it writes. You can switch providers in the backend configuration.</span></div> : null}
             {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Writing your summary…</strong><span>Turning the video’s key ideas into clear notes.</span></div>}
             {summaryBusy && summary && <div className="stream-indicator"><span className="pulse"/>Writing summary…</div>}
             {!!summary && (questionSuggestionsLoading || !!visibleChatQuestionSuggestions.length || !!questionSuggestionsError) && <section className="summary-questions"><div><span>BASED ON THIS VIDEO</span><h3>Questions to explore</h3></div>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="summary-question-list" onSelect={(question) => { setActiveTab('Chat'); void sendChatMessage(question); }}/>: questionSuggestionsLoading || questionSuggestionsError ? <p className="question-suggestions-status">{questionSuggestionsLoading ? 'Finding questions from the video…' : questionSuggestionsError}</p> : null}</section>}
@@ -1531,7 +1483,7 @@ function VideoPanel({ session }: { session: Session | null }) {
         </div>
        : <div className="chat-stage">
           {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-icon"><MessageCircle size={22}/><Sparkles size={12}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} onSelect={(question) => void sendChatMessage(question)}/> : <div className="chat-suggestions-empty">{questionSuggestionsLoading ? <span className="button-spinner"/> : <Sparkles size={14}/>}<span>{questionSuggestionsLoading ? 'Finding specific questions from the video…' : questionSuggestionsError || (askedSuggestedQuestions.size ? 'You’ve explored all the suggested questions.' : 'No question suggestions are available right now.')}</span></div>}</div>}
-          {!!chatMessages.length && <div className="chat-history" ref={chatHistoryRef}>{chatMessages.map((message, index) => <div className={`chat-message-row ${message.role}`} key={`${message.role}-${index}`}><span className={`chat-avatar ${message.role}`} aria-hidden="true">{message.role === 'assistant' ? <img src={brandMark} alt=""/> : <CircleUserRound size={17}/>}</span><article className={`chat-message ${message.role}`}><span>{message.role === 'user' ? 'You' : 'Noetix'}</span>{message.role === 'assistant' ? <ChatMarkdown text={message.body} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/> : <p dir={containsArabic(message.body) ? 'rtl' : 'ltr'} lang={containsArabic(message.body) ? 'ar' : undefined}>{message.body}</p>}</article></div>)}{chatBusy && chatMessages[chatMessages.length - 1]?.role !== 'assistant' && <div className="chat-message-row assistant"><span className="chat-avatar assistant" aria-hidden="true"><img src={brandMark} alt=""/></span><article className="chat-message assistant"><span>Noetix</span><p className="chat-thinking"><span className="chat-thinking-dot"/>Thinking…</p></article></div>}{!!visibleChatQuestionSuggestions.length && <section className="chat-followups"><span>QUESTIONS FROM THIS VIDEO</span><ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="chat-followup-cards" onSelect={(question) => void sendChatMessage(question)}/></section>}</div>}
+          {!!chatMessages.length && <div className="chat-history chat-history-scroll" ref={chatHistoryRef}>{chatMessages.map((message, index) => <ChatMessageRow key={`${message.role}-${index}`} message={message} session={session} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/>)}{chatBusy && chatMessages[chatMessages.length - 1]?.role !== 'assistant' && <ChatThinkingRow />}{!!visibleChatQuestionSuggestions.length && <section className="chat-followups"><span>QUESTIONS FROM THIS VIDEO</span><ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="chat-followup-cards" onSelect={(question) => void sendChatMessage(question)}/></section>}</div>}
           <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" dir="auto" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form><p className="chat-helper">Answers are grounded in this video’s transcript.</p>
         </div>}
     </section>
