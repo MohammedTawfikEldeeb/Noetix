@@ -26,16 +26,18 @@ async function readError(response: Response) {
 
 export function AccountSettings({
   apiBase,
+  initialOutputLanguage,
   onClose,
   onOutputLanguageChange,
 }: {
   apiBase: string;
+  initialOutputLanguage: string;
   onClose: () => void;
   onOutputLanguageChange: (language: string) => void;
 }) {
   const [notion, setNotion] = useState<NotionState>({ connected: false });
   const [pages, setPages] = useState<NotionPage[]>([]);
-  const [outputLanguage, setOutputLanguage] = useState('auto');
+  const [outputLanguage, setOutputLanguage] = useState(initialOutputLanguage);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -54,19 +56,13 @@ export function AccountSettings({
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([
-      authenticatedFetch(apiBase, '/auth/me').then(async (response) => {
-        if (!response.ok) throw new Error(await readError(response));
-        const profile = await response.json() as { preferences?: { language?: string | null } };
-        const language = outputLanguages.some((item) => item.value === profile.preferences?.language) ? profile.preferences!.language! : 'auto';
-        if (!cancelled) setOutputLanguage(language);
-      }),
-      loadNotion(),
-    ]).catch((cause) => {
+    void loadNotion().catch((cause) => {
       if (!cancelled) setError(cause instanceof Error ? cause.message : 'Could not load settings.');
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [apiBase]);
+
+  useEffect(() => { setOutputLanguage(initialOutputLanguage); }, [initialOutputLanguage]);
 
   async function withBusy(action: () => Promise<void>) {
     setBusy(true); setError(''); setNotice('');

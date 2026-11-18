@@ -3,6 +3,8 @@ import { BookOpen, Sparkles, Search, Download, FileText, ListVideo, MessageCircl
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from './AccountSettings';
 import { apiFetch, authenticatedFetch, configuredApiBase, ensureOriginPermission, supabase } from './auth';
+import { readCachedVideo, removeCachedUser, writeCachedVideo, type CachedVideoSnapshot } from './videoCache';
+import { clearOutputLanguage, getOutputLanguage, saveOutputLanguage } from './preferences';
 import brandWordmark from '../../../../assets/fullword_notix_withoutbackground.png';
 import brandMark from '../../../../assets/n_icon_withoutbackground.png';
 import videoPreview from '../../../../assets/youtube-learning-thumbnail.png';
@@ -19,6 +21,15 @@ type PanelTab = 'Summary' | 'Transcript' | 'Notes' | 'Chat';
 type Segment = { text: string; start_seconds: number; duration_seconds?: number | null };
 type ExportDestination = 'obsidian' | 'notion';
 type ExportContentType = 'summary' | 'transcript';
+
+function summaryCacheKey(summaryType: string, language: string) {
+  return `${summaryType}:${language || 'auto'}`;
+}
+
+function emptyVideoSnapshot(videoId: string, title: string): CachedVideoSnapshot {
+  return { videoId, contentId: null, title, transcript: [], summaries: {}, notes: [], highlights: [], conversations: [], chatHistories: {}, suggestions: {}, updatedAt: Date.now(), lastAccessedAt: Date.now() };
+}
+
 
 function displayVideoTitle(title: string) {
   return title.replace(/\s*-\s*YouTube\s*$/i, '').trim() || 'YouTube video';
@@ -272,6 +283,7 @@ function VideoPanel({ session }: { session: Session | null }) {
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteInstruction, setNoteInstruction] = useState('');
   const [noteStartSeconds, setNoteStartSeconds] = useState<number | null>(null);
+  const [currentVideoSeconds, setCurrentVideoSeconds] = useState<number | null>(null);
   const [noteTranscriptContext, setNoteTranscriptContext] = useState('');
   const [noteError, setNoteError] = useState('');
   const [aiNoteBusy, setAiNoteBusy] = useState(false);
@@ -301,6 +313,8 @@ function VideoPanel({ session }: { session: Session | null }) {
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [summaryPreparing, setSummaryPreparing] = useState(false);
   const [summaryError, setSummaryError] = useState('');
+  const [cacheStale, setCacheStale] = useState(false);
+  const [cacheHydratedKey, setCacheHydratedKey] = useState('');
   const [exporting, setExporting] = useState<ExportDestination | null>(null);
   const [exportNotice, setExportNotice] = useState<{ message: string; url?: string } | null>(null);
   const [guestLocked, setGuestLocked] = useState(false);
@@ -323,6 +337,25 @@ function VideoPanel({ session }: { session: Session | null }) {
   currentPageUrl.current = page?.url;
   const summaryPreparingRef = useRef(false);
   const autoSummaryKey = useRef('');
+  const refreshedVideoCacheKey = useRef('');
+  const savedContentRequests = useRef(new Map<string, Promise<{ summary: string | null; transcript: Segment[] } | null>>());
+  const previousUserId = useRef<string | null>(session?.user.id ?? null);
+
+  useEffect(() => {
+    const currentUserId = session?.user.id ?? null;
+    const previous = previousUserId.current;
+    previousUserId.current = currentUserId;
+    if (previous !== currentUserId && (previous || currentUserId)) {
+      if (previous && !currentUserId) {
+        void removeCachedUser(previous);
+        void clearOutputLanguage(previous);
+      }
+      setTranscript([]); setTranscriptLoaded(false); transcriptLoadedVideoId.current = null;
+      setSummary(''); setContentId(null); setNotes([]); setHighlights([]); setChatMessages([]); setConversationId(null);
+      setCacheStale(false); setCacheHydratedKey('');
+      refreshedVideoCacheKey.current = '';
+    }
+  }, [session?.user.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -332,10 +365,8 @@ function VideoPanel({ session }: { session: Session | null }) {
       return () => { cancelled = true; };
     }
     setOutputLanguageReady(false);
-    void authenticatedFetch(apiBase, '/auth/me').then(async (response) => {
-      if (!response.ok) throw new Error(`Could not load language preference (${response.status}).`);
-      const profile = await response.json() as { preferences?: { language?: string | null } };
-      if (!cancelled) setOutputLanguage(profile.preferences?.language || 'auto');
+    void getOutputLanguage(apiBase, session.user.id).then(({ language }) => {
+      if (!cancelled) setOutputLanguage(language);
     }).catch(() => {
       if (!cancelled) setOutputLanguage('auto');
     }).finally(() => {
@@ -533,7 +564,7 @@ function VideoPanel({ session }: { session: Session | null }) {
     questionSuggestionsRequestKey.current = '';
     const videoId = youtubeVideoId(page.url);
     if (videoId) {
-      const askedStorageKey = `noetixAskedChatQuestions.v1.${videoId}`;
+      const askedStorageKey = `noetixAskedChatQuestions.v2.${encodeURIComponent(session?.user.id ?? 'guest')}.${videoId}`;
       void chrome.storage.local.get(askedStorageKey).then((stored) => {
         if (currentPageUrl.current !== page.url) return;
         const asked = stored[askedStorageKey];
@@ -544,12 +575,50 @@ function VideoPanel({ session }: { session: Session | null }) {
   }, [page?.url]);
 
   useEffect(() => {
-    if (!page?.url || page.type !== 'youtube' || summary) return;
+    const videoId = youtubeVideoId(page?.url);
+    const userId = session?.user.id;
+    if (!videoId || !userId || !outputLanguageReady) {
+      if (videoId && !userId) setCacheHydratedKey(`guest:${videoId}:${outputLanguage}`);
+      return;
+    }
+    let cancelled = false;
+    void readCachedVideo(userId, videoId).then((result) => {
+      if (cancelled || currentPageUrl.current !== page?.url || session?.user.id !== userId) return;
+      if (result) {
+        const cached = result.snapshot;
+        setCacheStale(result.stale);
+        setContentId(cached.contentId);
+        setPage((current) => current && current.url === page?.url && cached.title ? { ...current, title: cached.title } : current);
+        if (cached.transcript.length) {
+          setTranscript(cached.transcript);
+          transcriptLoadedVideoId.current = videoId;
+          setTranscriptLoaded(true);
+        }
+        setSummary(cached.summaries[summaryCacheKey('detailed', outputLanguage)]?.text ?? '');
+        setNotes(cached.notes);
+        setHighlights(cached.highlights);
+        const conversation = cached.conversations[0];
+        setConversationId(conversation?.id ?? null);
+        if (conversation) setChatMessages(cached.chatHistories[conversation.id] ?? []);
+        setStatus(result.stale ? 'Showing saved video data while refreshing…' : 'Showing saved video data.');
+        const refreshKey = `${userId}:${videoId}`;
+        if (refreshedVideoCacheKey.current !== refreshKey) {
+          refreshedVideoCacheKey.current = refreshKey;
+          void loadSavedContent(videoId, apiBase);
+        }
+      }
+      setCacheHydratedKey(`${userId}:${videoId}:${outputLanguage}`);
+    }).catch(() => { if (!cancelled) setCacheHydratedKey(`${userId}:${videoId}:${outputLanguage}`); });
+    return () => { cancelled = true; };
+  }, [page?.url, session?.user.id, outputLanguageReady, outputLanguage, apiBase]);
+
+  useEffect(() => {
+    if (!page?.url || page.type !== 'youtube' || summary || (session && cacheHydratedKey !== `${session.user.id}:${youtubeVideoId(page.url)}:${outputLanguage}`)) return;
     const key = `${apiBase}:${page.url}`;
     if (autoSummaryKey.current === key) return;
     autoSummaryKey.current = key;
     void openSummary(false);
-  }, [page?.url, page?.type, apiBase, summary]);
+  }, [page?.url, page?.type, apiBase, summary, session?.user.id, cacheHydratedKey, outputLanguage]);
 
   useEffect(() => {
     if ((activeTab === 'Transcript' || activeTab === 'Chat' || activeTab === 'Notes') && page?.type === 'youtube' && !transcriptLoaded && !busy) {
@@ -569,6 +638,23 @@ function VideoPanel({ session }: { session: Session | null }) {
   useEffect(() => {
     setNoteTranscriptContext(transcriptContextAt(noteStartSeconds, transcript));
   }, [noteStartSeconds, transcript]);
+
+  useEffect(() => {
+    if (activeTab !== 'Notes' || page?.type !== 'youtube') return;
+    let cancelled = false;
+    let reading = false;
+    const refreshPlayerTime = async () => {
+      if (reading) return;
+      reading = true;
+      try {
+        const seconds = await readCurrentVideoTime();
+        if (!cancelled && seconds !== null) setCurrentVideoSeconds(seconds);
+      } finally { reading = false; }
+    };
+    void refreshPlayerTime();
+    const timer = window.setInterval(() => void refreshPlayerTime(), 500);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [activeTab, page?.url, page?.type]);
 
   useEffect(() => {
     if (!autoDraftNote.current || activeTab !== 'Notes' || !page?.url || !contentId || !transcriptLoaded || noteStartSeconds === null) return;
@@ -602,18 +688,26 @@ function VideoPanel({ session }: { session: Session | null }) {
     void loadChatQuestionSuggestions(page.url, page.title, transcript, apiBase, requestKey, outputLanguage);
   }, [page?.url, page?.title, page?.type, apiBase, transcriptLoaded, transcript.length, outputLanguage, outputLanguageReady, session]);
 
-  async function loadSavedContent(videoId: string, base = apiBase): Promise<string | null> {
+  async function fetchSavedContent(videoId: string, base = apiBase): Promise<{ summary: string | null; transcript: Segment[] } | null> {
     const response = await authenticatedFetch(base, `/content/youtube/${videoId}`);
     if (!response.ok) return null;
     const saved = await response.json() as {
       id: string;
-      summary?: { text: string } | null;
+      title?: string;
+      transcript?: { language?: string | null; segments?: Segment[] } | null;
+      summary?: { type?: string; text: string; output_language?: string | null } | null;
       notes?: VideoNote[];
       highlights?: Array<{ id: string; selected_text: string; start_seconds: number | null }>;
       conversations?: Array<{ id: string }>;
     };
     setContentId(saved.id);
     if (saved.summary?.text) setSummary(saved.summary.text);
+    const savedTranscript = saved.transcript?.segments ?? [];
+    if (savedTranscript.length) {
+      setTranscript(savedTranscript);
+      transcriptLoadedVideoId.current = videoId;
+      setTranscriptLoaded(true);
+    }
     setNotes(saved.notes ?? []);
     setHighlights(saved.highlights ?? []);
     const conversation = saved.conversations?.[0];
@@ -623,9 +717,44 @@ function VideoPanel({ session }: { session: Session | null }) {
       if (history.ok) {
         const data = await history.json() as { messages: Array<{ role: 'user' | 'assistant'; body: string }> };
         setChatMessages(data.messages);
+        const video = await readCachedVideo(session!.user.id, videoId);
+        const snapshot = video?.snapshot ?? emptyVideoSnapshot(videoId, saved.title ?? page?.title ?? 'YouTube video');
+        await writeCachedVideo(session!.user.id, { ...snapshot, chatHistories: { ...snapshot.chatHistories, [conversation.id]: data.messages } });
       }
     }
-    return saved.summary?.text ?? null;
+    const userId = session?.user.id;
+    if (userId) {
+      const current = await readCachedVideo(userId, videoId);
+      const snapshot = current?.snapshot ?? emptyVideoSnapshot(videoId, saved.title ?? page?.title ?? 'YouTube video');
+      const summaries = { ...snapshot.summaries };
+      if (saved.summary?.text) summaries[summaryCacheKey(saved.summary.type ?? 'detailed', saved.summary.output_language ?? 'auto')] = { text: saved.summary.text, savedAt: Date.now() };
+      await writeCachedVideo(userId, {
+        ...snapshot,
+        contentId: saved.id,
+        title: saved.title ?? page?.title ?? snapshot.title,
+        transcript: saved.transcript?.segments ?? snapshot.transcript,
+        transcriptLanguage: saved.transcript?.language ?? snapshot.transcriptLanguage,
+        summaries,
+        notes: saved.notes ?? [],
+        highlights: saved.highlights ?? [],
+        conversations: saved.conversations ?? [],
+      });
+      setCacheStale(false);
+    }
+    return { summary: saved.summary?.text ?? null, transcript: savedTranscript };
+  }
+
+  function loadSavedContent(videoId: string, base = apiBase): Promise<{ summary: string | null; transcript: Segment[] } | null> {
+    const userId = session?.user.id;
+    if (!userId) return Promise.resolve(null);
+    const key = `${userId}:${videoId}`;
+    const pending = savedContentRequests.current.get(key);
+    if (pending) return pending;
+    const request = fetchSavedContent(videoId, base).finally(() => {
+      if (savedContentRequests.current.get(key) === request) savedContentRequests.current.delete(key);
+    });
+    savedContentRequests.current.set(key, request);
+    return request;
   }
 
   async function process(url = page?.url, base = apiBase) {
@@ -664,7 +793,7 @@ function VideoPanel({ session }: { session: Session | null }) {
     }
   }
 
-  async function loadTranscript(url: string, base: string): Promise<Segment[] | null> {
+  async function loadTranscript(url: string, base: string, backgroundRefresh = false): Promise<Segment[] | null> {
     if (transcriptLoadPromise.current) return transcriptLoadPromise.current;
     const request = (async (): Promise<Segment[] | null> => {
     const videoId = youtubeVideoId(url);
@@ -698,7 +827,10 @@ function VideoPanel({ session }: { session: Session | null }) {
       return null;
     }
     setApiPermissionRequired(false);
-    setTranscript([]); transcriptLoadedVideoId.current = null; setSummary(''); setSummaryError(''); setBusy(true); setStatus('Loading transcript…');
+    const cached = session ? await readCachedVideo(session.user.id, videoId) : null;
+    const hadCachedTranscript = Boolean(cached?.snapshot.transcript.length);
+    if (!hadCachedTranscript && !backgroundRefresh) { setTranscript([]); transcriptLoadedVideoId.current = null; setSummary(''); }
+    setSummaryError(''); setBusy(true); if (!hadCachedTranscript) setStatus('Loading transcript…');
     const loadedSegments: Segment[] = [];
     let completed = false;
     try {
@@ -716,12 +848,19 @@ function VideoPanel({ session }: { session: Session | null }) {
           else if (event.type === 'chunk') {
             const nextSegments = event.segments ?? [];
             loadedSegments.push(...nextSegments);
-            setTranscript((previous) => [...previous, ...nextSegments]);
+            if (!hadCachedTranscript) setTranscript((previous) => [...previous, ...nextSegments]);
           }
           else if (event.type === 'result') {
             completed = true;
             transcriptLoadedVideoId.current = videoId;
             setTranscriptLoaded(true);
+            setTranscript(loadedSegments);
+            if (session) {
+              const prior = await readCachedVideo(session.user.id, videoId);
+              const snapshot = prior?.snapshot ?? emptyVideoSnapshot(videoId, event.data?.title ?? page?.title ?? 'YouTube video');
+              await writeCachedVideo(session.user.id, { ...snapshot, title: event.data?.title ?? snapshot.title, transcript: loadedSegments, transcriptLanguage: event.data?.language ?? snapshot.transcriptLanguage });
+              setCacheStale(false);
+            }
             if (event.data?.content_id) setContentId(event.data.content_id);
             if (session) void loadSavedContent(videoId, base);
             else {
@@ -739,7 +878,7 @@ function VideoPanel({ session }: { session: Session | null }) {
         }
       }
       return completed && loadedSegments.length ? loadedSegments : null;
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not load this transcript.'); setTranscriptLoaded(true); return null; }
+    } catch (error) { if (hadCachedTranscript) setCacheStale(true); setStatus(hadCachedTranscript ? 'Could not refresh this video; showing the saved copy.' : error instanceof Error ? error.message : 'Could not load this transcript.'); setTranscriptLoaded(true); return null; }
     finally { setBusy(false); }
     })();
     transcriptLoadPromise.current = request;
@@ -750,7 +889,8 @@ function VideoPanel({ session }: { session: Session | null }) {
   async function loadChatQuestionSuggestions(url: string, title: string, sourceTranscript: Segment[], base: string, requestKey: string, language: string) {
     const videoId = youtubeVideoId(url);
     if (!videoId) return;
-    const storageKey = `noetixChatQuestionSuggestions.v5.${videoId}.${language}`;
+    const accountKey = session?.user.id ?? 'guest';
+    const storageKey = `noetixChatQuestionSuggestions.v6.${encodeURIComponent(accountKey)}.${videoId}.${language}`;
     const iconChoices: ChatQuestionSuggestion['icon'][] = ['idea', 'evidence', 'connection'];
     const validSuggestions = (value: unknown): value is ChatQuestionSuggestion[] => {
       if (!Array.isArray(value) || value.length !== 3) return false;
@@ -767,8 +907,8 @@ function VideoPanel({ session }: { session: Session | null }) {
     setQuestionSuggestionsLoading(true);
     setQuestionSuggestionsError('');
     try {
-      const stored = await chrome.storage.local.get(storageKey);
-      const cached = stored[storageKey];
+      const videoCache = session ? await readCachedVideo(session.user.id, videoId) : null;
+      const cached = videoCache?.snapshot.suggestions[language] ?? (await chrome.storage.local.get(storageKey))[storageKey];
       if (validSuggestions(cached)) {
         if (questionSuggestionsRequestKey.current === requestKey) setChatQuestionSuggestions(cached);
         return;
@@ -791,7 +931,11 @@ function VideoPanel({ session }: { session: Session | null }) {
       if (!validSuggestions(suggestions)) throw new Error('The video assistant returned incomplete question suggestions.');
       if (questionSuggestionsRequestKey.current !== requestKey) return;
       setChatQuestionSuggestions(suggestions);
-      await chrome.storage.local.set({ [storageKey]: suggestions });
+      if (session) {
+        const current = await readCachedVideo(session.user.id, videoId);
+        const snapshot = current?.snapshot ?? emptyVideoSnapshot(videoId, title);
+        await writeCachedVideo(session.user.id, { ...snapshot, suggestions: { ...snapshot.suggestions, [language]: suggestions } });
+      } else await chrome.storage.local.set({ [storageKey]: suggestions });
     } catch (error) {
       if (questionSuggestionsRequestKey.current === requestKey) {
         setQuestionSuggestionsError(error instanceof Error ? error.message : 'Could not suggest questions for this video.');
@@ -835,6 +979,15 @@ function VideoPanel({ session }: { session: Session | null }) {
         const pending = stored.pendingGuestResult as PendingGuestResult | undefined;
         if (pending) await chrome.storage.local.set({ pendingGuestResult: { ...pending, summary: generatedSummary.trim() } });
       }
+      if (session && generatedSummary.trim()) {
+        const videoId = youtubeVideoId(page.url);
+        if (videoId) {
+          const cached = await readCachedVideo(session.user.id, videoId);
+          const snapshot = cached?.snapshot ?? emptyVideoSnapshot(videoId, page.title);
+          const key = summaryCacheKey('detailed', outputLanguage);
+          await writeCachedVideo(session.user.id, { ...snapshot, summaries: { ...snapshot.summaries, [key]: { text: generatedSummary.trim(), savedAt: Date.now() } } });
+        }
+      }
     } catch (error) {
       setSummaryError(error instanceof Error ? error.message : 'Could not generate the summary.');
     } finally { setSummaryBusy(false); }
@@ -852,22 +1005,21 @@ function VideoPanel({ session }: { session: Session | null }) {
     setSummaryError('');
     try {
       const videoId = youtubeVideoId(page.url);
-      let hasSavedSummary = false;
+      let savedContent: { summary: string | null; transcript: Segment[] } | null = null;
       if (videoId && session) {
-        const savedSummary = await loadSavedContent(videoId, apiBase);
-        if (savedSummary) {
-          setSummary(savedSummary);
-          hasSavedSummary = true;
+        savedContent = await loadSavedContent(videoId, apiBase);
+        if (savedContent?.summary) {
+          setSummary(savedContent.summary);
         }
       }
       const transcriptForSummary = transcriptLoadPromise.current
         ? await transcriptLoadPromise.current
-        : transcript.length ? transcript : await loadTranscript(page.url, apiBase);
+        : savedContent?.transcript.length ? savedContent.transcript : transcript.length ? transcript : await loadTranscript(page.url, apiBase);
       if (!transcriptForSummary?.length) {
-        if (!hasSavedSummary) setSummaryError('We couldn’t create a summary for this video. Captions may be unavailable, or the video service may be temporarily unreachable.');
+        if (!savedContent?.summary) setSummaryError('We couldn’t create a summary for this video. Captions may be unavailable, or the video service may be temporarily unreachable.');
         return;
       }
-      if (!hasSavedSummary) await generateSummary(transcriptForSummary);
+      if (!savedContent?.summary) await generateSummary(transcriptForSummary);
     } finally {
       summaryPreparingRef.current = false;
       setSummaryPreparing(false);
@@ -895,6 +1047,7 @@ function VideoPanel({ session }: { session: Session | null }) {
         setNoteError('Couldn’t read the YouTube player time. Keep the video open and try again.');
         return;
       }
+      setCurrentVideoSeconds(seconds);
       setNoteStartSeconds(seconds);
     } catch (error) {
       setNoteError(error instanceof Error ? error.message : 'Couldn’t read the YouTube player time.');
@@ -958,6 +1111,15 @@ function VideoPanel({ session }: { session: Session | null }) {
       if (!response.ok) throw new Error((await response.json().catch(() => null) as ApiError | null)?.detail ?? `Could not save note (${response.status}).`);
       const saved = await response.json() as VideoNote;
       setNotes((current) => isUpdate ? current.map((note) => note.id === saved.id ? saved : note) : [...current, saved]);
+      if (session && page?.url) {
+        const videoId = youtubeVideoId(page.url);
+        if (videoId) {
+          const cached = await readCachedVideo(session.user.id, videoId);
+          const snapshot = cached?.snapshot ?? emptyVideoSnapshot(videoId, page.title);
+          const nextNotes = isUpdate ? snapshot.notes.map((note) => note.id === saved.id ? saved : note) : [...snapshot.notes, saved];
+          await writeCachedVideo(session.user.id, { ...snapshot, notes: nextNotes });
+        }
+      }
       const hasNewerEdits = noteDraftRef.current.trim() && noteDraftRef.current.trim() !== body;
       noteSaveAttemptKey.current = '';
       if (hasNewerEdits) {
@@ -1032,6 +1194,11 @@ function VideoPanel({ session }: { session: Session | null }) {
       const response = await authenticatedFetch(apiBase, `/content/notes/${noteId}`, { method: 'DELETE' });
       if (!response.ok) throw new Error(`Could not delete note (${response.status}).`);
       setNotes((current) => current.filter((note) => note.id !== noteId));
+      const videoId = youtubeVideoId(page?.url);
+      if (session && videoId) {
+        const cached = await readCachedVideo(session.user.id, videoId);
+        if (cached) await writeCachedVideo(session.user.id, { ...cached.snapshot, notes: cached.snapshot.notes.filter((note) => note.id !== noteId) });
+      }
     } catch (error) { setNoteError(error instanceof Error ? error.message : 'Could not delete note.'); }
   }
 
@@ -1074,6 +1241,12 @@ function VideoPanel({ session }: { session: Session | null }) {
       if (!response.ok) throw new Error(`Could not save highlight (${response.status}).`);
       const saved = await response.json() as { id: string };
       setHighlights((current) => [...current, { id: saved.id, selected_text: segment.text, start_seconds: segment.start_seconds }]);
+      const videoId = youtubeVideoId(page?.url);
+      if (session && videoId) {
+        const cached = await readCachedVideo(session.user.id, videoId);
+        const snapshot = cached?.snapshot ?? emptyVideoSnapshot(videoId, page?.title ?? 'YouTube video');
+        await writeCachedVideo(session.user.id, { ...snapshot, highlights: [...snapshot.highlights, { id: saved.id, selected_text: segment.text, start_seconds: segment.start_seconds }] });
+      }
       setStatus('Highlight saved.');
     } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not save highlight.'); }
   }
@@ -1083,6 +1256,11 @@ function VideoPanel({ session }: { session: Session | null }) {
       const response = await authenticatedFetch(apiBase, `/content/highlights/${highlightId}`, { method: 'DELETE' });
       if (!response.ok) throw new Error(`Could not delete highlight (${response.status}).`);
       setHighlights((current) => current.filter((row) => row.id !== highlightId));
+      const videoId = youtubeVideoId(page?.url);
+      if (session && videoId) {
+        const cached = await readCachedVideo(session.user.id, videoId);
+        if (cached) await writeCachedVideo(session.user.id, { ...cached.snapshot, highlights: cached.snapshot.highlights.filter((row) => row.id !== highlightId) });
+      }
     } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not delete highlight.'); }
   }
 
@@ -1094,7 +1272,7 @@ function VideoPanel({ session }: { session: Session | null }) {
       setAskedSuggestedQuestions((current) => new Set(current).add(normalizedText));
       const videoId = youtubeVideoId(page?.url);
       if (videoId) {
-        const askedStorageKey = `noetixAskedChatQuestions.v1.${videoId}`;
+        const askedStorageKey = `noetixAskedChatQuestions.v2.${encodeURIComponent(session?.user.id ?? 'guest')}.${videoId}`;
         void chrome.storage.local.get(askedStorageKey).then((stored) => {
           const prior = Array.isArray(stored[askedStorageKey]) ? stored[askedStorageKey].filter((question: unknown): question is string => typeof question === 'string') : [];
           return chrome.storage.local.set({ [askedStorageKey]: [...new Set([...prior, normalizedText])] });
@@ -1114,18 +1292,22 @@ function VideoPanel({ session }: { session: Session | null }) {
       const decoder = new TextDecoder();
       let buffer = '';
       let streamError = '';
+      let streamedAnswer = '';
+      let resolvedConversationId = conversationId;
       const handleFrame = (frame: string) => {
         const line = frame.split('\n').find((part) => part.startsWith('data: '));
         if (!line) return;
         const event = JSON.parse(line.slice(6)) as { type: string; text?: string; message?: string; conversation_id?: string };
         if (event.type === 'delta' && event.text) {
+          streamedAnswer += event.text;
           setChatMessages((current) => {
             const last = current[current.length - 1];
             if (last?.role === 'assistant') return [...current.slice(0, -1), { ...last, body: last.body + event.text }];
             return [...current, { role: 'assistant', body: event.text }];
           });
         } else if (event.type === 'done' && event.conversation_id) {
-          setConversationId(event.conversation_id);
+          resolvedConversationId = event.conversation_id;
+          setConversationId(resolvedConversationId);
         } else if (event.type === 'error') {
           streamError = event.message ?? 'The assistant could not finish this reply.';
         }
@@ -1145,6 +1327,16 @@ function VideoPanel({ session }: { session: Session | null }) {
       setChatMessages((current) => current[current.length - 1]?.role === 'assistant'
         ? current
         : [...current, { role: 'assistant', body: 'I couldn’t get a reply just now. Please try again.' }]);
+      if (session) {
+        const videoId = youtubeVideoId(page?.url);
+        if (videoId) {
+          const cached = await readCachedVideo(session.user.id, videoId);
+          const snapshot = cached?.snapshot ?? emptyVideoSnapshot(videoId, page?.title ?? 'YouTube video');
+          const nextHistory = [...(snapshot.chatHistories[resolvedConversationId] ?? []), { role: 'user' as const, body: text }, { role: 'assistant' as const, body: streamedAnswer }];
+          const nextConversationId = resolvedConversationId;
+          if (nextConversationId) await writeCachedVideo(session.user.id, { ...snapshot, chatHistories: { ...snapshot.chatHistories, [nextConversationId]: nextHistory } });
+        }
+      }
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Could not send your message.';
       setStatus(detail);
@@ -1297,7 +1489,7 @@ function VideoPanel({ session }: { session: Session | null }) {
   const currentVideoThumbnail = currentVideoId && thumbnailVariant < 2
     ? `https://i.ytimg.com/vi/${currentVideoId}/${thumbnailVariant === 0 ? 'maxresdefault' : 'hqdefault'}.jpg`
     : videoPreview;
-  const showStatusCard = apiPermissionRequired || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status));
+  const showStatusCard = cacheStale || apiPermissionRequired || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status));
   return <main className="shell">
     <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span><span className="topbar-context">{activeTab}</span></div><div className="topbar-tools"><button className="icon-button" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } const loginUrl = new URL('/login', `${noetixWebBase}/`); loginUrl.searchParams.set('handoff', '1'); void chrome.tabs.create({ url: loginUrl.toString() }); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
     <nav className="tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => tab === 'Summary' ? void openSummary() : setActiveTab(tab)}><Icon size={14}/>{tab}</button>; })}</nav>
@@ -1326,7 +1518,7 @@ function VideoPanel({ session }: { session: Session | null }) {
           {aiNoteBusy ? <section className="note-processing-card" role="status" aria-live="polite"><span className="note-processing-spinner"><span className="button-spinner"/></span><div><span className="note-kicker">AI NOTE</span><h2>Creating your note…</h2><p>Using the transcript around {noteStartSeconds === null ? 'this moment' : timestamp(noteStartSeconds)}. Your note will appear here when it’s ready.</p></div></section>
            : noteDraft.trim() && !noteEditorOpen ? <article className="note-draft-card"><div className="note-draft-heading"><span className="note-item-time"><Play size={10} fill="currentColor"/>{noteStartSeconds === null ? 'Untimed draft' : timestamp(noteStartSeconds)}</span><span className="note-draft-label">{noteError ? 'Not saved' : noteDraftSource === 'ai' ? 'AI draft' : 'Note draft'}</span></div><p className="note-draft-body" dir={containsArabic(noteDraft) ? 'rtl' : 'ltr'} lang={containsArabic(noteDraft) ? 'ar' : undefined}>{noteDraft}</p>{noteError && <p className="note-error" role="alert">{noteError}</p>}<div className="note-draft-actions"><button type="button" className="note-secondary-action" onClick={() => setNoteEditorOpen(true)}>Edit</button><button type="button" className="note-secondary-action" onClick={() => exportNoteFile('current')}><Download size={13}/>Export note</button>{noteError ? <button type="button" className="note-secondary-action" onClick={() => void saveNote()} disabled={!contentId || noteSaveBusy}>{noteSaveBusy ? 'Saving…' : 'Retry save'}</button> : <span className="note-saved-state"><Check size={13}/>Saved automatically</span>}</div></article>
            : noteEditorOpen ? <section className="note-composer note-composer-compact">
-              <div className="note-composer-heading"><div><span className="note-kicker">CAPTURE A MOMENT</span><h2>New note</h2></div><div className="note-time-control"><span><Play size={11} fill="currentColor"/>{noteStartSeconds === null ? 'No time set' : timestamp(noteStartSeconds)}</span><button type="button" onClick={() => void captureVideoMoment()} title="Capture the current YouTube timestamp"><RotateCw size={13}/>Mark</button></div></div>
+              <div className="note-composer-heading"><div><span className="note-kicker">CAPTURE A MOMENT</span><h2>New note</h2></div><div className="note-time-control"><span><Play size={11} fill="currentColor"/>{currentVideoSeconds === null ? 'No time set' : timestamp(currentVideoSeconds)}</span><button type="button" onClick={() => void captureVideoMoment()} title="Use the current YouTube time for this note"><RotateCw size={13}/>Mark</button></div></div>
               <details className="note-instruction-disclosure"><summary><span><WandSparkles size={12}/>AI instruction</span><span>Optional<ChevronDown size={12}/></span></summary><textarea value={noteInstruction} onChange={(event) => setNoteInstruction(event.target.value)} placeholder="What should the note focus on?" rows={2}/></details>
               <div className="note-ai-row"><span>Draft from the nearby transcript</span><button type="button" className="note-ai-button" onClick={() => void draftAiNote()} disabled={!contentId || noteStartSeconds === null || aiNoteBusy}>{aiNoteBusy ? <><span className="button-spinner"/>Drafting…</> : <><WandSparkles size={14}/>Draft with AI</>}</button></div>
               <label className="note-body-field"><span>Your note</span><textarea className="note-input" dir="auto" placeholder="Write your own note, or draft one with AI…" value={noteDraft} onChange={(event) => { setNoteDraft(event.target.value); setNoteDraftSource('manual'); setNoteError(''); }} rows={3}/></label>
@@ -1344,13 +1536,29 @@ function VideoPanel({ session }: { session: Session | null }) {
         </div>}
     </section>
     <footer className="footer"><div className="footer-actions">{activeTab !== 'Notes' && <><ExportMenu contentType={activeTab === 'Transcript' ? 'transcript' : 'summary'} disabled={activeTab === 'Transcript' ? !transcript.length : !summary} exporting={exporting} onExport={exportContent}/><button className="footer-save" disabled={!contentId} onClick={() => setActiveTab('Notes')}><StickyNote size={14}/>Save</button></>}</div><span className="footer-state">{session ? (importingGuest ? 'Saving to account…' : 'Saved to account') : guestLocked ? 'Free video used' : 'One free video · Sign in to save'}</span></footer>
-    {settingsOpen && session && <AccountSettings apiBase={apiBase} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={(language) => {
+    {settingsOpen && session && <AccountSettings apiBase={apiBase} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={(language) => {
       setOutputLanguage(language);
+      void saveOutputLanguage(session.user.id, language);
       setChatQuestionSuggestions([]);
       setSummary('');
       setSummaryError('');
       autoSummaryKey.current = '';
-      if (transcript.length) void generateSummary(transcript, true);
+      void (async () => {
+        const videoId = youtubeVideoId(page?.url);
+        const cached = videoId ? await readCachedVideo(session.user.id, videoId) : null;
+        const savedSummary = cached?.snapshot.summaries[summaryCacheKey('detailed', language)]?.text;
+        if (savedSummary) {
+          setSummary(savedSummary);
+          if (videoId) void loadSavedContent(videoId, apiBase);
+          return;
+        }
+        if (videoId) {
+          const serverContent = await loadSavedContent(videoId, apiBase);
+          if (serverContent?.summary) return;
+          if (serverContent?.transcript.length) { void generateSummary(serverContent.transcript, false); return; }
+        }
+        if (transcript.length) void generateSummary(transcript, false);
+      })();
     }}/>}
   </main>;
 }
