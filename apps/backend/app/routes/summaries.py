@@ -10,7 +10,7 @@ from app.schemas.summaries import CreateSummaryRequest, SuggestQuestionsRequest
 from app.schemas.library import WebPageSummaryCreate
 from app.services.content_store import transcript_for_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
-from app.services.summaries import stream_video_summary, stream_webpage_summary, suggest_video_questions
+from app.services.summaries import stream_video_summary, stream_webpage_summary_style, suggest_video_questions
 from app.utils.sse import sse_event
 
 router = APIRouter(prefix="/summaries", tags=["summaries"])
@@ -34,11 +34,12 @@ async def create_webpage_summary_stream(
             raise HTTPException(status_code=409, detail="Reload the webpage text before summarizing it.")
         preference = await session.get(UserPreference, user.id)
         output_language = preference.language if preference else None
+        summary_type = request.summary_type or (preference.default_summary_type if preference else "detailed")
         scope = "selection" if request.selection_text else "page"
         selected_text = request.selection_text.strip() if request.selection_text else None
         query = select(Summary).where(
             Summary.user_id == user.id, Summary.content_id == content.id,
-            Summary.summary_type == "detailed", Summary.scope == scope,
+            Summary.summary_type == summary_type, Summary.scope == scope,
             Summary.output_language == output_language if output_language is not None else Summary.output_language.is_(None),
             Summary.source_hash == page_content.text_sha256,
         )
@@ -57,7 +58,7 @@ async def create_webpage_summary_stream(
             return
         parts: list[str] = []
         try:
-            async for delta in stream_webpage_summary(title, url, source_text, output_language, selected=selected_text is not None):
+            async for delta in stream_webpage_summary_style(title, url, source_text, summary_type, output_language, selected=selected_text is not None):
                 parts.append(delta)
                 yield sse_event({"type": "delta", "text": delta})
             result = "".join(parts).strip()
@@ -70,10 +71,10 @@ async def create_webpage_summary_stream(
                     yield sse_event({"type": "error", "message": "Webpage is no longer in your library."})
                     return
                 version = (await session.scalar(select(func.coalesce(func.max(Summary.version), 0)).where(
-                    Summary.user_id == user.id, Summary.content_id == request.content_id, Summary.summary_type == "detailed",
+                    Summary.user_id == user.id, Summary.content_id == request.content_id, Summary.summary_type == summary_type,
                 ))) + 1
                 session.add(Summary(
-                    user_id=user.id, content_id=request.content_id, summary_type="detailed", version=version,
+                    user_id=user.id, content_id=request.content_id, summary_type=summary_type, version=version,
                     summary_text=result, output_language=output_language, scope=scope,
                     selected_text=selected_text, source_hash=page_hash,
                 ))

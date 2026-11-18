@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     app_name: str = "Noetix API"
     app_version: str = "0.1.0"
     api_prefix: str = "/api/v1"
-    cors_origin_regex: str = r"^(chrome-extension://[a-p]{32}|http://localhost:5173|https://noetix\.app)$"
+    cors_origin_regex: str = r"^(chrome-extension://[a-p]{32}|http://localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?|https://noetix\.app)$"
     database_url: str | None = None
     migration_database_url: str | None = None
     supabase_url: str | None = None

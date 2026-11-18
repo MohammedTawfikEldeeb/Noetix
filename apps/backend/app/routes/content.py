@@ -227,8 +227,10 @@ async def get_webpage(
         body = await session.scalar(select(WebPageContent).where(WebPageContent.content_id == content.id, WebPageContent.user_id == user.id))
         preference = await session.get(UserPreference, user.id)
         language = preference.language if preference else None
+        summary_type = preference.default_summary_type if preference else "detailed"
         summary_rows = list((await session.scalars(select(Summary).where(
             Summary.user_id == user.id, Summary.content_id == content.id,
+            Summary.summary_type == summary_type,
             Summary.output_language == language if language is not None else Summary.output_language.is_(None),
         ).order_by(Summary.created_at.desc()).limit(100))).all())
         notes = list((await session.scalars(select(Note).where(Note.user_id == user.id, Note.content_id == content.id).order_by(Note.created_at))).all())
@@ -250,7 +252,7 @@ async def get_webpage(
         return {
             "id": str(content.id), "page_id": page_id, "url": content.source_url, "title": content.title,
             "extracted_text": body.extracted_text if body else "", "text_sha256": text_hash,
-            "summary": {"id": str(page_summary.id), "text": page_summary.summary_text, "output_language": page_summary.output_language} if page_summary else None,
+            "summary": {"id": str(page_summary.id), "type": page_summary.summary_type, "text": page_summary.summary_text, "output_language": page_summary.output_language} if page_summary else None,
             "selection_summaries": [{"id": str(row.id), "text": row.summary_text, "selected_text": row.selected_text, "created_at": row.created_at.isoformat()} for row in selection_summaries],
             "notes": [{"id": str(row.id), "body": row.body, "source_text": row.source_text, "instruction": row.instruction, "created_at": row.created_at.isoformat()} for row in notes],
             "highlights": [{"id": str(row.id), "selected_text": row.selected_text, "color": row.color, "anchor_data": row.anchor_data, "note": row.note, "created_at": row.created_at.isoformat()} for row in highlights],
@@ -275,10 +277,12 @@ async def get_youtube_content(
     transcript, stored_segments = await transcript_for_content(db, item.id, user.id)
     preference = await db.get(UserPreference, user.id)
     output_language = preference.language if preference else None
+    summary_type = preference.default_summary_type if preference else "detailed"
     latest_summary = await db.scalar(
         select(Summary).where(
             Summary.user_id == user.id,
             Summary.content_id == item.id,
+            Summary.summary_type == summary_type,
             Summary.output_language == output_language if output_language is not None else Summary.output_language.is_(None),
         )
         .order_by(desc(Summary.created_at)).limit(1)

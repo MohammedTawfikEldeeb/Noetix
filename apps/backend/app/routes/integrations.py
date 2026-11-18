@@ -80,7 +80,39 @@ async def notion_callback(code: str | None = None, state: str | None = None, err
     )
     async with get_user_session(user_id) as session:
         await session.execute(statement)
-    return HTMLResponse("<h2>Notion connected</h2><p>You can return to Noetix and choose a destination page.</p>")
+    html_content = """<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Notion Connected</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #fcf9f4; color: #1c1c19; }
+    .card { text-align: center; padding: 36px 44px; background: #ffffff; border-radius: 16px; border: 1px solid #e5e2dd; box-shadow: 0 8px 30px rgba(0,0,0,0.06); max-width: 440px; }
+    h2 { margin: 0 0 10px; color: #006c46; font-size: 22px; font-weight: 600; }
+    p { margin: 0 0 16px; color: #434655; font-size: 14px; line-height: 1.5; }
+    .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 99px; background: #dcfce7; color: #15803d; font-size: 12px; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div style="font-size: 36px; margin-bottom: 12px;">✓</div>
+    <h2>Notion Connected!</h2>
+    <p>Your workspace is now securely linked to Noetix. Returning to your settings...</p>
+    <div class="badge">Connection Active</div>
+  </div>
+  <script>
+    try {
+      if (window.opener) {
+        window.opener.postMessage({ type: 'NOETIX_NOTION_CONNECTED' }, '*');
+      }
+    } catch(e) {}
+    setTimeout(() => {
+      try { window.close(); } catch(e) {}
+    }, 1400);
+  </script>
+</body>
+</html>"""
+    return HTMLResponse(html_content)
 
 
 @router.get("")

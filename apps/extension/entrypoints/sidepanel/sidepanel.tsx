@@ -254,6 +254,7 @@ function VideoPanel({ session }: { session: Session | null }) {
   const [chatBusy, setChatBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [outputLanguage, setOutputLanguage] = useState('auto');
+  const [defaultSummaryType, setDefaultSummaryType] = useState('detailed');
   const [outputLanguageReady, setOutputLanguageReady] = useState(false);
   const [summary, setSummary] = useState('');
   const [summaryBusy, setSummaryBusy] = useState(false);
@@ -307,12 +308,14 @@ function VideoPanel({ session }: { session: Session | null }) {
     let cancelled = false;
     if (!session) {
       setOutputLanguage('auto');
+      setDefaultSummaryType('detailed');
       setOutputLanguageReady(true);
       return () => { cancelled = true; };
     }
     setOutputLanguageReady(false);
-    void getOutputLanguage(apiBase, session.user.id).then(({ language }) => {
+    void getOutputLanguage(apiBase, session.user.id).then(({ language, summaryType }) => {
       if (!cancelled) setOutputLanguage(language);
+      if (!cancelled) setDefaultSummaryType(summaryType);
     }).catch(() => {
       if (!cancelled) setOutputLanguage('auto');
     }).finally(() => {
@@ -320,6 +323,39 @@ function VideoPanel({ session }: { session: Session | null }) {
     });
     return () => { cancelled = true; };
   }, [session?.user.id, apiBase]);
+
+  useEffect(() => {
+    if (!session) return;
+    const key = `noetix.outputLanguage.v1.${encodeURIComponent(session.user.id)}`;
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      const value = changes[key]?.newValue as { language?: unknown; summaryType?: unknown } | undefined;
+      if (area !== 'local' || !value) return;
+      const changedLanguage = typeof value.language === 'string' && value.language !== outputLanguage;
+      const changedSummaryType = typeof value.summaryType === 'string' && ['quick', 'detailed', 'transcript'].includes(value.summaryType) && value.summaryType !== defaultSummaryType;
+      if (changedLanguage) setOutputLanguage(value.language as string);
+      if (changedSummaryType) setDefaultSummaryType(value.summaryType as string);
+      if (changedLanguage || changedSummaryType) { setSummary(''); autoSummaryKey.current = ''; }
+    };
+    const onRuntimeMsg = (msg: unknown) => {
+      const payload = msg as { type?: string; preferences?: { language?: string; default_summary_type?: string } };
+      if (payload?.type === 'NOETIX_PREFERENCES_CHANGED' && payload.preferences) {
+        if (payload.preferences.language && payload.preferences.language !== outputLanguage) {
+          setOutputLanguage(payload.preferences.language);
+        }
+        if (payload.preferences.default_summary_type && payload.preferences.default_summary_type !== defaultSummaryType) {
+          setDefaultSummaryType(payload.preferences.default_summary_type);
+        }
+        setSummary('');
+        autoSummaryKey.current = '';
+      }
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    chrome.runtime.onMessage.addListener(onRuntimeMsg);
+    return () => {
+      chrome.storage.onChanged.removeListener(onChanged);
+      chrome.runtime.onMessage.removeListener(onRuntimeMsg);
+    };
+  }, [session?.user.id, outputLanguage, defaultSummaryType]);
 
   useEffect(() => {
     const history = chatHistoryRef.current;
@@ -541,7 +577,7 @@ function VideoPanel({ session }: { session: Session | null }) {
           transcriptLoadedVideoId.current = videoId;
           setTranscriptLoaded(true);
         }
-        setSummary(cached.summaries[summaryCacheKey('detailed', outputLanguage)]?.text ?? '');
+        setSummary(cached.summaries[summaryCacheKey(defaultSummaryType, outputLanguage)]?.text ?? '');
         setNotes(cached.notes);
         setHighlights(cached.highlights);
         const conversation = cached.conversations[0];
@@ -554,18 +590,18 @@ function VideoPanel({ session }: { session: Session | null }) {
           void loadSavedContent(videoId, apiBase);
         }
       }
-      setCacheHydratedKey(`${userId}:${videoId}:${outputLanguage}`);
-    }).catch(() => { if (!cancelled) setCacheHydratedKey(`${userId}:${videoId}:${outputLanguage}`); });
+      setCacheHydratedKey(`${userId}:${videoId}:${outputLanguage}:${defaultSummaryType}`);
+    }).catch(() => { if (!cancelled) setCacheHydratedKey(`${userId}:${videoId}:${outputLanguage}:${defaultSummaryType}`); });
     return () => { cancelled = true; };
-  }, [page?.url, session?.user.id, outputLanguageReady, outputLanguage, apiBase]);
+  }, [page?.url, session?.user.id, outputLanguageReady, outputLanguage, defaultSummaryType, apiBase]);
 
   useEffect(() => {
-    if (!page?.url || page.type !== 'youtube' || summary || (session && cacheHydratedKey !== `${session.user.id}:${youtubeVideoId(page.url)}:${outputLanguage}`)) return;
+    if (!page?.url || page.type !== 'youtube' || summary || (session && cacheHydratedKey !== `${session.user.id}:${youtubeVideoId(page.url)}:${outputLanguage}:${defaultSummaryType}`)) return;
     const key = `${apiBase}:${page.url}`;
     if (autoSummaryKey.current === key) return;
     autoSummaryKey.current = key;
     void openSummary(false);
-  }, [page?.url, page?.type, apiBase, summary, session?.user.id, cacheHydratedKey, outputLanguage]);
+  }, [page?.url, page?.type, apiBase, summary, session?.user.id, cacheHydratedKey, outputLanguage, defaultSummaryType]);
 
   useEffect(() => {
     if ((activeTab === 'Transcript' || activeTab === 'Chat' || activeTab === 'Notes') && page?.type === 'youtube' && !transcriptLoaded && !busy) {
@@ -899,7 +935,7 @@ function VideoPanel({ session }: { session: Session | null }) {
     try {
       const response = await apiFetch(apiBase, '/summaries/stream', {
         method: 'POST',
-        body: JSON.stringify({ video_title: displayVideoTitle(page.title), source_url: page.url, summary_type: 'detailed', force_regenerate: forceRegenerate, transcript: sourceTranscript.map(({ text, start_seconds }) => ({ text, start_seconds })) }),
+        body: JSON.stringify({ video_title: displayVideoTitle(page.title), source_url: page.url, summary_type: defaultSummaryType, force_regenerate: forceRegenerate, transcript: sourceTranscript.map(({ text, start_seconds }) => ({ text, start_seconds })) }),
       });
       if (!response.ok || !response.body) {
         const detail = await response.json().catch(() => null) as ApiError | null;
@@ -931,7 +967,7 @@ function VideoPanel({ session }: { session: Session | null }) {
         if (videoId) {
           const cached = await readCachedVideo(session.user.id, videoId);
           const snapshot = cached?.snapshot ?? emptyVideoSnapshot(videoId, page.title);
-          const key = summaryCacheKey('detailed', outputLanguage);
+          const key = summaryCacheKey(defaultSummaryType, outputLanguage);
           await writeCachedVideo(session.user.id, { ...snapshot, summaries: { ...snapshot.summaries, [key]: { text: generatedSummary.trim(), savedAt: Date.now() } } });
         }
       }
@@ -1440,7 +1476,7 @@ function VideoPanel({ session }: { session: Session | null }) {
     ? `https://i.ytimg.com/vi/${currentVideoId}/${thumbnailVariant === 0 ? 'maxresdefault' : 'hqdefault'}.jpg`
     : videoPreview;
   const showStatusCard = cacheStale || apiPermissionRequired || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status));
-  if (page?.type === 'webpage') return <WebPagePanel key={page.url} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage}/>;
+  if (page?.type === 'webpage') return <WebPagePanel key={page.url} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={defaultSummaryType}/>;
   if (page?.type === 'unsupported') return <main className="shell webpage-shell"><header className="topbar"><strong>Noetix</strong></header><section className="webpage-heading"><span className="webpage-domain">PAGE ACCESS UNAVAILABLE</span><h1>This page can’t be opened in Noetix</h1><p>Noetix works on readable public webpages and YouTube. Browser settings pages, extension stores, and protected pages are restricted by Chrome.</p></section></main>;
   return <main className="shell">
     <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span><span className="topbar-context">{activeTab}</span></div><div className="topbar-tools"><button className="icon-button" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } const loginUrl = new URL('/login', `${noetixWebBase}/`); loginUrl.searchParams.set('handoff', '1'); void chrome.tabs.create({ url: loginUrl.toString() }); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
@@ -1456,9 +1492,9 @@ function VideoPanel({ session }: { session: Session | null }) {
       {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p>{segment.text}</p><button className="segment-highlight" title="Save this passage as a highlight" onClick={() => void saveHighlight(segment)}><Sparkles size={12}/>Highlight</button></article>) : <div className="empty"><BookOpen size={24}/><h2>{transcriptLoaded ? 'Transcript unavailable' : 'Transcript will appear here'}</h2><p>{transcriptLoaded ? 'This video doesn’t have an accessible transcript yet.' : 'Your video is being prepared.'}</p></div>
        : activeTab === 'Summary' ? <div className="summary-live">
           <div className="summary-heading"><div><div className="eyebrow">VIDEO INSIGHTS</div><h2>Summary</h2></div></div>
-          <p className="summary-intro">A detailed, transcript-grounded guide to the full video.</p>
+          <p className="summary-intro">{defaultSummaryType === 'quick' ? 'A concise executive overview with the most useful takeaways.' : defaultSummaryType === 'transcript' ? 'A timestamp-by-timestamp walkthrough of the video.' : 'A detailed, transcript-grounded guide to the full video.'}</p>
           {summaryPreparing && !transcript.length ? <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Preparing your video summary…</strong><span>We’re gathering the key ideas and organizing them for you.</span></div> : !transcript.length ? <div className="empty summary-empty"><BookOpen size={23}/><h2>Summary unavailable</h2><p>{summaryError || (guestLocked ? 'Sign in to summarize another video.' : page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</p></div> : <>
-            <div className="summary-actions"><div className="summary-action-buttons">{summary && <ExportMenu contentType="summary" disabled={summaryBusy || summaryPreparing} exporting={exporting} onExport={exportContent}/>}<button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate detailed summary</>}</button></div></div>
+            <div className="summary-actions"><div className="summary-action-buttons">{summary && <ExportMenu contentType="summary" disabled={summaryBusy || summaryPreparing} exporting={exporting} onExport={exportContent}/>}<button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate {defaultSummaryType === 'quick' ? 'concise' : defaultSummaryType === 'transcript' ? 'transcript breakdown' : 'detailed'} summary</>}</button></div></div>
             {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span><small>Check LLM_PROVIDER and the matching API key in apps/backend/.env, then restart the API.</small></div>}
             {summary ? <SummaryMarkdown text={summary} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/> : !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The configured provider streams the result as it writes. You can switch providers in the backend configuration.</span></div> : null}
             {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Writing your summary…</strong><span>Turning the video’s key ideas into clear notes.</span></div>}
@@ -1498,7 +1534,7 @@ function VideoPanel({ session }: { session: Session | null }) {
       void (async () => {
         const videoId = youtubeVideoId(page?.url);
         const cached = videoId ? await readCachedVideo(session.user.id, videoId) : null;
-        const savedSummary = cached?.snapshot.summaries[summaryCacheKey('detailed', language)]?.text;
+        const savedSummary = cached?.snapshot.summaries[summaryCacheKey(defaultSummaryType, language)]?.text;
         if (savedSummary) {
           setSummary(savedSummary);
           if (videoId) void loadSavedContent(videoId, apiBase);

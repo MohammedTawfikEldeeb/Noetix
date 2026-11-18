@@ -11,7 +11,30 @@ export default defineBackground(() => {
   chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
     let senderOrigin = '';
     try { senderOrigin = new URL(sender.url || '').origin; } catch { /* Reject URLs that cannot be parsed. */ }
-    if (!allowedOrigins.has(senderOrigin) || !message || typeof message !== 'object' || message.type !== 'NOETIX_AUTH_SUCCESS') return false;
+    if (!allowedOrigins.has(senderOrigin) || !message || typeof message !== 'object') return false;
+    if (message.type === 'NOETIX_PREFERENCES_UPDATED') {
+      const payload = message as { userId?: unknown; preferences?: Record<string, unknown> };
+      if (typeof payload.userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(payload.userId)) return false;
+      const lang = typeof payload.preferences?.language === 'string' && ['auto', 'en', 'ar', 'es', 'fr', 'de', 'pt', 'hi', 'ja', 'ko', 'zh'].includes(payload.preferences.language)
+        ? payload.preferences.language : 'auto';
+      const summaryType = typeof payload.preferences?.default_summary_type === 'string' && ['quick', 'detailed', 'transcript'].includes(payload.preferences.default_summary_type)
+        ? payload.preferences.default_summary_type : 'detailed';
+      const storageKey = `noetix.outputLanguage.v1.${encodeURIComponent(payload.userId)}`;
+      const prefKey = `noetix.preferences.v1.${encodeURIComponent(payload.userId)}`;
+      void chrome.storage.local.set({
+        [storageKey]: { language: lang, summaryType, cachedAt: Date.now() },
+        [prefKey]: { ...payload.preferences, cachedAt: Date.now() },
+      }).then(() => {
+        chrome.runtime.sendMessage({
+          type: 'NOETIX_PREFERENCES_CHANGED',
+          userId: payload.userId,
+          preferences: payload.preferences,
+        }).catch(() => undefined);
+        sendResponse({ ok: true });
+      });
+      return true;
+    }
+    if (message.type !== 'NOETIX_AUTH_SUCCESS') return false;
     const payload = message as { accessToken?: unknown; refreshToken?: unknown; destination?: unknown; contentType?: unknown };
     if (typeof payload.accessToken !== 'string' || typeof payload.refreshToken !== 'string') return false;
     void chrome.storage.local.set({ pendingAuthSession: {

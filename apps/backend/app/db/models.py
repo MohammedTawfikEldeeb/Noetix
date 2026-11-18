@@ -5,6 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     Column,
     DateTime,
@@ -49,14 +50,24 @@ class Profile(TimestampMixin, Base):
 class UserPreference(TimestampMixin, Base):
     __tablename__ = "user_preferences"
     __table_args__ = (
-        CheckConstraint("default_summary_type IN ('quick', 'detailed')", name="ck_user_preferences_summary_type"),
+        CheckConstraint("default_summary_type IN ('quick', 'detailed', 'transcript')", name="ck_user_preferences_summary_type"),
         CheckConstraint("default_export_format IN ('markdown', 'txt', 'obsidian', 'notion')", name="ck_user_preferences_export_format"),
+        CheckConstraint("default_tab IN ('summary', 'transcript', 'notes', 'chat')", name="ck_user_preferences_default_tab"),
+        CheckConstraint("obsidian_tag_style IN ('camelCase', 'hyphenated', 'spaced')", name="ck_user_preferences_obsidian_tag_style"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
-    default_summary_type: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'detailed'"))
+    default_summary_type: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'detailed'"))
     default_export_format: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'markdown'"))
     language: Mapped[str | None] = mapped_column(String(35))
+    auto_open_youtube: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    default_tab: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'summary'"))
+    obsidian_vault_path: Mapped[str] = mapped_column(String(255), nullable=False, server_default=text("'Knowledge/Noetix-Sync'"))
+    obsidian_timestamps: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    obsidian_metadata: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    obsidian_tag_style: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'hyphenated'"))
+    ai_training_opt_out: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    telemetry_sharing: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
     profile: Mapped[Profile] = relationship(back_populates="preferences")
 
@@ -162,7 +173,7 @@ class TranscriptSegment(Base):
 class Summary(Base):
     __tablename__ = "summaries"
     __table_args__ = (
-        CheckConstraint("summary_type IN ('quick', 'detailed')", name="ck_summaries_type"),
+        CheckConstraint("summary_type IN ('quick', 'detailed', 'transcript')", name="ck_summaries_type"),
         CheckConstraint("scope IN ('page', 'selection')", name="ck_summaries_scope"),
         CheckConstraint("version > 0", name="ck_summaries_version_positive"),
         ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_summaries_content_owner"),
@@ -173,7 +184,7 @@ class Summary(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     content_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
-    summary_type: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'detailed'"))
+    summary_type: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'detailed'"))
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
     summary_text: Mapped[str] = mapped_column(Text, nullable=False)
     output_language: Mapped[str | None] = mapped_column(String(35))

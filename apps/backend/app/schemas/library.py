@@ -38,6 +38,7 @@ class WebPageCreate(BaseModel):
 class WebPageSummaryCreate(BaseModel):
     content_id: UUID
     selection_text: str | None = Field(default=None, min_length=1, max_length=20_000)
+    summary_type: Literal["quick", "detailed", "transcript"] | None = None
     force_regenerate: bool = False
 
 
@@ -66,4 +67,4 @@ class NotionPageSearch(BaseModel):
 
 class ContentSummary(BaseModel):
     content_id: UUID
-    summary_type: Literal["quick", "detailed"] = "detailed"
+    summary_type: Literal["quick", "detailed", "transcript"] = "detailed"

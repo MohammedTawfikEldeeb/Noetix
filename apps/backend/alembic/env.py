@@ -25,6 +25,8 @@ def include_object(obj, name, type_, reflected, compare_to):
 
 
 def database_url() -> str:
+    from dotenv import load_dotenv
+    load_dotenv()
     url = os.environ.get("MIGRATION_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not url:
         raise RuntimeError("Set MIGRATION_DATABASE_URL to the Supabase migration/admin connection URL.")

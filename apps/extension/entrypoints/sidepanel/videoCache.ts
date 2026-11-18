@@ -4,7 +4,7 @@ export type CachedVideoSnapshot = {
   title: string;
   transcript: { text: string; start_seconds: number; duration_seconds?: number | null }[];
   transcriptLanguage?: string | null;
-  webpage?: { url: string; pageId: string; text: string; summary: string; summaryLanguage?: string; selectionSummaries: { id: string; text: string; selected_text: string }[]; selectionSummariesByLanguage?: Record<string, { id: string; text: string; selected_text: string }[]> };
+  webpage?: { url: string; pageId: string; text: string; summary: string; summaryLanguage?: string; summaryType?: string; selectionSummaries: { id: string; text: string; selected_text: string }[]; selectionSummariesByLanguage?: Record<string, { id: string; text: string; selected_text: string }[]> };
   summaries: Record<string, { text: string; savedAt: number }>;
   notes: { id: string; body: string; start_seconds: number | null; source_text?: string | null; instruction?: string | null; created_at?: string }[];
   highlights: { id: string; selected_text: string; start_seconds: number | null; color?: 'blue' | 'yellow' | 'green' | 'pink'; anchor_data?: { exact: string; prefix: string; suffix: string } | null }[];

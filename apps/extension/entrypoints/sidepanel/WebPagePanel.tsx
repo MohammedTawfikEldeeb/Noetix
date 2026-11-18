@@ -19,7 +19,7 @@ type WebData = { id: string; page_id: string; url: string; title: string; extrac
 const TABS: Tab[] = ['Summary', 'Highlights', 'Notes', 'Chat'];
 const ICON = { Highlights: Highlighter, Summary: FileText, Notes: StickyNote, Chat: MessageCircle };
 const webBase = ((import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || 'http://localhost:5173').replace(/\/$/, '');
-const summaryKey = (language: string) => `detailed:${language || 'auto'}`;
+const summaryKey = (language: string, summaryType: string) => `${summaryType}:${language || 'auto'}`;
 const guestPageKey = (pageId: string) => `noetix.webpageGuest.v1.${pageId}`;
 
 function canonicalUrl(raw: string) {
@@ -61,7 +61,7 @@ function readSse(response: Response, onDelta: (text: string) => void, onDone?: (
   })();
 }
 
-export function WebPagePanel({ page, session, apiBase, outputLanguage }: { page: Pick<WebPage, 'url' | 'title'>; session: Session | null; apiBase: string; outputLanguage: string }) {
+export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryType }: { page: Pick<WebPage, 'url' | 'title'>; session: Session | null; apiBase: string; outputLanguage: string; summaryType: string }) {
   const [tab, setTab] = useState<Tab>('Summary');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -128,7 +128,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage }: { page:
       if (existing && cachedPage) {
         const cached = existing.snapshot;
         const cachedHighlights: Highlight[] = cached.highlights.map((row) => ({ id: row.id, selected_text: row.selected_text, color: row.color || 'yellow', anchor_data: row.anchor_data || null }));
-        const cachedSummary = cached.summaries[summaryKey(outputLanguage)]?.text || (cachedPage.summaryLanguage === outputLanguage ? cachedPage.summary : '');
+        const cachedSummary = cached.summaries[summaryKey(outputLanguage, summaryType)]?.text || (cachedPage.summaryLanguage === outputLanguage && (cachedPage.summaryType || 'detailed') === summaryType ? cachedPage.summary : '');
         const cachedSelections = cachedPage.selectionSummariesByLanguage?.[outputLanguage] ?? (cachedPage.summaryLanguage === outputLanguage ? cachedPage.selectionSummaries : []);
         setData({ id: cached.contentId || '', page_id: pageId, url: normalized, title: cached.title || title, extracted_text: cachedPage.text, text_sha256: '', summary: cachedSummary ? { id: '', text: cachedSummary } : null, selection_summaries: cachedSelections, notes: cached.notes, highlights: cachedHighlights, conversations: cached.conversations });
         setSummary(cachedSummary); setSelectionSummaries(cachedSelections); setNotes(cached.notes); setHighlights(cachedHighlights);
@@ -164,16 +164,16 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage }: { page:
         }
       } else { setConversationId(null); setMessages([]); }
       const snapshot: CachedVideoSnapshot = {
-        videoId: saved.page_id, contentId: saved.id, title: saved.title, transcript: [], summaries: saved.summary ? { ...(existing?.snapshot.summaries || {}), [summaryKey(outputLanguage)]: { text: saved.summary.text, savedAt: Date.now() } } : (existing?.snapshot.summaries || {}), notes: saved.notes.map((note) => ({ id: note.id, body: note.body, start_seconds: null, source_text: note.source_text, created_at: note.created_at })),
+        videoId: saved.page_id, contentId: saved.id, title: saved.title, transcript: [], summaries: saved.summary ? { ...(existing?.snapshot.summaries || {}), [summaryKey(outputLanguage, summaryType)]: { text: saved.summary.text, savedAt: Date.now() } } : (existing?.snapshot.summaries || {}), notes: saved.notes.map((note) => ({ id: note.id, body: note.body, start_seconds: null, source_text: note.source_text, created_at: note.created_at })),
         highlights: saved.highlights.map((item) => ({ id: item.id, selected_text: item.selected_text, start_seconds: null, color: item.color, anchor_data: item.anchor_data })), conversations: saved.conversations, chatHistories: existing?.snapshot.chatHistories || {}, suggestions: {},
-        webpage: { url: saved.url, pageId: saved.page_id, text: saved.extracted_text, summary: saved.summary?.text || '', summaryLanguage: outputLanguage, selectionSummaries: saved.selection_summaries, selectionSummariesByLanguage: { ...(existing?.snapshot.webpage?.selectionSummariesByLanguage || {}), [outputLanguage]: saved.selection_summaries } }, updatedAt: Date.now(), lastAccessedAt: Date.now(),
+        webpage: { url: saved.url, pageId: saved.page_id, text: saved.extracted_text, summary: saved.summary?.text || '', summaryLanguage: outputLanguage, summaryType, selectionSummaries: saved.selection_summaries, selectionSummariesByLanguage: { ...(existing?.snapshot.webpage?.selectionSummariesByLanguage || {}), [outputLanguage]: saved.selection_summaries } }, updatedAt: Date.now(), lastAccessedAt: Date.now(),
       };
       await writeCachedVideo(session.user.id, snapshot);
       await chrome.tabs.sendMessage(tabId, { type: 'NOETIX_RESTORE_WEBPAGE_HIGHLIGHTS', highlights: saved.highlights });
       setStatus('');
     } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not read this webpage.'); }
     finally { setBusy(false); }
-  }, [page.url, page.title, pageUrl, session, apiBase]);
+  }, [page.url, page.title, pageUrl, session, apiBase, outputLanguage, summaryType]);
 
   useEffect(() => {
     let cancelled = false;
@@ -233,7 +233,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage }: { page:
     const saved = await response.json() as WebData; setData(saved); if (saved.summary?.text) setSummary(saved.summary.text); setSelectionSummaries(saved.selection_summaries); setNotes(saved.notes); setHighlights(saved.highlights);
     const cached = await readCachedVideo(session.user.id, saved.page_id);
     const snapshot = cached?.snapshot;
-    if (snapshot) await writeCachedVideo(session.user.id, { ...snapshot, contentId: saved.id, title: saved.title, notes: saved.notes.map((note) => ({ id: note.id, body: note.body, start_seconds: null, source_text: note.source_text, created_at: note.created_at })), highlights: saved.highlights.map((item) => ({ id: item.id, selected_text: item.selected_text, start_seconds: null, color: item.color, anchor_data: item.anchor_data })), conversations: saved.conversations, summaries: saved.summary ? { ...snapshot.summaries, [summaryKey(outputLanguage)]: { text: saved.summary.text, savedAt: Date.now() } } : snapshot.summaries, webpage: { url: saved.url, pageId: saved.page_id, text: saved.extracted_text, summary: saved.summary?.text || '', summaryLanguage: outputLanguage, selectionSummaries: saved.selection_summaries, selectionSummariesByLanguage: { ...(snapshot.webpage?.selectionSummariesByLanguage || {}), [outputLanguage]: saved.selection_summaries } } });
+    if (snapshot) await writeCachedVideo(session.user.id, { ...snapshot, contentId: saved.id, title: saved.title, notes: saved.notes.map((note) => ({ id: note.id, body: note.body, start_seconds: null, source_text: note.source_text, created_at: note.created_at })), highlights: saved.highlights.map((item) => ({ id: item.id, selected_text: item.selected_text, color: item.color, start_seconds: null, anchor_data: item.anchor_data })), conversations: saved.conversations, summaries: saved.summary ? { ...snapshot.summaries, [summaryKey(outputLanguage, summaryType)]: { text: saved.summary.text, savedAt: Date.now() } } : snapshot.summaries, webpage: { url: saved.url, pageId: saved.page_id, text: saved.extracted_text, summary: saved.summary?.text || '', summaryLanguage: outputLanguage, summaryType, selectionSummaries: saved.selection_summaries, selectionSummariesByLanguage: { ...(snapshot.webpage?.selectionSummariesByLanguage || {}), [outputLanguage]: saved.selection_summaries } } });
     return saved;
   }
 
@@ -244,7 +244,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage }: { page:
     else setSummaryDraft('');
     let result = '';
     try {
-      const response = await authenticatedFetch(apiBase, '/summaries/webpage/stream', { method: 'POST', body: JSON.stringify({ content_id: data.id, selection_text: selection || null, force_regenerate: force }) });
+      const response = await authenticatedFetch(apiBase, '/summaries/webpage/stream', { method: 'POST', body: JSON.stringify({ content_id: data.id, selection_text: selection || null, summary_type: summaryType, force_regenerate: force }) });
       result = await readSse(response, (delta) => selection ? setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, text: row.text + delta } : row)) : setSummaryDraft((current) => current + delta));
       if (selection) setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, id: `saved-${Date.now()}`, text: result } : row));
       else { setSummary(result); setSummaryDraft(''); }

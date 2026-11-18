@@ -31,7 +31,7 @@ def test_guest_processing_is_public_but_account_data_requires_bearer_token(monke
 
 
 def test_guest_summary_stream_does_not_require_login(monkeypatch):
-    async def stream_summary(_request):
+    async def stream_summary(_request, _output_language=None):
         yield "Guest summary"
 
     monkeypatch.setattr("app.routes.summaries.stream_video_summary", stream_summary)

@@ -4,6 +4,7 @@ import { authenticatedFetch, supabase } from './auth';
 
 type NotionState = { connected: boolean; workspace_name?: string; target_page_id?: string | null; target_page_name?: string | null };
 type NotionPage = { id: string; title: string; url?: string };
+const webAppUrl = ((import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || 'https://noetix.app').replace(/\/$/, '');
 
 const outputLanguages = [
   { value: 'auto', label: 'Match the video' },
@@ -64,6 +65,18 @@ export function AccountSettings({
 
   useEffect(() => { setOutputLanguage(initialOutputLanguage); }, [initialOutputLanguage]);
 
+  useEffect(() => {
+    const handleRuntimeMessage = (msg: unknown) => {
+      const data = msg as { type?: string; preferences?: { language?: string } };
+      if (data?.type === 'NOETIX_PREFERENCES_CHANGED' && typeof data.preferences?.language === 'string') {
+        setOutputLanguage(data.preferences.language);
+        onOutputLanguageChange(data.preferences.language);
+      }
+    };
+    chrome.runtime.onMessage.addListener(handleRuntimeMessage);
+    return () => chrome.runtime.onMessage.removeListener(handleRuntimeMessage);
+  }, [onOutputLanguageChange]);
+
   async function withBusy(action: () => Promise<void>) {
     setBusy(true); setError(''); setNotice('');
     try { await action(); }
@@ -123,6 +136,7 @@ export function AccountSettings({
         <button className="icon-button" aria-label="Close settings" onClick={onClose}><X size={17}/></button>
       </header>
       <div className="settings-scroll settings-scroll-redesigned">
+        <button className="settings-preferences-link" onClick={() => void chrome.tabs.create({ url: `${webAppUrl}/account/preferences?extId=${chrome.runtime.id}` })}><Settings2 size={14}/><span><strong>More preferences</strong><small>Choose your default summary style and export format</small></span><ExternalLink size={13}/></button>
         <section className="settings-language-card">
           <div className="settings-card-icon"><Languages size={17}/></div>
           <div className="settings-language-copy"><span className="settings-card-kicker">AI OUTPUT</span><h3>Response language</h3><p>Summaries, notes, and chat replies will use this language.</p></div>

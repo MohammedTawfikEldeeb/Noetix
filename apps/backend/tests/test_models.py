@@ -3,7 +3,7 @@ from pydantic import ValidationError
 from sqlalchemy import CheckConstraint, ForeignKeyConstraint, UniqueConstraint
 
 from app.db.base import Base
-from app.db.models import ContentItem, Highlight, IntegrationConnection, RevokedAuthSession, TranscriptSegment
+from app.db.models import ContentItem, Highlight, IntegrationConnection, RevokedAuthSession, TranscriptSegment, UserPreference
 from app.schemas.library import NotionTargetUpdate
 
 
@@ -16,8 +16,8 @@ def test_application_data_tables_have_explicit_primary_keys():
 
 def test_youtube_library_constraints_are_declared():
     content_constraints = {constraint.name for constraint in ContentItem.__table__.constraints}
-    assert "ck_content_items_youtube_only" in content_constraints
-    assert "ck_content_items_youtube_id" in content_constraints
+    assert "ck_content_items_source_type" in content_constraints
+    assert "ck_content_items_source_id" in content_constraints
     assert "uq_content_items_user_source" in content_constraints
     assert any(isinstance(constraint, ForeignKeyConstraint) and "profiles.id" in str(constraint.elements[0].target_fullname)
                for constraint in ContentItem.__table__.constraints)
@@ -54,3 +54,6 @@ def test_domain_checks_are_present():
     content_checks = {constraint.name for constraint in ContentItem.__table__.constraints if isinstance(constraint, CheckConstraint)}
     assert "ck_content_items_processing_status" in content_checks
     assert "ck_content_items_duration_nonnegative" in content_checks
+    pref_checks = {constraint.name for constraint in UserPreference.__table__.constraints if isinstance(constraint, CheckConstraint)}
+    assert "ck_user_preferences_default_tab" in pref_checks
+    assert "ck_user_preferences_obsidian_tag_style" in pref_checks

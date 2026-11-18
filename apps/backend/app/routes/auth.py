@@ -35,7 +35,17 @@ class DeleteAccountRequest(BaseModel):
 
 
 class OutputLanguagePreference(BaseModel):
-    language: Literal["auto", "en", "ar", "es", "fr", "de", "pt", "hi", "ja", "ko", "zh"]
+    language: Literal["auto", "en", "ar", "es", "fr", "de", "pt", "hi", "ja", "ko", "zh"] | None = None
+    default_summary_type: Literal["quick", "detailed", "transcript"] | None = None
+    default_export_format: Literal["markdown", "txt", "obsidian", "notion"] | None = None
+    auto_open_youtube: bool | None = None
+    default_tab: Literal["summary", "transcript", "notes", "chat"] | None = None
+    obsidian_vault_path: str | None = None
+    obsidian_timestamps: bool | None = None
+    obsidian_metadata: bool | None = None
+    obsidian_tag_style: Literal["camelCase", "hyphenated", "spaced"] | None = None
+    ai_training_opt_out: bool | None = None
+    telemetry_sharing: bool | None = None
 
 
 def normalize_phone(value: str) -> str:
@@ -168,6 +178,14 @@ async def get_me(
             "default_summary_type": preference.default_summary_type if preference else "detailed",
             "default_export_format": preference.default_export_format if preference else "markdown",
             "language": preference.language if preference else None,
+            "auto_open_youtube": preference.auto_open_youtube if preference and preference.auto_open_youtube is not None else True,
+            "default_tab": preference.default_tab if preference else "summary",
+            "obsidian_vault_path": preference.obsidian_vault_path if preference else "Knowledge/Noetix-Sync",
+            "obsidian_timestamps": preference.obsidian_timestamps if preference and preference.obsidian_timestamps is not None else True,
+            "obsidian_metadata": preference.obsidian_metadata if preference and preference.obsidian_metadata is not None else True,
+            "obsidian_tag_style": preference.obsidian_tag_style if preference else "hyphenated",
+            "ai_training_opt_out": preference.ai_training_opt_out if preference and preference.ai_training_opt_out is not None else True,
+            "telemetry_sharing": preference.telemetry_sharing if preference and preference.telemetry_sharing is not None else False,
         },
     }
 
@@ -182,9 +200,42 @@ async def update_preferences(
     if preference is None:
         preference = UserPreference(user_id=user.id)
         db.add(preference)
-    preference.language = None if request.language == "auto" else request.language
+    if request.language is not None:
+        preference.language = None if request.language == "auto" else request.language
+    if request.default_summary_type is not None:
+        preference.default_summary_type = request.default_summary_type
+    if request.default_export_format is not None:
+        preference.default_export_format = request.default_export_format
+    if request.auto_open_youtube is not None:
+        preference.auto_open_youtube = request.auto_open_youtube
+    if request.default_tab is not None:
+        preference.default_tab = request.default_tab
+    if request.obsidian_vault_path is not None:
+        preference.obsidian_vault_path = request.obsidian_vault_path.strip() or "Knowledge/Noetix-Sync"
+    if request.obsidian_timestamps is not None:
+        preference.obsidian_timestamps = request.obsidian_timestamps
+    if request.obsidian_metadata is not None:
+        preference.obsidian_metadata = request.obsidian_metadata
+    if request.obsidian_tag_style is not None:
+        preference.obsidian_tag_style = request.obsidian_tag_style
+    if request.ai_training_opt_out is not None:
+        preference.ai_training_opt_out = request.ai_training_opt_out
+    if request.telemetry_sharing is not None:
+        preference.telemetry_sharing = request.telemetry_sharing
     await db.flush()
-    return {"language": request.language}
+    return {
+        "language": request.language or (preference.language or "auto"),
+        "default_summary_type": preference.default_summary_type,
+        "default_export_format": preference.default_export_format,
+        "auto_open_youtube": preference.auto_open_youtube,
+        "default_tab": preference.default_tab,
+        "obsidian_vault_path": preference.obsidian_vault_path,
+        "obsidian_timestamps": preference.obsidian_timestamps,
+        "obsidian_metadata": preference.obsidian_metadata,
+        "obsidian_tag_style": preference.obsidian_tag_style,
+        "ai_training_opt_out": preference.ai_training_opt_out,
+        "telemetry_sharing": preference.telemetry_sharing,
+    }
 
 
 @router.post("/session")
