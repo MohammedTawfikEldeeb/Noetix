@@ -8,6 +8,59 @@ export default defineBackground(() => {
     catch { return false; }
   };
 
+  const canonicalUrl = (raw: string) => {
+    try {
+      const url = new URL(raw);
+      url.hash = '';
+      for (const key of [...url.searchParams.keys()]) {
+        if (key.toLowerCase().startsWith('utm_') || ['fbclid', 'gclid', 'dclid', 'mc_cid', 'mc_eid', 'ref', 'source'].includes(key.toLowerCase())) {
+          url.searchParams.delete(key);
+        }
+      }
+      url.hostname = url.hostname.toLowerCase().replace(/\.$/, '');
+      url.pathname = url.pathname.replace(/\/{2,}/g, '/') || '/';
+      return url.toString();
+    } catch {
+      return raw;
+    }
+  };
+
+  const sha256 = async (value: string) => {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  };
+
+  const getHighlightsForUrl = async (rawUrl: string): Promise<unknown[]> => {
+    try {
+      const normalized = canonicalUrl(rawUrl);
+      const pageId = await sha256(normalized);
+      const guestKey = `noetix.webpageGuest.v1.${pageId}`;
+      const stored = await chrome.storage.local.get([guestKey, 'noetix.videoCache.v1']);
+
+      const guestPage = stored[guestKey] as { highlights?: unknown[] } | undefined;
+      if (Array.isArray(guestPage?.highlights) && guestPage.highlights.length > 0) {
+        return guestPage.highlights;
+      }
+
+      const videoCache = stored['noetix.videoCache.v1'];
+      if (videoCache && typeof videoCache === 'object') {
+        for (const entry of Object.values(videoCache) as Array<{ videoId?: string; webpage?: { pageId?: string; url?: string }; highlights?: unknown[] }>) {
+          if (!entry || typeof entry !== 'object') continue;
+          const entryPageId = entry.videoId || entry.webpage?.pageId;
+          const entryUrl = entry.webpage?.url;
+          if (entryPageId === pageId || (entryUrl && canonicalUrl(entryUrl) === normalized)) {
+            if (Array.isArray(entry.highlights) && entry.highlights.length > 0) {
+              return entry.highlights;
+            }
+          }
+        }
+      }
+      return [];
+    } catch {
+      return [];
+    }
+  };
+
   chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
     let senderOrigin = '';
     try { senderOrigin = new URL(sender.url || '').origin; } catch { /* Reject URLs that cannot be parsed. */ }
@@ -47,6 +100,12 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message && typeof message === 'object' && message.type === 'NOETIX_GET_PAGE_HIGHLIGHTS' && typeof message.url === 'string') {
+      void getHighlightsForUrl(message.url).then((highlights) => {
+        sendResponse({ ok: true, highlights });
+      }).catch(() => sendResponse({ ok: false, highlights: [] }));
+      return true;
+    }
     if (message && typeof message === 'object' && message.type === 'NOETIX_WEBPAGE_NAVIGATED' && sender.tab?.id !== undefined && typeof message.url === 'string') {
       const navigatingTabId = sender.tab.id;
       const windowId = sender.tab.windowId;
@@ -158,13 +217,45 @@ export default defineBackground(() => {
   });
 
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-    if (!changeInfo.url || !isWebPage(changeInfo.url)) return;
-    void chrome.storage.session.get('noetixActiveWebPage').then(async ({ noetixActiveWebPage }) => {
-      const openedFor = noetixActiveWebPage as { tabId?: number; url?: string } | undefined;
-      if (!openedFor || openedFor.tabId !== tabId || openedFor.url === changeInfo.url) return;
-      await chrome.storage.session.remove('noetixActiveWebPage');
-      if (tab.windowId !== undefined) void chrome.sidePanel.close({ windowId: tab.windowId }).catch(() => undefined);
-    });
+    const tabUrl = tab.url || changeInfo.url;
+    if (!tabUrl || !isWebPage(tabUrl)) return;
+
+    if (changeInfo.url) {
+      void chrome.storage.session.get('noetixActiveWebPage').then(async ({ noetixActiveWebPage }) => {
+        const openedFor = noetixActiveWebPage as { tabId?: number; url?: string } | undefined;
+        if (!openedFor || openedFor.tabId !== tabId || openedFor.url === changeInfo.url) return;
+        await chrome.storage.session.remove('noetixActiveWebPage');
+        if (tab.windowId !== undefined) void chrome.sidePanel.close({ windowId: tab.windowId }).catch(() => undefined);
+      });
+    }
+
+    if (changeInfo.status === 'complete') {
+      try {
+        const url = new URL(tabUrl);
+        void chrome.permissions.contains({ origins: [`${url.origin}/*`] }).then(async (granted) => {
+          if (!granted) return;
+          await chrome.scripting.executeScript({ target: { tabId }, files: ['page-agent.js'] }).catch(() => undefined);
+        });
+      } catch { /* Ignore */ }
+    }
   });
+
+  const injectIntoExistingTabs = async () => {
+    try {
+      const tabs = await chrome.tabs.query({});
+      for (const tab of tabs) {
+        if (tab.id !== undefined && tab.url && isWebPage(tab.url)) {
+          try {
+            const url = new URL(tab.url);
+            const granted = await chrome.permissions.contains({ origins: [`${url.origin}/*`] });
+            if (granted) {
+              await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['page-agent.js'] }).catch(() => undefined);
+            }
+          } catch { /* Ignore */ }
+        }
+      }
+    } catch { /* Ignore */ }
+  };
+  void injectIntoExistingTabs();
 
 });

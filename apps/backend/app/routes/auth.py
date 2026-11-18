@@ -9,12 +9,13 @@ import httpx
 import phonenumbers
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user, session_hash, token_expiration
 from app.auth.rate_limit import limit_otp_requests
 from app.config.settings import settings
-from app.db.models import Profile, RevokedAuthSession, UserPreference
+from app.db.models import IntegrationConnection, Profile, RevokedAuthSession, UserPreference
 from app.db.session import get_user_session
 
 logger = logging.getLogger("noetix.auth")
@@ -169,6 +170,11 @@ async def get_me(
     if profile is None:
         raise HTTPException(status_code=401, detail="Account profile is not available.")
     preference = await db.get(UserPreference, user.id)
+    notion_connection = await db.scalar(select(IntegrationConnection).where(
+        IntegrationConnection.user_id == user.id,
+        IntegrationConnection.provider == "notion",
+        IntegrationConnection.status == "active",
+    ))
     return {
         "id": str(user.id),
         "display_name": profile.display_name,
@@ -186,6 +192,14 @@ async def get_me(
             "obsidian_tag_style": preference.obsidian_tag_style if preference else "hyphenated",
             "ai_training_opt_out": preference.ai_training_opt_out if preference and preference.ai_training_opt_out is not None else True,
             "telemetry_sharing": preference.telemetry_sharing if preference and preference.telemetry_sharing is not None else False,
+        },
+        "integrations": {
+            "notion": {
+                "connected": notion_connection is not None,
+                "workspace_name": notion_connection.workspace_name if notion_connection else None,
+                "target_page_id": notion_connection.target_page_id if notion_connection else None,
+                "target_page_name": notion_connection.target_page_name if notion_connection else None,
+            }
         },
     }
 

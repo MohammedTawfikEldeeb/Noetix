@@ -6,6 +6,18 @@ type NotionState = { connected: boolean; workspace_name?: string; target_page_id
 type NotionPage = { id: string; title: string; url?: string };
 const webAppUrl = ((import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || 'https://noetix.app').replace(/\/$/, '');
 
+const NOTION_CACHE_KEY = 'noetix.cache.notion.v1';
+const NOTION_CACHE_TTL = 10 * 60 * 1000; // 10 minutes cache TTL
+
+interface CachedNotionData {
+  notion: NotionState;
+  pages: NotionPage[];
+  cachedAt: number;
+}
+
+let memoryNotionCache: CachedNotionData | null = null;
+let inFlightNotion: Promise<{ state: NotionState; pages: NotionPage[] }> | null = null;
+
 const outputLanguages = [
   { value: 'auto', label: 'Match the video' },
   { value: 'en', label: 'English' },
@@ -36,23 +48,69 @@ export function AccountSettings({
   onClose: () => void;
   onOutputLanguageChange: (language: string) => void;
 }) {
-  const [notion, setNotion] = useState<NotionState>({ connected: false });
-  const [pages, setPages] = useState<NotionPage[]>([]);
+  const [notion, setNotion] = useState<NotionState>(() => memoryNotionCache?.notion || { connected: false });
+  const [pages, setPages] = useState<NotionPage[]>(() => memoryNotionCache?.pages || []);
   const [outputLanguage, setOutputLanguage] = useState(initialOutputLanguage);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !memoryNotionCache);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
-  async function loadNotion() {
-    const response = await authenticatedFetch(apiBase, '/integrations/notion');
-    if (!response.ok) throw new Error(await readError(response));
-    const state = await response.json() as NotionState;
-    setNotion(state);
-    if (state.connected) {
-      const pagesResponse = await authenticatedFetch(apiBase, '/integrations/notion/pages');
-      if (pagesResponse.ok) setPages((await pagesResponse.json() as { items: NotionPage[] }).items);
-    } else setPages([]);
+  async function loadNotion(force = false) {
+    if (!force && memoryNotionCache && Date.now() - memoryNotionCache.cachedAt < NOTION_CACHE_TTL) {
+      setNotion(memoryNotionCache.notion);
+      setPages(memoryNotionCache.pages);
+      setLoading(false);
+      return;
+    }
+
+    if (!force && !memoryNotionCache) {
+      const stored = await chrome.storage.local.get(NOTION_CACHE_KEY);
+      const cached = stored[NOTION_CACHE_KEY] as CachedNotionData | undefined;
+      if (cached && typeof cached.cachedAt === 'number' && Date.now() - cached.cachedAt < NOTION_CACHE_TTL) {
+        memoryNotionCache = cached;
+        setNotion(cached.notion);
+        setPages(cached.pages);
+        setLoading(false);
+        return;
+      }
+    }
+
+    if (inFlightNotion) {
+      const result = await inFlightNotion;
+      setNotion(result.state);
+      setPages(result.pages);
+      setLoading(false);
+      return;
+    }
+
+    inFlightNotion = (async () => {
+      const response = await authenticatedFetch(apiBase, '/integrations/notion');
+      if (!response.ok) throw new Error(await readError(response));
+      const state = await response.json() as NotionState;
+      let fetchedPages: NotionPage[] = [];
+      if (state.connected) {
+        const pagesResponse = await authenticatedFetch(apiBase, '/integrations/notion/pages');
+        if (pagesResponse.ok) {
+          fetchedPages = ((await pagesResponse.json()) as { items: NotionPage[] }).items || [];
+        }
+      }
+      const data: CachedNotionData = {
+        notion: state,
+        pages: fetchedPages,
+        cachedAt: Date.now(),
+      };
+      memoryNotionCache = data;
+      void chrome.storage.local.set({ [NOTION_CACHE_KEY]: data }).catch(() => undefined);
+      return { state, pages: fetchedPages };
+    })().finally(() => {
+      inFlightNotion = null;
+    });
+
+    const result = await inFlightNotion;
+    setNotion(result.state);
+    setPages(result.pages);
+    setLoading(false);
   }
 
   useEffect(() => {
@@ -116,7 +174,12 @@ export function AccountSettings({
       });
       if (!response.ok) throw new Error(await readError(response));
       const result = await response.json() as { target_page_id: string; target_page_name: string };
-      setNotion((current) => ({ ...current, connected: true, target_page_id: result.target_page_id, target_page_name: result.target_page_name }));
+      const updated = { ...notion, connected: true, target_page_id: result.target_page_id, target_page_name: result.target_page_name };
+      setNotion(updated);
+      if (memoryNotionCache) {
+        memoryNotionCache = { ...memoryNotionCache, notion: updated, cachedAt: Date.now() };
+        void chrome.storage.local.set({ [NOTION_CACHE_KEY]: memoryNotionCache }).catch(() => undefined);
+      }
       setNotice(`Exports will be saved to “${result.target_page_name}”.`);
     });
   }
@@ -124,7 +187,12 @@ export function AccountSettings({
   async function signOut() {
     await withBusy(async () => {
       try { await authenticatedFetch(apiBase, '/auth/logout', { method: 'POST' }); }
-      finally { await supabase.auth.signOut(); onClose(); }
+      finally {
+        memoryNotionCache = null;
+        void chrome.storage.local.remove(NOTION_CACHE_KEY).catch(() => undefined);
+        await supabase.auth.signOut();
+        onClose();
+      }
     });
   }
 
@@ -149,7 +217,7 @@ export function AccountSettings({
           {loading ? <p className="settings-help">Loading your preferences…</p> : notion.connected ? <>
             <p className="settings-help">{notion.workspace_name || 'Your Notion workspace'}{notion.target_page_name ? ` · ${notion.target_page_name}` : ' · Choose where exports should go.'}</p>
             <div className="notion-page-list">{pages.length ? pages.map((page) => <button className={notion.target_page_id === page.id ? 'notion-page selected' : 'notion-page'} key={page.id} onClick={() => void selectPage(page)} disabled={busy}><span>{page.title}</span>{notion.target_page_id === page.id ? <Check size={14}/> : <ExternalLink size={12}/>}</button>) : <p className="settings-help">No available pages yet. Share a page with Noetix, then refresh.</p>}</div>
-            <button className="settings-secondary" onClick={() => void withBusy(loadNotion)} disabled={busy}><RefreshCw size={13}/>Refresh pages</button>
+            <button className="settings-secondary" onClick={() => void withBusy(() => loadNotion(true))} disabled={busy}><RefreshCw size={13}/>Refresh pages</button>
           </> : <>
             <p className="settings-help">Connect Notion to send your video notes and summaries to a page you choose.</p>
             <button className="settings-primary settings-notion-connect" onClick={() => void connectNotion()} disabled={busy}><ExternalLink size={14}/>Connect Notion</button>

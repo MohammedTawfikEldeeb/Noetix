@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Session } from '@supabase/supabase-js';
 import {
-  ArrowDownToLine, ArrowRight, AudioLines, Bookmark, Check, ChevronDown,
-  PanelsTopLeft, Clock3, FileText, Highlighter, LockKeyhole, Play, Settings2, Sparkles,
+  ArrowDownToLine, ArrowRight, AudioLines, Bookmark, Check, CheckCircle2, ChevronDown,
+  Clock3, FileText, Highlighter, Loader2, LockKeyhole, Play, Settings2, Sparkles,
 } from 'lucide-react';
 import { supabase, supabaseConfigured } from './supabase';
 import wordmark from '../../../assets/fullword_notix_withoutbackground.png';
@@ -60,8 +61,11 @@ function Brand({ compact = false }: { compact?: boolean }) {
   return <a className={`brand${compact ? ' brand-compact' : ''}`} href="/" aria-label="Noetix home"><img src={compact ? appIcon : wordmark} alt="Noetix"/></a>;
 }
 
-function Navigation({ session }: { session: Session | null }) {
-  return <header className="site-header"><div className="nav wrap"><Brand/><nav aria-label="Main navigation"><a href="/#features">Features</a><a href="/#how-it-works">How It Works</a><a href="/pricing">Pricing</a></nav><div className="nav-actions">{session && <a className="nav-preferences" href="/account/preferences"><Settings2 size={15}/>Preferences</a>}<a className="nav-signin" href={session ? '/account/billing' : '/login'}>{session ? 'My account' : 'Sign In'}</a><a className="button button-primary nav-cta" href={storeUrl || '#pricing'}>{storeUrl ? 'Get Started' : 'Explore Noetix'}<ArrowRight size={15}/></a></div></div></header>;
+function Navigation({ session, currentPath }: { session: Session | null; currentPath?: string }) {
+  const avatarUrl = session?.user?.user_metadata?.avatar_url as string | undefined;
+  const userInitial = (session?.user?.email?.[0] || 'N').toUpperCase();
+
+  return <header className="site-header"><div className="nav wrap"><Brand/><nav aria-label="Main navigation"><a href="/#features">Features</a><a href="/#how-it-works">How It Works</a><a href="/pricing" className={currentPath === '/pricing' ? 'active' : ''} aria-current={currentPath === '/pricing' ? 'page' : undefined}>Pricing</a></nav><div className="nav-actions">{session && <a className={`nav-preferences${currentPath === '/account/preferences' ? ' active' : ''}`} href="/account/preferences" aria-current={currentPath === '/account/preferences' ? 'page' : undefined}><Settings2 size={15}/>Preferences</a>}<a className={`nav-signin${currentPath === '/account/billing' || currentPath === '/login' ? ' active' : ''}`} href={session ? '/account/billing' : '/login'}>{session ? <span className="nav-user-badge">{avatarUrl ? <img src={avatarUrl} alt="" className="nav-user-avatar"/> : <span className="nav-user-initial">{userInitial}</span>}<span>My account</span></span> : 'Sign In'}</a><a className="button button-primary nav-cta" href={storeUrl || '#pricing'}>{storeUrl ? 'Get Started' : 'Explore Noetix'}<ArrowRight size={15}/></a></div></div></header>;
 }
 
 function ProductPreview() {
@@ -78,19 +82,73 @@ function ProductPreview() {
   </section>;
 }
 
+function ChromeIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="chrome-icon" aria-hidden="true">
+      <path d="M12 0C8.21 0 4.831 1.757 2.632 4.501l3.953 6.848A5.454 5.454 0 0 1 12 6.545h10.691A12 12 0 0 0 12 0z" fill="#EA4335" />
+      <path d="M1.931 5.47A11.943 11.943 0 0 0 0 12c0 6.012 4.42 10.991 10.189 11.864l3.953-6.847a5.45 5.45 0 0 1-6.865-2.29z" fill="#34A853" />
+      <path d="M15.273 7.636a5.446 5.446 0 0 1 1.45 7.09l.002.001h-.002l-5.344 9.257c.206.01.413.016.621.016 6.627 0 12-5.373 12-12 0-1.54-.29-3.011-.818-4.364z" fill="#FBBC05" />
+      <circle cx="12" cy="12" r="5.454" fill="#ffffff" />
+      <circle cx="12" cy="12" r="4.364" fill="#4285F4" />
+    </svg>
+  );
+}
+
 function HomePage({ session }: { session: Session | null }) {
   const [connectionMessage, setConnectionMessage] = useState('');
   const [connecting, setConnecting] = useState(false);
-  async function connectExtension() {
-    if (!session) return;
-    setConnecting(true); setConnectionMessage('');
-    try { await sendSessionToExtension(session); setConnectionMessage('Connected. Return to the Noetix extension to continue.'); }
-    catch (cause) { setConnectionMessage(cause instanceof Error ? cause.message : 'Could not connect to the extension.'); }
-    finally { setConnecting(false); }
+
+  async function handleInstallOrConnect() {
+    if (storeUrl) {
+      window.open(storeUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (session) {
+      setConnecting(true);
+      setConnectionMessage('');
+      try {
+        await sendSessionToExtension(session);
+        setConnectionMessage('Connected. Return to the Noetix extension to continue.');
+      } catch (cause) {
+        setConnectionMessage(cause instanceof Error ? cause.message : 'Could not connect to the extension.');
+      } finally {
+        setConnecting(false);
+      }
+    } else {
+      window.location.assign('/login');
+    }
   }
+
   return <>
     <main>
-      <section className="hero wrap"><div className="announcement"><Sparkles size={14}/> Introducing Noetix 1.0 — Your AI Knowledge Companion</div><h1>Turn what you watch and read into knowledge.</h1><p>Noetix helps you capture ideas from YouTube, understand them with AI, and keep everything organized in the tools you already love.</p><div className="hero-actions">{session ? <button className="button button-primary" onClick={() => void connectExtension()} disabled={connecting}><PanelsTopLeft size={17}/>{connecting ? 'Connecting…' : 'Connect extension'}</button> : <a className="button button-primary" href={storeUrl || '/login'}>{storeUrl ? 'Start for Free' : 'Start for Free'}<ArrowRight size={16}/></a>}<a className="button button-light" href="#features"><Sparkles size={16}/>Explore Features</a></div>{connectionMessage && <div className="connection-message" role="status">{connectionMessage}</div>}<div className="social-proof"><div className="avatar-stack"><i>MK</i><i>JR</i><i>AL</i><i>+9k</i></div><span>Trusted by researchers, creators, and knowledge workers.</span></div></section>
+      <section className="hero wrap">
+        <div className="announcement"><Sparkles size={14}/> Introducing Noetix 1.0 — Your AI Knowledge Companion</div>
+        <h1>Turn what you watch and read into knowledge.</h1>
+        <p>Noetix helps you capture ideas from YouTube, understand them with AI, and keep everything organized in the tools you already love.</p>
+        <div className="hero-actions">
+          {storeUrl ? (
+            <a className="button button-primary hero-btn-primary" href={storeUrl} target="_blank" rel="noopener noreferrer">
+              <ChromeIcon size={19} />
+              <span>Install extension</span>
+            </a>
+          ) : (
+            <button className="button button-primary hero-btn-primary" onClick={() => void handleInstallOrConnect()} disabled={connecting}>
+              {connecting ? <Loader2 size={18} className="button-spinner" /> : <ChromeIcon size={19} />}
+              <span>{connecting ? 'Connecting…' : 'Install extension'}</span>
+            </button>
+          )}
+          <a className="button button-light hero-btn-secondary" href="#features">
+            <Sparkles size={16} className="btn-sparkle" />
+            <span>Explore Features</span>
+          </a>
+        </div>
+        {connectionMessage && (
+          <div className={`connection-message ${connectionMessage.toLowerCase().includes('connect') && !connectionMessage.toLowerCase().includes('could not') ? 'success' : 'error'}`} role="status">
+            {connectionMessage.toLowerCase().includes('connect') && !connectionMessage.toLowerCase().includes('could not') ? <CheckCircle2 size={15} /> : null}
+            <span>{connectionMessage}</span>
+          </div>
+        )}
+      </section>
       <ProductPreview/>
       <section className="section wrap" id="features"><div className="section-kicker">CAPABILITIES</div><h2 className="section-title">Engineered for deep study, not surface scanning.</h2><p className="section-lead">A focused companion that captures high-signal ideas while you watch, then turns them into useful notes.</p><div className="capability-grid"><article className="capability-card"><div className="cap-icon"><Play size={21}/></div><h3>YouTube intelligence</h3><p>Turn a video into a clear, structured summary and jump back to pivotal moments.</p><ul><li><Check/>Timestamped transcript and highlights</li><li><Check/>Contextual questions about the video</li><li><Check/>Key takeaways and concepts</li></ul><span className="card-note"><Clock3/> Source-linked insights</span></article><article className="capability-card"><div className="cap-icon"><Highlighter size={21}/></div><h3>Focused review</h3><p>Keep important passages and your own notes together with the source video.</p><ul><li><Check/>Save transcript highlights</li><li><Check/>Write notes as you review</li><li><Check/>Return to timestamped moments</li></ul><span className="card-note"><Bookmark/> Your notes stay with the video</span></article><article className="capability-card"><div className="cap-icon"><ArrowDownToLine size={21}/></div><h3>Export anywhere</h3><p>Take your structured notes to the tools you already use.</p><ul><li><Check/>Markdown and plain text downloads</li><li><Check/>Notion export</li><li><Check/>Obsidian-compatible Markdown</li></ul><span className="card-note"><FileText/> Open formats, ready to keep</span></article></div></section>
       <section className="workflow-section" id="how-it-works"><div className="wrap section"><div className="section-kicker">CALM WORKFLOW</div><h2 className="section-title">How Noetix transforms browsing into understanding</h2><p className="section-lead">Three effortless steps that integrate with your daily learning rhythm without breaking your flow.</p><div className="workflow-grid"><article><div className="workflow-card-head"><span className="step-number">01</span><Play className="workflow-icon"/></div><h3>Capture</h3><p>Open a YouTube video in your browser. The Noetix companion rests silently until summoned.</p><span className="workflow-note">Open the Noetix side panel</span></article><article><div className="workflow-card-head"><span className="step-number">02</span><Sparkles className="workflow-icon"/></div><h3>Understand</h3><p>Let Noetix AI generate summaries, extract timestamps, and clarify key ideas in seconds.</p><span className="workflow-note">Real-time contextual synthesis</span></article><article><div className="workflow-card-head"><span className="step-number">03</span><Bookmark className="workflow-icon"/></div><h3>Keep It</h3><p>Save your notes and highlights, then export structured content to the tools you use.</p><span className="workflow-note">Markdown · Notion · Obsidian</span></article></div></div></section>
@@ -113,8 +171,9 @@ function LoginPage({ handoff, session, authError, nextPath }: { handoff: boolean
   useEffect(() => {
     if (!session || handoff) return;
     const requestedNext = new URLSearchParams(window.location.search).get('next') || nextPath;
-    if (requestedNext?.startsWith('/') && !requestedNext.startsWith('//')) window.location.assign(requestedNext);
-    else if (isFirstSignIn(session) && !hasCompletedPreferences(session.user.id)) window.location.assign('/account/preferences?welcome=1');
+    if (requestedNext?.startsWith('/') && !requestedNext.startsWith('//')) window.location.replace(requestedNext);
+    else if (isFirstSignIn(session) && !hasCompletedPreferences(session.user.id)) window.location.replace('/account/preferences?welcome=1');
+    else window.location.replace('/');
   }, [session, handoff]);
   useEffect(() => {
     if (!handoff || !session || complete) return;
@@ -140,7 +199,7 @@ function BillingPage({ session }: { session: Session | null }) {
   return <main className="account-page wrap"><div className="section-kicker">YOUR ACCOUNT</div><h1>Billing &amp; plans</h1><p className="account-email">Signed in as <strong>{session.user.email}</strong></p><section className="billing-current"><div><span className="section-kicker">CURRENT PLAN</span><h2>Free account</h2><p>Paid subscriptions are not available yet. You can use your account to save summaries and export them.</p></div><span className="account-status"><i/>No active subscription</span></section><div className="account-plans"><div className="section-kicker">PLANS</div><h2>More room to learn.</h2><PlanCards/></div><button className="button button-outline signout-button" onClick={async () => { await supabase.auth.signOut(); window.location.assign('/'); }}>Sign out</button></main>;
 }
 
-function PricingPage({ session }: { session: Session | null }) {
+function PricingPage({ session, currentPath }: { session: Session | null; currentPath?: string }) {
   const rows = [
     { group: 'AI & summaries', feature: 'Video summaries', free: 'One video per install', plus: 'More summaries · planned' },
     { group: 'AI & summaries', feature: 'Timestamped transcript', free: 'Included', plus: 'Included · planned' },
@@ -154,7 +213,7 @@ function PricingPage({ session }: { session: Session | null }) {
     { group: 'Access & privacy', feature: 'Chrome extension', free: 'Included', plus: 'Included · planned' },
     { group: 'Access & privacy', feature: 'Account sync', free: 'Sign in to save', plus: 'Expanded storage · planned' },
   ];
-  return <><Navigation session={session}/><main className="pricing-route">
+  return <><Navigation session={session} currentPath={currentPath || '/pricing'}/><main className="pricing-route">
     <section className="wrap pricing-route-heading"><div className="section-kicker"><i/> PRICING PLANS</div><h1>Predictable pricing for curious minds</h1><p>Start free with the core Noetix experience. Paid plans are coming soon.</p><div className="pricing-note"><LockKeyhole size={14}/> Checkout and subscriptions are not available yet.</div></section>
     <section className="wrap"><PlanCards/></section>
     <section className="wrap comparison-section"><div className="section-kicker">FULL COMPARISON</div><h2>Compare all capabilities</h2><p>Current features are shown alongside ideas being considered for a future plan.</p><div className="comparison-wrap"><table className="comparison-table"><thead><tr><th>Features</th><th>Free</th><th>Noetix Plus <small>Planned</small></th></tr></thead><tbody>{rows.map((row,index)=><tr key={`${row.group}-${row.feature}`} className={index===0 || rows[index-1]?.group!==row.group ? 'new-group' : ''}><th scope="row">{row.feature}<small>{index===0 || rows[index-1]?.group!==row.group ? row.group : ''}</small></th><td>{row.free}</td><td><span className={row.plus.includes('planned') ? 'planned-label' : ''}>{row.plus}</span></td></tr>)}</tbody></table></div></section>
@@ -166,19 +225,123 @@ function PricingPage({ session }: { session: Session | null }) {
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
-  const path = window.location.pathname;
+  const [path, setPath] = useState(() => window.location.pathname);
   const handoff = isHandoff();
+
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data, error }) => { setSession(data.session); if (error) setAuthError(error.message); });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
+    const transitionTo = (nextPath: string, hash?: string) => {
+      const applyUpdate = () => {
+        setPath(nextPath);
+      };
+
+      const scrollToTarget = (instant = false) => {
+        if (hash) {
+          const el = document.querySelector(hash);
+          if (el) {
+            el.scrollIntoView({ behavior: instant ? 'instant' : 'smooth' });
+            return;
+          }
+        }
+        window.scrollTo({ top: 0, left: 0, behavior: instant ? 'instant' : 'smooth' });
+      };
+
+      const transitionDoc = document as Document & {
+        startViewTransition?: (callback: () => void) => { finished: Promise<void>; ready: Promise<void> };
+      };
+
+      if (typeof transitionDoc.startViewTransition === 'function') {
+        transitionDoc.startViewTransition(() => {
+          flushSync(applyUpdate);
+          scrollToTarget(true);
+        });
+      } else {
+        applyUpdate();
+        requestAnimationFrame(() => scrollToTarget(false));
+      }
+    };
+
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest<HTMLAnchorElement>('a[href]');
+      if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
+
+      const destination = new URL(anchor.href, window.location.href);
+      if (destination.origin !== window.location.origin) return;
+
+      // Handle same-page hash or top navigation
+      if (destination.pathname === window.location.pathname && destination.search === window.location.search) {
+        if (destination.hash) {
+          const el = document.querySelector(destination.hash);
+          if (el) {
+            event.preventDefault();
+            window.history.pushState({}, '', destination.href);
+            el.scrollIntoView({ behavior: 'smooth' });
+          }
+        } else {
+          event.preventDefault();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+
+      event.preventDefault();
+      window.history.pushState({}, '', destination.href);
+      transitionTo(destination.pathname, destination.hash);
+    };
+
+    const onPopState = () => transitionTo(window.location.pathname, window.location.hash);
+
+    document.addEventListener('click', onClick);
+    window.addEventListener('popstate', onPopState);
+
+    if (window.location.hash) {
+      requestAnimationFrame(() => {
+        document.querySelector(window.location.hash)?.scrollIntoView({ behavior: 'smooth' });
+      });
+    }
+
+    return () => {
+      document.removeEventListener('click', onClick);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let authEventSeen = false;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      authEventSeen = true;
+      if (active) { setSession(nextSession); setAuthReady(true); }
+    });
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!active || authEventSeen) return;
+      setSession(data.session);
+      if (error) setAuthError(error.message);
+      setAuthReady(true);
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setAuthError(error instanceof Error ? error.message : 'Could not restore your sign-in session.');
+      setAuthReady(true);
+    });
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     if (hash.get('error_description')) setAuthError(hash.get('error_description') || 'Google sign-in failed.');
-    return () => subscription.unsubscribe();
+    return () => { active = false; subscription.unsubscribe(); };
   }, []);
-  if (path === '/login') return <LoginPage handoff={handoff} session={session} authError={authError}/>;
-  if (path === '/pricing') return <PricingPage session={session}/>;
-  if (path === '/account/preferences') return session ? <PreferencesPage session={session}/> : <LoginPage handoff={false} session={null} authError="Sign in to manage your preferences." nextPath="/account/preferences"/>;
-  if (path === '/account/billing') return <><Navigation session={session}/><BillingPage session={session}/></>;
-  return <><Navigation session={session}/><HomePage session={session}/></>;
+
+  if (!authReady && (path === '/login' || path.startsWith('/account/'))) {
+    return <main className="auth-loading-screen" role="status"><Brand compact/><span>Loading your account…</span></main>;
+  }
+
+  let page;
+  if (path === '/login') page = <LoginPage handoff={handoff} session={session} authError={authError}/>;
+  else if (path === '/pricing') page = <PricingPage session={session} currentPath={path}/>;
+  else if (path === '/account/preferences') page = session ? <><Navigation session={session} currentPath={path}/><PreferencesPage session={session}/></> : <LoginPage handoff={false} session={null} authError="Sign in to manage your preferences." nextPath="/account/preferences"/>;
+  else if (path === '/account/billing') page = <><Navigation session={session} currentPath={path}/><BillingPage session={session}/></>;
+  else page = <><Navigation session={session} currentPath={path}/><HomePage session={session}/></>;
+
+  return <div className="route-transition" key={path}>{page}</div>;
 }

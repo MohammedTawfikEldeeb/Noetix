@@ -194,8 +194,8 @@ function ExportMenu({ contentType, disabled, exporting, onExport }: {
   </div>;
 }
 
-function SummaryMarkdown({ text, onTimestamp }: { text: string; onTimestamp?: (seconds: number) => void }) {
-  return <SummaryResponseCard type="video" text={text} onTimestamp={onTimestamp} />;
+function SummaryMarkdown({ text, onTimestamp, onRegenerate }: { text: string; onTimestamp?: (seconds: number) => void; onRegenerate?: () => void }) {
+  return <SummaryResponseCard type="video" text={text} onTimestamp={onTimestamp} onRegenerate={onRegenerate} />;
 }
 
 function classify(url: string, title: string): PageInfo {
@@ -585,7 +585,7 @@ function VideoPanel({ session }: { session: Session | null }) {
         if (conversation) setChatMessages(cached.chatHistories[conversation.id] ?? []);
         setStatus(result.stale ? 'Showing saved video data while refreshing…' : 'Showing saved video data.');
         const refreshKey = `${userId}:${videoId}`;
-        if (refreshedVideoCacheKey.current !== refreshKey) {
+        if (result.stale && refreshedVideoCacheKey.current !== refreshKey) {
           refreshedVideoCacheKey.current = refreshKey;
           void loadSavedContent(videoId, apiBase);
         }
@@ -1496,7 +1496,7 @@ function VideoPanel({ session }: { session: Session | null }) {
           {summaryPreparing && !transcript.length ? <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Preparing your video summary…</strong><span>We’re gathering the key ideas and organizing them for you.</span></div> : !transcript.length ? <div className="empty summary-empty"><BookOpen size={23}/><h2>Summary unavailable</h2><p>{summaryError || (guestLocked ? 'Sign in to summarize another video.' : page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</p></div> : <>
             <div className="summary-actions"><div className="summary-action-buttons">{summary && <ExportMenu contentType="summary" disabled={summaryBusy || summaryPreparing} exporting={exporting} onExport={exportContent}/>}<button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate {defaultSummaryType === 'quick' ? 'concise' : defaultSummaryType === 'transcript' ? 'transcript breakdown' : 'detailed'} summary</>}</button></div></div>
             {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span><small>Check LLM_PROVIDER and the matching API key in apps/backend/.env, then restart the API.</small></div>}
-            {summary ? <SummaryMarkdown text={summary} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/> : !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The configured provider streams the result as it writes. You can switch providers in the backend configuration.</span></div> : null}
+            {summary ? <SummaryMarkdown text={summary} onTimestamp={(seconds) => void jumpToTimestamp(seconds)} onRegenerate={() => void generateSummary(transcript, true)}/> : !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The configured provider streams the result as it writes. You can switch providers in the backend configuration.</span></div> : null}
             {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Writing your summary…</strong><span>Turning the video’s key ideas into clear notes.</span></div>}
             {summaryBusy && summary && <div className="stream-indicator"><span className="pulse"/>Writing summary…</div>}
             {!!summary && (questionSuggestionsLoading || !!visibleChatQuestionSuggestions.length || !!questionSuggestionsError) && <section className="summary-questions"><div><span>BASED ON THIS VIDEO</span><h3>Questions to explore</h3></div>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="summary-question-list" onSelect={(question) => { setActiveTab('Chat'); void sendChatMessage(question); }}/>: questionSuggestionsLoading || questionSuggestionsError ? <p className="question-suggestions-status">{questionSuggestionsLoading ? 'Finding questions from the video…' : questionSuggestionsError}</p> : null}</section>}
@@ -1537,7 +1537,7 @@ function VideoPanel({ session }: { session: Session | null }) {
         const savedSummary = cached?.snapshot.summaries[summaryCacheKey(defaultSummaryType, language)]?.text;
         if (savedSummary) {
           setSummary(savedSummary);
-          if (videoId) void loadSavedContent(videoId, apiBase);
+          if (videoId && cached?.stale) void loadSavedContent(videoId, apiBase);
           return;
         }
         if (videoId) {

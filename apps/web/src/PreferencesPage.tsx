@@ -19,7 +19,6 @@ import {
   Zap,
 } from 'lucide-react';
 import { supabase } from './supabase';
-import wordmark from '../../../assets/fullword_notix_withoutbackground.png';
 import './preferences.css';
 
 export type SummaryStyle = 'quick' | 'detailed' | 'transcript';
@@ -66,6 +65,69 @@ const defaultPreferences: UserPreferences = {
   ai_training_opt_out: true,
   telemetry_sharing: false,
 };
+
+const PREFERENCES_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes client-side cache TTL
+
+export interface PreferencesCacheData {
+  preferences: UserPreferences;
+  notionInfo: NotionConnectionInfo;
+  cachedAt: number;
+}
+
+function getPreferencesCacheKey(userId: string): string {
+  return `noetix.cache.preferences.v1.${userId}`;
+}
+
+function readPreferencesCache(userId: string): PreferencesCacheData | null {
+  try {
+    const raw = localStorage.getItem(getPreferencesCacheKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PreferencesCacheData;
+    if (parsed && typeof parsed.cachedAt === 'number' && parsed.preferences) {
+      return parsed;
+    }
+  } catch {
+    // Ignore JSON or storage errors
+  }
+  return null;
+}
+
+function writePreferencesCache(
+  userId: string,
+  preferences: UserPreferences,
+  notionInfo: NotionConnectionInfo
+) {
+  try {
+    const payload: PreferencesCacheData = {
+      preferences,
+      notionInfo,
+      cachedAt: Date.now(),
+    };
+    localStorage.setItem(getPreferencesCacheKey(userId), JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or disabled errors
+  }
+}
+
+function computeClientCacheSize(): string {
+  try {
+    let totalBytes = 0;
+    let itemCount = 0;
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key) {
+        const val = localStorage.getItem(key) || '';
+        totalBytes += (key.length + val.length) * 2;
+        itemCount++;
+      }
+    }
+    if (totalBytes < 1024) return `${totalBytes} B across ${itemCount} items`;
+    if (totalBytes < 1024 * 1024) return `${(totalBytes / 1024).toFixed(1)} KB across ${itemCount} items`;
+    return `${(totalBytes / (1024 * 1024)).toFixed(1)} MB across ${itemCount} items`;
+  } catch {
+    return '0.0 KB (empty)';
+  }
+}
 
 function getApiBase(): string {
   const envBase = (import.meta.env.VITE_NOETIX_API_BASE as string | undefined)?.trim();
@@ -205,19 +267,33 @@ function AnimatedSelect({
 }
 
 export function PreferencesPage({ session }: { session: Session }) {
-  const [preferences, setPreferences] = useState<UserPreferences>(defaultPreferences);
-  const [initial, setInitial] = useState<UserPreferences | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialCache = useRef<PreferencesCacheData | null>(null);
+  if (initialCache.current === null) {
+    initialCache.current = readPreferencesCache(session.user.id);
+  }
+  const cachedData = initialCache.current;
+
+  const [preferences, setPreferences] = useState<UserPreferences>(() => {
+    return cachedData?.preferences ? { ...defaultPreferences, ...cachedData.preferences } : defaultPreferences;
+  });
+  const [initial, setInitial] = useState<UserPreferences | null>(() => {
+    return cachedData?.preferences ? { ...defaultPreferences, ...cachedData.preferences } : null;
+  });
+  const [loading, setLoading] = useState<boolean>(() => !cachedData);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const [cacheSize, setCacheSize] = useState('14.2 MB across 42 items');
+  const [cacheSize, setCacheSize] = useState<string>(() => computeClientCacheSize());
   const [clearingCache, setClearingCache] = useState(false);
-  const [avatarFailed, setAvatarFailed] = useState(false);
 
   // Notion integration state
-  const [notionInfo, setNotionInfo] = useState<NotionConnectionInfo>({ connected: false });
+  const [notionInfo, setNotionInfo] = useState<NotionConnectionInfo>(() => {
+    return cachedData?.notionInfo || { connected: false };
+  });
   const [notionPages, setNotionPages] = useState<NotionPageItem[]>([]);
   const [loadingPages, setLoadingPages] = useState(false);
+  const hasLoadedRef = useRef(false);
+  const initialRef = useRef<UserPreferences | null>(initial);
+  initialRef.current = initial;
 
   // Calculate dirty state
   const dirty = !initial || JSON.stringify(preferences) !== JSON.stringify(initial);
@@ -229,7 +305,7 @@ export function PreferencesPage({ session }: { session: Session }) {
     }, 3800);
   };
 
-  // Fetch Notion connection info
+  // Fetch Notion connection info on-demand (e.g. after OAuth popup)
   async function fetchNotionStatus() {
     const targetApiBase = getApiBase();
     try {
@@ -239,9 +315,7 @@ export function PreferencesPage({ session }: { session: Session }) {
       if (res.ok) {
         const info = (await res.json()) as NotionConnectionInfo;
         setNotionInfo(info);
-        if (info.connected) {
-          void fetchNotionPages();
-        }
+        writePreferencesCache(session.user.id, preferences, info);
         return info;
       }
     } catch (err) {
@@ -250,12 +324,27 @@ export function PreferencesPage({ session }: { session: Session }) {
     return null;
   }
 
-  // Load preferences from backend
+  // Load preferences & integrations from backend in ONE consolidated call (stale-while-revalidate)
   useEffect(() => {
+    if (hasLoadedRef.current) return;
+    hasLoadedRef.current = true;
     let active = true;
 
     async function loadData() {
-      setLoading(true);
+      const cached = readPreferencesCache(session.user.id);
+      const isFresh = cached && Date.now() - cached.cachedAt < PREFERENCES_CACHE_TTL_MS;
+
+      // If fresh cached data exists, render instantly without hitting the API
+      if (isFresh) {
+        if (active) setLoading(false);
+        return;
+      }
+
+      // If no cached data exists at all, show loading spinner
+      if (!cached) {
+        setLoading(true);
+      }
+
       const targetApiBase = getApiBase();
       try {
         const res = await fetch(`${targetApiBase}/auth/me`, {
@@ -264,29 +353,38 @@ export function PreferencesPage({ session }: { session: Session }) {
         if (res.ok) {
           const body = (await res.json()) as {
             preferences?: Partial<UserPreferences>;
+            integrations?: { notion?: NotionConnectionInfo };
           };
-          if (active && body.preferences) {
-            const loaded: UserPreferences = {
-              language: body.preferences.language || 'auto',
-              default_summary_type: (body.preferences.default_summary_type as SummaryStyle) || 'detailed',
-              default_export_format: body.preferences.default_export_format || 'markdown',
-              auto_open_youtube: body.preferences.auto_open_youtube ?? true,
-              default_tab: (body.preferences.default_tab as DefaultTab) || 'summary',
-              obsidian_vault_path: body.preferences.obsidian_vault_path || 'Knowledge/Noetix-Sync',
-              obsidian_timestamps: body.preferences.obsidian_timestamps ?? true,
-              obsidian_metadata: body.preferences.obsidian_metadata ?? true,
-              obsidian_tag_style: (body.preferences.obsidian_tag_style as TagStyle) || 'hyphenated',
-              ai_training_opt_out: body.preferences.ai_training_opt_out ?? true,
-              telemetry_sharing: body.preferences.telemetry_sharing ?? false,
-            };
-            setPreferences(loaded);
-            setInitial(loaded);
+          if (active) {
+            let loaded: UserPreferences = defaultPreferences;
+            if (body.preferences) {
+              loaded = {
+                language: body.preferences.language || 'auto',
+                default_summary_type: (body.preferences.default_summary_type as SummaryStyle) || 'detailed',
+                default_export_format: body.preferences.default_export_format || 'markdown',
+                auto_open_youtube: body.preferences.auto_open_youtube ?? true,
+                default_tab: (body.preferences.default_tab as DefaultTab) || 'summary',
+                obsidian_vault_path: body.preferences.obsidian_vault_path || 'Knowledge/Noetix-Sync',
+                obsidian_timestamps: body.preferences.obsidian_timestamps ?? true,
+                obsidian_metadata: body.preferences.obsidian_metadata ?? true,
+                obsidian_tag_style: (body.preferences.obsidian_tag_style as TagStyle) || 'hyphenated',
+                ai_training_opt_out: body.preferences.ai_training_opt_out ?? true,
+                telemetry_sharing: body.preferences.telemetry_sharing ?? false,
+              };
+              setPreferences((curr) => {
+                // If user has unsaved edits, do not clobber their in-progress form
+                const isDirty = initialRef.current && JSON.stringify(curr) !== JSON.stringify(initialRef.current);
+                return isDirty ? curr : loaded;
+              });
+              setInitial(loaded);
+            }
+            const loadedNotion = body.integrations?.notion || { connected: false };
+            if (body.integrations?.notion) {
+              setNotionInfo(loadedNotion);
+            }
+            writePreferencesCache(session.user.id, loaded, loadedNotion);
+            setCacheSize(computeClientCacheSize());
           }
-        }
-
-        // Load Notion connection info
-        if (active) {
-          await fetchNotionStatus();
         }
       } catch (err) {
         console.error('Failed to load preferences:', err);
@@ -297,22 +395,17 @@ export function PreferencesPage({ session }: { session: Session }) {
 
     void loadData();
 
-    // Auto-refresh Notion status on window focus or postMessage from popup
-    const onFocus = () => {
-      void fetchNotionStatus();
-    };
+    // Listen for postMessage from Notion OAuth popup
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === 'NOETIX_NOTION_CONNECTED') {
         void fetchNotionStatus();
         showToast('Notion workspace connected successfully!');
       }
     };
-    window.addEventListener('focus', onFocus);
     window.addEventListener('message', onMessage);
 
     return () => {
       active = false;
-      window.removeEventListener('focus', onFocus);
       window.removeEventListener('message', onMessage);
     };
   }, [session.access_token]);
@@ -383,8 +476,11 @@ export function PreferencesPage({ session }: { session: Session }) {
         headers: { Authorization: `Bearer ${session.access_token}` },
       });
       if (res.ok) {
-        setNotionInfo({ connected: false });
+        const disconnected: NotionConnectionInfo = { connected: false };
+        setNotionInfo(disconnected);
         setNotionPages([]);
+        writePreferencesCache(session.user.id, preferences, disconnected);
+        setCacheSize(computeClientCacheSize());
         showToast('Notion workspace disconnected.');
       }
     } catch {
@@ -406,11 +502,14 @@ export function PreferencesPage({ session }: { session: Session }) {
         body: JSON.stringify({ page_id: pageId }),
       });
       if (res.ok) {
-        setNotionInfo((curr) => ({
-          ...curr,
+        const updated: NotionConnectionInfo = {
+          ...notionInfo,
           target_page_id: pageId,
           target_page_name: selected?.title || 'Selected Page',
-        }));
+        };
+        setNotionInfo(updated);
+        writePreferencesCache(session.user.id, preferences, updated);
+        setCacheSize(computeClientCacheSize());
         showToast(`Notion export target set to "${selected?.title || 'page'}".`);
       }
     } catch {
@@ -429,7 +528,7 @@ export function PreferencesPage({ session }: { session: Session }) {
         }
       });
       sessionStorage.clear();
-      setCacheSize('0.0 KB (empty)');
+      setCacheSize(computeClientCacheSize());
       showToast('Local client cache cleared successfully.');
     } catch {
       showToast('Failed to clear cache.', 'error');
@@ -458,6 +557,8 @@ export function PreferencesPage({ session }: { session: Session }) {
       }
 
       setInitial(prefsToSave);
+      writePreferencesCache(session.user.id, prefsToSave, notionInfo);
+      setCacheSize(computeClientCacheSize());
 
       // Broadcast to extension if installed
       const targetExtId = getExtensionId();
@@ -492,9 +593,6 @@ export function PreferencesPage({ session }: { session: Session }) {
     showToast('Preferences reset to default values. Click Save to apply.');
   }
 
-  const avatarUrl = (session.user.user_metadata?.avatar_url as string | undefined) || '';
-  const userInitial = (session.user.email?.[0] || 'N').toUpperCase();
-
   return (
     <div className="pref-page">
       {/* Toast Notification */}
@@ -505,42 +603,25 @@ export function PreferencesPage({ session }: { session: Session }) {
         </div>
       )}
 
-      {/* Top Header */}
-      <header className="pref-topbar">
-        <button
-          type="button"
-          className="pref-back-btn"
-          onClick={() => {
-            if (window.history.length > 1) {
-              window.history.back();
-            } else {
-              window.location.assign('/');
-            }
-          }}
-        >
-          <ArrowLeft size={16} />
-          <span>Back to Noetix</span>
-        </button>
-
-        <a href="/" className="pref-brand-logo" aria-label="Noetix home">
-          <img src={wordmark} alt="Noetix" />
-        </a>
-
-        <a
-          href="/account/billing"
-          className="pref-avatar"
-          title={session.user.email || 'My account'}
-        >
-          {avatarUrl && !avatarFailed ? (
-            <img src={avatarUrl} alt="" onError={() => setAvatarFailed(true)} />
-          ) : (
-            <span>{userInitial}</span>
-          )}
-        </a>
-      </header>
-
       {/* Main Content Area without left sidebar */}
       <main className="pref-container">
+        <div className="pref-breadcrumb">
+          <button
+            type="button"
+            className="pref-back-btn"
+            onClick={() => {
+              if (window.history.length > 1) {
+                window.history.back();
+              } else {
+                window.location.assign('/');
+              }
+            }}
+          >
+            <ArrowLeft size={15} />
+            <span>Back to Noetix</span>
+          </button>
+        </div>
+
         {/* Header Title & Sync Pill */}
         <div className="pref-header">
           <div>
@@ -844,9 +925,9 @@ export function PreferencesPage({ session }: { session: Session }) {
                         onChange={(pageId) => void handleSetNotionTarget(pageId)}
                       />
                     ) : (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span style={{ fontSize: 12, color: '#737686' }}>
-                          {notionInfo.target_page_name ? `Target: ${notionInfo.target_page_name}` : 'No pages found in workspace.'}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 14px', background: '#f6f3ee', borderRadius: 8, border: '1px solid #e5e2dd' }}>
+                        <span style={{ fontSize: 13, color: '#1c1c19', fontWeight: 500 }}>
+                          {notionInfo.target_page_name ? `Destination: ${notionInfo.target_page_name}` : 'No destination page selected'}
                         </span>
                         <button
                           type="button"
@@ -854,7 +935,7 @@ export function PreferencesPage({ session }: { session: Session }) {
                           onClick={() => void fetchNotionPages()}
                           style={{ padding: '4px 10px' }}
                         >
-                          <RefreshCw size={12} /> Refresh pages
+                          <RefreshCw size={12} /> Select destination page
                         </button>
                       </div>
                     )}

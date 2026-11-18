@@ -27,6 +27,10 @@
   padding: 0 max(24px, calc((100vw - 1100px) / 2));
 }
 
+.pref-breadcrumb {
+  margin-bottom: 20px;
+}
+
 .pref-back-btn {
   display: inline-flex;
   align-items: center;
