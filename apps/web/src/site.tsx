@@ -61,11 +61,26 @@ function Brand({ compact = false }: { compact?: boolean }) {
   return <a className={`brand${compact ? ' brand-compact' : ''}`} href="/" aria-label="Noetix home"><img src={compact ? appIcon : wordmark} alt="Noetix"/></a>;
 }
 
+function UserNavAvatar({ avatarUrl, userInitial }: { avatarUrl?: string; userInitial: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!avatarUrl || failed) {
+    return <span className="nav-user-initial">{userInitial}</span>;
+  }
+  return (
+    <img
+      src={avatarUrl}
+      alt=""
+      className="nav-user-avatar"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 function Navigation({ session, currentPath }: { session: Session | null; currentPath?: string }) {
   const avatarUrl = session?.user?.user_metadata?.avatar_url as string | undefined;
   const userInitial = (session?.user?.email?.[0] || 'N').toUpperCase();
 
-  return <header className="site-header"><div className="nav wrap"><Brand/><nav aria-label="Main navigation"><a href="/#features">Features</a><a href="/#how-it-works">How It Works</a><a href="/pricing" className={currentPath === '/pricing' ? 'active' : ''} aria-current={currentPath === '/pricing' ? 'page' : undefined}>Pricing</a></nav><div className="nav-actions">{session && <a className={`nav-preferences${currentPath === '/account/preferences' ? ' active' : ''}`} href="/account/preferences" aria-current={currentPath === '/account/preferences' ? 'page' : undefined}><Settings2 size={15}/>Preferences</a>}<a className={`nav-signin${currentPath === '/account/billing' || currentPath === '/login' ? ' active' : ''}`} href={session ? '/account/billing' : '/login'}>{session ? <span className="nav-user-badge">{avatarUrl ? <img src={avatarUrl} alt="" className="nav-user-avatar"/> : <span className="nav-user-initial">{userInitial}</span>}<span>My account</span></span> : 'Sign In'}</a><a className="button button-primary nav-cta" href={storeUrl || '#pricing'}>{storeUrl ? 'Get Started' : 'Explore Noetix'}<ArrowRight size={15}/></a></div></div></header>;
+  return <header className="site-header"><div className="nav wrap"><Brand/><nav aria-label="Main navigation"><a href="/#features">Features</a><a href="/#how-it-works">How It Works</a><a href="/pricing" className={currentPath === '/pricing' ? 'active' : ''} aria-current={currentPath === '/pricing' ? 'page' : undefined}>Pricing</a></nav><div className="nav-actions">{session && <a className={`nav-preferences${currentPath === '/account/preferences' ? ' active' : ''}`} href="/account/preferences" aria-current={currentPath === '/account/preferences' ? 'page' : undefined}><Settings2 size={15}/>Preferences</a>}<a className={`nav-signin${currentPath === '/account/billing' || currentPath === '/login' ? ' active' : ''}`} href={session ? '/account/billing' : '/login'}>{session ? <span className="nav-user-badge"><UserNavAvatar avatarUrl={avatarUrl} userInitial={userInitial}/><span>My account</span></span> : 'Sign In'}</a><a className="button button-primary nav-cta" href={storeUrl || '#pricing'}>{storeUrl ? 'Get Started' : 'Explore Noetix'}<ArrowRight size={15}/></a></div></div></header>;
 }
 
 function ProductPreview() {

@@ -87,6 +87,28 @@ export default defineBackground(() => {
       });
       return true;
     }
+    if (message.type === 'NOETIX_NOTION_STATUS_CHANGED') {
+      const payload = message as { userId?: unknown; notion?: Record<string, unknown> };
+      if (typeof payload.userId !== 'string') return false;
+      const profileKey = `noetix.authMeProfile.v1.${encodeURIComponent(payload.userId)}`;
+      void chrome.storage.local.get(profileKey).then((stored) => {
+        const profile = stored[profileKey] as Record<string, unknown> | undefined;
+        if (profile && typeof profile === 'object') {
+          profile.integrations = { ...(profile.integrations as Record<string, unknown> || {}), notion: payload.notion };
+          profile.cachedAt = Date.now();
+          return chrome.storage.local.set({ [profileKey]: profile });
+        }
+        return chrome.storage.local.remove(profileKey);
+      }).then(() => {
+        chrome.runtime.sendMessage({
+          type: 'NOETIX_NOTION_STATUS_CHANGED',
+          userId: payload.userId,
+          notion: payload.notion,
+        }).catch(() => undefined);
+        sendResponse({ ok: true });
+      });
+      return true;
+    }
     if (message.type !== 'NOETIX_AUTH_SUCCESS') return false;
     const payload = message as { accessToken?: unknown; refreshToken?: unknown; destination?: unknown; contentType?: unknown };
     if (typeof payload.accessToken !== 'string' || typeof payload.refreshToken !== 'string') return false;

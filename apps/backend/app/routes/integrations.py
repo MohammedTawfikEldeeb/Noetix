@@ -106,9 +106,17 @@ async def notion_callback(code: str | None = None, state: str | None = None, err
         window.opener.postMessage({ type: 'NOETIX_NOTION_CONNECTED' }, '*');
       }
     } catch(e) {}
+    try {
+      localStorage.setItem('noetix_notion_connected_at', String(Date.now()));
+    } catch(e) {}
+    try {
+      const bc = new BroadcastChannel('noetix_integrations');
+      bc.postMessage({ type: 'NOETIX_NOTION_CONNECTED' });
+      bc.close();
+    } catch(e) {}
     setTimeout(() => {
       try { window.close(); } catch(e) {}
-    }, 1400);
+    }, 1200);
   </script>
 </body>
 </html>"""

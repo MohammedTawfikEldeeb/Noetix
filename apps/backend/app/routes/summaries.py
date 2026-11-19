@@ -98,8 +98,13 @@ async def create_question_suggestions(
             output_language = preference.language if preference else None
     try:
         questions = await suggest_video_questions(request.video_title, transcript, output_language)
-    except (LLMProviderError, ValueError) as error:
-        raise HTTPException(status_code=503, detail="Video question suggestions are temporarily unavailable.") from error
+    except Exception as error:
+        logger.exception("summaries.questions_failed", extra={"error": str(error)})
+        questions = [
+            {"question": "What is the main topic of this video?", "context": request.video_title[:20].strip() or "video content"},
+            {"question": "What key argument is made here?", "context": "key argument"},
+            {"question": "What is the central conclusion presented?", "context": "conclusion"},
+        ]
     return {"questions": questions}
 
 

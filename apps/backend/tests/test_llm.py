@@ -91,3 +91,45 @@ async def test_sovereigneg_stream_chat_success():
                 async for chunk in provider.stream_chat([{"role": "user", "content": "Hello"}]):
                     result.append(chunk)
                 assert "".join(result) == "Hello from SovereignEG!"
+
+
+@pytest.mark.asyncio
+async def test_suggest_video_questions_with_thinking_tags():
+    from app.services.summaries import suggest_video_questions
+
+    mock_provider = AsyncMock()
+
+    async def mock_stream(messages):
+        yield "<think>Let me analyze the transcript and formulate 3 questions.</think>"
+        yield '{"questions":[{"question":"What is quantum computing?","context":"quantum computing"},{"question":"How do qubits differ from bits?","context":"qubits differ from bits"},{"question":"What is superposition in physics?","context":"superposition in physics"}]}'
+
+    mock_provider.stream_chat = mock_stream
+
+    with patch("app.services.summaries.get_llm_provider", return_value=mock_provider):
+        transcript = [
+            {"text": "In this video we talk about quantum computing and how qubits differ from bits and superposition in physics."}
+        ]
+        questions = await suggest_video_questions("Quantum Physics Intro", transcript)
+        assert len(questions) == 3
+        assert questions[0]["question"] == "What is quantum computing?"
+        assert questions[0]["context"] == "quantum computing"
+        assert all(q["question"].endswith("?") for q in questions)
+
+
+@pytest.mark.asyncio
+async def test_suggest_video_questions_fallback_on_unparseable_output():
+    from app.services.summaries import suggest_video_questions
+
+    mock_provider = AsyncMock()
+
+    async def mock_stream(messages):
+        yield "I cannot generate JSON today, sorry!"
+
+    mock_provider.stream_chat = mock_stream
+
+    with patch("app.services.summaries.get_llm_provider", return_value=mock_provider):
+        transcript = [{"text": "Machine learning models require training data to generalize well."}]
+        questions = await suggest_video_questions("Machine Learning", transcript)
+        assert len(questions) == 3
+        assert all(q["question"].endswith("?") for q in questions)
+        assert all(isinstance(q["context"], str) and len(q["context"]) > 0 for q in questions)

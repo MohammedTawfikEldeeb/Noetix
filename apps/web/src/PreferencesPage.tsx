@@ -319,6 +319,17 @@ export function PreferencesPage({ session }: { session: Session }) {
         const info = (await res.json()) as NotionConnectionInfo;
         setNotionInfo(info);
         writePreferencesCache(session.user.id, preferences, info);
+        if (info.connected) {
+          void fetchNotionPages();
+        }
+        const targetExtId = getExtensionId();
+        if (targetExtId && window.chrome?.runtime?.sendMessage) {
+          window.chrome.runtime.sendMessage(targetExtId, {
+            type: 'NOETIX_NOTION_STATUS_CHANGED',
+            userId: session.user.id,
+            notion: info,
+          }).catch(() => undefined);
+        }
         return info;
       }
     } catch (err) {
@@ -337,8 +348,8 @@ export function PreferencesPage({ session }: { session: Session }) {
       const cached = readPreferencesCache(session.user.id);
       const isFresh = cached && Date.now() - cached.cachedAt < PREFERENCES_CACHE_TTL_MS;
 
-      // If fresh cached data exists, render instantly without hitting the API
-      if (isFresh) {
+      // If cached data exists and notion is connected, render immediately
+      if (isFresh && cached?.notionInfo?.connected) {
         if (active) setLoading(false);
         return;
       }
@@ -410,9 +421,39 @@ export function PreferencesPage({ session }: { session: Session }) {
     };
     window.addEventListener('message', onMessage);
 
+    // Cross-tab broadcast channel for OAuth completions
+    let bc: BroadcastChannel | null = null;
+    try {
+      bc = new BroadcastChannel('noetix_integrations');
+      bc.onmessage = (event) => {
+        if (event.data?.type === 'NOETIX_NOTION_CONNECTED') {
+          void fetchNotionStatus();
+          showToast('Notion workspace connected successfully!');
+        }
+      };
+    } catch {}
+
+    // Storage event for cross-window notifications
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === 'noetix_notion_connected_at') {
+        void fetchNotionStatus();
+        showToast('Notion workspace connected successfully!');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+
+    // Window focus recheck when returning from auth popup
+    const onFocus = () => {
+      void fetchNotionStatus();
+    };
+    window.addEventListener('focus', onFocus);
+
     return () => {
       active = false;
       window.removeEventListener('message', onMessage);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', onFocus);
+      if (bc) bc.close();
     };
   }, [session.access_token]);
 
@@ -457,14 +498,20 @@ export function PreferencesPage({ session }: { session: Session }) {
         const popup = window.open(data.authorize_url, 'NoetixNotionOAuth', 'width=600,height=750');
         // Auto-poll connection status while the user connects
         let attempts = 0;
+        let postCloseChecks = 0;
         const interval = setInterval(async () => {
           attempts += 1;
           const info = await fetchNotionStatus();
-          if (info?.connected || popup?.closed || attempts > 40) {
+          if (info?.connected) {
             clearInterval(interval);
-            if (info?.connected) {
-              showToast(`Connected to ${info.workspace_name || 'Notion Workspace'}!`);
-            }
+            showToast(`Connected to ${info.workspace_name || 'Notion Workspace'}!`);
+            return;
+          }
+          if (popup?.closed) {
+            postCloseChecks += 1;
+          }
+          if (postCloseChecks >= 6 || attempts >= 45) {
+            clearInterval(interval);
           }
         }, 1500);
       }

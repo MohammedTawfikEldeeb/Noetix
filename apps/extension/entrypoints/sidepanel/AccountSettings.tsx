@@ -76,18 +76,63 @@ export function AccountSettings({
 
   useEffect(() => {
     let cancelled = false;
+
+    // Immediately hydrate from chrome.storage.local if available to prevent flash of loading
+    if (userId && !cachedProfile) {
+      const storageKey = `noetix.authMeProfile.v1.${encodeURIComponent(userId)}`;
+      void chrome.storage.local.get(storageKey).then((stored) => {
+        const saved = stored[storageKey] as { integrations?: { notion?: NotionState & { pages?: NotionPage[] } } } | undefined;
+        if (saved && !cancelled && saved.integrations?.notion) {
+          const notionData = saved.integrations.notion;
+          setNotion({
+            connected: Boolean(notionData.connected),
+            workspace_name: notionData.workspace_name || undefined,
+            target_page_id: notionData.target_page_id || null,
+            target_page_name: notionData.target_page_name || null,
+          });
+          if (Array.isArray(notionData.pages)) {
+            setPages(notionData.pages);
+          }
+          setLoading(false);
+        }
+      });
+    }
+
     void loadNotion().finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+
+    // Auto-check connection when user returns to extension panel
+    const onFocus = () => {
+      void loadNotion(true);
+    };
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+    };
   }, [apiBase, userId]);
 
   useEffect(() => { setOutputLanguage(initialOutputLanguage); }, [initialOutputLanguage]);
 
   useEffect(() => {
     const handleRuntimeMessage = (msg: unknown) => {
-      const data = msg as { type?: string; preferences?: { language?: string } };
+      const data = msg as { type?: string; preferences?: { language?: string }; notion?: NotionState & { pages?: NotionPage[] } };
       if (data?.type === 'NOETIX_PREFERENCES_CHANGED' && typeof data.preferences?.language === 'string') {
         setOutputLanguage(data.preferences.language);
         onOutputLanguageChange(data.preferences.language);
+      }
+      if (data?.type === 'NOETIX_NOTION_STATUS_CHANGED') {
+        if (data.notion) {
+          setNotion({
+            connected: Boolean(data.notion.connected),
+            workspace_name: data.notion.workspace_name || undefined,
+            target_page_id: data.notion.target_page_id || null,
+            target_page_name: data.notion.target_page_name || null,
+          });
+          if (Array.isArray(data.notion.pages)) setPages(data.notion.pages);
+          setLoading(false);
+        }
+        void loadNotion(true);
       }
     };
     chrome.runtime.onMessage.addListener(handleRuntimeMessage);
@@ -175,7 +220,10 @@ export function AccountSettings({
             <button className="settings-secondary" onClick={() => void withBusy(() => loadNotion(true))} disabled={busy}><RefreshCw size={13}/>Refresh pages</button>
           </> : <>
             <p className="settings-help">Connect Notion to send your video notes and summaries to a page you choose.</p>
-            <button className="settings-primary settings-notion-connect" onClick={() => void connectNotion()} disabled={busy}><ExternalLink size={14}/>Connect Notion</button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="settings-primary settings-notion-connect" onClick={() => void connectNotion()} disabled={busy}><ExternalLink size={14}/>Connect Notion</button>
+              <button className="settings-secondary" onClick={() => void withBusy(() => loadNotion(true))} disabled={busy}><RefreshCw size={13}/>Check status</button>
+            </div>
           </>}
         </section>
 

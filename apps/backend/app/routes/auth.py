@@ -187,7 +187,10 @@ async def get_me(
     if notion_connection is not None:
         try:
             payload: dict[str, object] = {"filter": {"property": "object", "value": "page"}, "page_size": 100}
-            result = await notion_request(decrypt_token(notion_connection.encrypted_access_token), "POST", "search", payload=payload)
+            result = await asyncio.wait_for(
+                notion_request(decrypt_token(notion_connection.encrypted_access_token), "POST", "search", payload=payload),
+                timeout=4.0,
+            )
             notion_data["pages"] = [
                 {"id": str(page["id"]), "title": page_title(page), "url": str(page.get("url", ""))}
                 for page in result.get("results", [])

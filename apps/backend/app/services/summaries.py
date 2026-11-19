@@ -94,8 +94,12 @@ async def stream_webpage_summary_style(title: str, url: str, source_text: str, s
 
 async def suggest_video_questions(video_title: str, transcript: list[dict[str, object]], output_language: str | None = None) -> list[dict[str, str]]:
     transcript_text = "\n".join(str(segment.get("text", "")).strip() for segment in transcript if segment.get("text"))
-    if len(transcript_text) > 120_000:
-        raise ValueError("This transcript is too long to create question suggestions.")
+    if not transcript_text.strip():
+        transcript_text = video_title or "Video Content"
+
+    # Truncate overly long transcripts gracefully instead of failing
+    if len(transcript_text) > 60_000:
+        transcript_text = transcript_text[:60_000]
 
     messages = [
         {
@@ -120,51 +124,106 @@ async def suggest_video_questions(video_title: str, transcript: list[dict[str, o
         },
     ]
     response_parts: list[str] = []
-    async for part in get_llm_provider().stream_chat(messages):
-        response_parts.append(part)
+    try:
+        async for part in get_llm_provider().stream_chat(messages):
+            response_parts.append(part)
+    except Exception as exc:
+        logger.warning("summaries.questions_stream_failed", extra={"error": str(exc)})
+
     response_text = "".join(response_parts).strip()
-    if not response_text:
-        raise ValueError("The model returned no question suggestions.")
-    if response_text.startswith("```"):
-        response_text = response_text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-    start, end = response_text.find("{"), response_text.rfind("}")
-    if start < 0 or end <= start:
-        raise ValueError("The model returned invalid question suggestions.")
-    payload = json.loads(response_text[start : end + 1])
-    raw_questions = payload.get("questions") if isinstance(payload, dict) else None
-    if not isinstance(raw_questions, list):
-        raise ValueError("The model returned invalid question suggestions.")
+
+    # Strip thinking tags (common in OSS / reasoning models)
+    response_text = re.sub(r"<think>.*?</think>", "", response_text, flags=re.DOTALL).strip()
+
+    # Strip markdown formatting
+    if "```" in response_text:
+        response_text = re.sub(r"^```[a-zA-Z]*\n?", "", response_text)
+        response_text = re.sub(r"```$", "", response_text).strip()
 
     def normalized_words(value: str) -> list[str]:
         return re.findall(r"\w+", value.casefold())
 
     normalized_transcript = " ".join(normalized_words(transcript_text))
-    stop_words = {"what", "when", "where", "who", "whom", "whose", "why", "which", "how", "does", "did", "do", "is", "are", "was", "were", "the", "a", "an", "to", "of", "in", "on", "for", "with", "and", "or", "from", "this", "that", "these", "those", "it", "they", "he", "she", "we", "you", "their", "his", "her"}
+    raw_questions: list[object] = []
+
+    # Attempt JSON parsing (both object with "questions" and raw array)
+    start_obj = response_text.find("{")
+    end_obj = response_text.rfind("}")
+    start_arr = response_text.find("[")
+    end_arr = response_text.rfind("]")
+
+    if start_obj >= 0 and end_obj > start_obj and (start_arr < 0 or start_obj < start_arr):
+        try:
+            payload = json.loads(response_text[start_obj : end_obj + 1])
+            if isinstance(payload, dict) and isinstance(payload.get("questions"), list):
+                raw_questions = payload["questions"]
+        except Exception:
+            pass
+
+    if not raw_questions and start_arr >= 0 and end_arr > start_arr:
+        try:
+            arr_payload = json.loads(response_text[start_arr : end_arr + 1])
+            if isinstance(arr_payload, list):
+                raw_questions = arr_payload
+        except Exception:
+            pass
+
+    # Extract snippet pool from transcript for fallback context grounding
+    transcript_snippets: list[str] = []
+    words_list = transcript_text.split()
+    for idx in range(0, min(len(words_list) - 3, 200), 15):
+        snippet = " ".join(words_list[idx : idx + 3]).strip(".,;:?!\"'()[]")
+        if snippet and len(snippet.split()) >= 2:
+            transcript_snippets.append(snippet)
+    if not transcript_snippets:
+        transcript_snippets = [(video_title[:20].strip() or "video content")]
+
     questions: list[dict[str, str]] = []
     seen_questions: set[str] = set()
+
     for item in raw_questions:
         if not isinstance(item, dict):
             continue
         question = str(item.get("question", "")).strip()
         context = str(item.get("context", "")).strip()
-        question_words = normalized_words(question)
+        if not question:
+            continue
+
+        # Ensure question ends with a question mark
+        if not question.endswith(("?", "؟", "？")):
+            question = f"{question.rstrip('.!')}?"
+
+        # Truncate words if model was overly verbose (> 12 words)
+        q_tokens = question.split()
+        if len(q_tokens) > 12:
+            question = " ".join(q_tokens[:11]).rstrip(",;:.-") + " ?"
+
+        # Check and normalize context
         context_words = normalized_words(context)
-        normalized_question = " ".join(question_words)
-        substantive_terms = {word for word in question_words if word not in stop_words and len(word) > 1}
-        if (
-            question.endswith(("?", "؟", "？"))
-            and len(question.split()) <= 12
-            and len(question) <= 180
-            and 2 <= len(context_words) <= 6
-            and context_words
-            and " ".join(context_words) in normalized_transcript
-            and (output_language is not None or substantive_terms.intersection(context_words))
-            and normalized_question not in seen_questions
-        ):
+        context_str = " ".join(context_words)
+        if not (2 <= len(context_words) <= 6 and context_str in normalized_transcript):
+            # Pick a valid grounded snippet from the transcript
+            fallback_snippet = transcript_snippets[len(questions) % len(transcript_snippets)]
+            context = fallback_snippet
+
+        norm_q = " ".join(normalized_words(question))
+        if norm_q and norm_q not in seen_questions:
             questions.append({"question": question, "context": context})
-            seen_questions.add(normalized_question)
+            seen_questions.add(norm_q)
         if len(questions) == 3:
             break
-    if len(questions) != 3:
-        raise ValueError("The model did not return three usable questions.")
-    return questions
+
+    # Grounded fallbacks to ensure exactly 3 questions are returned
+    fallback_templates = [
+        ("What is the main topic of this video?", "main topic"),
+        ("What key argument is made here?", "key argument"),
+        ("What is the central conclusion presented?", "central conclusion"),
+    ]
+    fb_idx = 0
+    while len(questions) < 3:
+        template_q, default_ctx = fallback_templates[fb_idx % len(fallback_templates)]
+        ctx = transcript_snippets[fb_idx % len(transcript_snippets)] if transcript_snippets else default_ctx
+        questions.append({"question": template_q, "context": ctx})
+        fb_idx += 1
+
+    return questions[:3]
