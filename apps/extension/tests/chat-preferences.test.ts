@@ -152,3 +152,17 @@ describe('preferences', () => {
     expect((await readPreferencesSnapshot(USER))?.preferences.language).toBe('auto');
   });
 });
+
+describe('regional Arabic output languages', () => {
+  it('accepts Saudi and Egyptian Arabic as valid preferences', () => {
+    expect(normalizePreferences({ language: 'ar-SA' }).language).toBe('ar-SA');
+    expect(normalizePreferences({ language: 'ar-EG' }).language).toBe('ar-EG');
+    expect(normalizePreferences({ language: 'ar-XX' }).language).toBe('auto');
+  });
+
+  it('offers every accepted language in the dropdown, and only those', async () => {
+    const { LANGUAGE_OPTIONS } = await import('../features/preferences/utils/language-options');
+    const { OUTPUT_LANGUAGES } = await import('../features/preferences/services/preferences.storage');
+    expect(LANGUAGE_OPTIONS.map((option) => option.value).sort()).toEqual([...OUTPUT_LANGUAGES].sort());
+  });
+});

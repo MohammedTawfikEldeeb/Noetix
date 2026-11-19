@@ -1,6 +1,10 @@
 OUTPUT_LANGUAGES: dict[str, str] = {
     "en": "English",
     "ar": "Arabic",
+    # Regional variants. The name is spliced into "Respond entirely in {name}", so it
+    # states the dialect and script explicitly instead of relying on the model to guess.
+    "ar-SA": "Saudi Arabic (the Saudi colloquial dialect, written in Arabic script)",
+    "ar-EG": "Egyptian Arabic (the Egyptian colloquial dialect, written in Arabic script)",
     "es": "Spanish",
     "fr": "French",
     "de": "German",

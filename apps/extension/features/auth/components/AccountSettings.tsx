@@ -7,6 +7,7 @@ import {
   updateCachedNotionTarget,
   updatePreferences,
 } from '../../preferences/services/preferences.service';
+import { LanguageSelect } from '../../preferences/components/LanguageSelect';
 import { OUTPUT_LANGUAGES } from '../../preferences/services/preferences.storage';
 import type { OutputLanguage } from '../../preferences/types/preferences.types';
 
@@ -19,20 +20,6 @@ type NotionState = {
 
 type NotionPage = { id: string; title: string; url?: string };
 const webAppUrl = ((import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || 'https://noetix.app').replace(/\/$/, '');
-
-const outputLanguages = [
-  { value: 'auto', label: 'Match the video' },
-  { value: 'en', label: 'English' },
-  { value: 'ar', label: 'العربية' },
-  { value: 'es', label: 'Español' },
-  { value: 'fr', label: 'Français' },
-  { value: 'de', label: 'Deutsch' },
-  { value: 'pt', label: 'Português' },
-  { value: 'hi', label: 'हिन्दी' },
-  { value: 'ja', label: '日本語' },
-  { value: 'ko', label: '한국어' },
-  { value: 'zh', label: '中文' },
-];
 
 async function readError(response: Response) {
   const body = (await response.json().catch(() => null)) as { detail?: string } | null;
@@ -188,18 +175,7 @@ export function AccountSettings({
             Choose what language summaries and assistant answers are generated in.
           </p>
           <div className="language-selector-wrap">
-            <select
-              className="settings-select"
-              value={outputLanguage}
-              onChange={(e) => void handleLanguageSelect(e.target.value)}
-              disabled={languageSaving}
-            >
-              {outputLanguages.map((lang) => (
-                <option key={lang.value} value={lang.value}>
-                  {lang.label}
-                </option>
-              ))}
-            </select>
+            <LanguageSelect value={outputLanguage} disabled={languageSaving} onChange={(code) => void handleLanguageSelect(code)} />
           </div>
         </section>
 

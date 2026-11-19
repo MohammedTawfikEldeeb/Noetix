@@ -15,7 +15,7 @@ import type {
  * dependencies so the background worker can use it for web-app pushes.
  */
 
-export const OUTPUT_LANGUAGES: readonly OutputLanguage[] = ['auto', 'en', 'ar', 'es', 'fr', 'de', 'pt', 'hi', 'ja', 'ko', 'zh'];
+export const OUTPUT_LANGUAGES: readonly OutputLanguage[] = ['auto', 'en', 'ar', 'ar-SA', 'ar-EG', 'es', 'fr', 'de', 'pt', 'hi', 'ja', 'ko', 'zh'];
 const SUMMARY_TYPES: readonly SummaryType[] = ['quick', 'detailed', 'transcript'];
 const EXPORT_FORMATS: readonly ExportFormat[] = ['markdown', 'txt', 'obsidian', 'notion'];
 const DEFAULT_TABS: readonly DefaultTab[] = ['summary', 'transcript', 'notes', 'chat'];

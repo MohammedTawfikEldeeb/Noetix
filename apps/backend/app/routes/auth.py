@@ -38,7 +38,7 @@ class DeleteAccountRequest(BaseModel):
 
 
 class OutputLanguagePreference(BaseModel):
-    language: Literal["auto", "en", "ar", "es", "fr", "de", "pt", "hi", "ja", "ko", "zh"] | None = None
+    language: Literal["auto", "en", "ar", "ar-SA", "ar-EG", "es", "fr", "de", "pt", "hi", "ja", "ko", "zh"] | None = None
     default_summary_type: Literal["quick", "detailed", "transcript"] | None = None
     default_export_format: Literal["markdown", "txt", "obsidian", "notion"] | None = None
     auto_open_youtube: bool | None = None

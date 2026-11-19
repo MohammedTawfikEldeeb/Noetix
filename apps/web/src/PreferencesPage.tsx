@@ -155,6 +155,8 @@ const languageOptions = [
   { value: 'auto', label: 'Auto-detect' },
   { value: 'en', label: 'English' },
   { value: 'ar', label: 'العربية' },
+  { value: 'ar-SA', label: 'العربية السعودية' },
+  { value: 'ar-EG', label: 'العربية المصرية' },
   { value: 'es', label: 'Español' },
   { value: 'fr', label: 'Français' },
   { value: 'de', label: 'Deutsch' },

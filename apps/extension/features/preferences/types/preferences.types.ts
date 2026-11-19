@@ -12,7 +12,7 @@ export interface NotionConnectionInfo {
   pages?: NotionPage[];
 }
 
-export type OutputLanguage = 'auto' | 'en' | 'ar' | 'es' | 'fr' | 'de' | 'pt' | 'hi' | 'ja' | 'ko' | 'zh';
+export type OutputLanguage = 'auto' | 'en' | 'ar' | 'ar-SA' | 'ar-EG' | 'es' | 'fr' | 'de' | 'pt' | 'hi' | 'ja' | 'ko' | 'zh';
 export type SummaryType = 'quick' | 'detailed' | 'transcript';
 export type ExportFormat = 'markdown' | 'txt' | 'obsidian' | 'notion';
 export type DefaultTab = 'summary' | 'transcript' | 'notes' | 'chat';
