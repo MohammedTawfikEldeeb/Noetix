@@ -179,19 +179,113 @@ function ExportMenu({ contentType, disabled, exporting, onExport }: {
   onExport: (destination: ExportDestination, contentType: ExportContentType) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  return <div className="export-menu">
-    <button className="export-trigger" type="button" aria-expanded={isOpen} onClick={() => setIsOpen((open) => !open)} disabled={disabled || exporting !== null}>
-      {exporting ? <span className="export-spinner"/> : <Download size={13}/>}<span>{exporting ? 'Exporting…' : 'Export'}</span><ChevronDown size={12}/>
-    </button>
-    {isOpen && <div className="export-options" role="menu">
-      <button type="button" role="menuitem" onClick={() => { setIsOpen(false); onExport('obsidian', contentType); }} disabled={exporting !== null}>
-        <Download size={13}/><span>Open in Obsidian</span>
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [placement, setPlacement] = useState<'bottom-left' | 'bottom-right' | 'top-left' | 'top-right'>('bottom-left');
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !menuRef.current) return;
+    const rect = menuRef.current.getBoundingClientRect();
+    const dropdownWidth = 195;
+    const spaceRight = window.innerWidth - rect.left;
+    const spaceBottom = window.innerHeight - rect.bottom;
+
+    const isHorizontalRight = spaceRight < dropdownWidth;
+    const isVerticalTop = spaceBottom < 135 && rect.top > 135;
+
+    if (isVerticalTop) {
+      setPlacement(isHorizontalRight ? 'top-right' : 'top-left');
+    } else {
+      setPlacement(isHorizontalRight ? 'bottom-right' : 'bottom-left');
+    }
+  }, [isOpen]);
+
+  return (
+    <div className="export-menu" ref={menuRef}>
+      <button
+        className="export-trigger"
+        type="button"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen((open) => !open)}
+        disabled={disabled || exporting !== null}
+        title="Export options"
+      >
+        {exporting ? <span className="export-spinner" /> : <Download size={13} />}
+        <span>{exporting ? 'Exporting…' : 'Export'}</span>
+        <ChevronDown size={12} className={`export-chevron ${isOpen ? 'is-open' : ''}`} />
       </button>
-      <button type="button" role="menuitem" onClick={() => { setIsOpen(false); onExport('notion', contentType); }} disabled={exporting !== null}>
-        <ExternalLink size={13}/><span>Save to Notion</span>
-      </button>
-    </div>}
-  </div>;
+
+      {isOpen && (
+        <div className={`export-options placement-${placement}`} role="menu" aria-label="Export options">
+          <div className="export-menu-header">Export to</div>
+          <button
+            type="button"
+            className="export-option-item"
+            role="menuitem"
+            onClick={() => {
+              setIsOpen(false);
+              onExport('obsidian', contentType);
+            }}
+            disabled={exporting !== null}
+          >
+            <div className="export-icon-wrap obsidian">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+              </svg>
+            </div>
+            <div className="export-text-wrap">
+              <span className="export-option-title">Obsidian</span>
+              <span className="export-option-desc">Markdown (.md)</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className="export-option-item"
+            role="menuitem"
+            onClick={() => {
+              setIsOpen(false);
+              onExport('notion', contentType);
+            }}
+            disabled={exporting !== null}
+          >
+            <div className="export-icon-wrap notion">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.55c-.42-.326-.98-.7-2.053-.606L3.107 1.97c-.466.046-.56.326-.373.513l1.725 1.725zm.84 3.73v13.57c0 .746.42 1.026 1.213.98l13.495-.793c.793-.047.886-.606.886-1.166V7.054c0-.56-.28-.84-.746-.793l-14.1 1.026c-.513.047-.748.28-.748.651zm12.368 1.4c.093.42 0 .84-.42.886l-.7.14v8.396c-.466.28-.933.42-1.353.42-.7 0-.933-.233-1.493-.933l-4.293-6.577v6.623l1.4.327c.093.42 0 .84-.42.886l-3.266.187c-.093-.42 0-.84.42-.886l.84-.187V9.76l-1.073-.14c-.093-.42 0-.84.42-.886l3.406-.233 4.48 6.717V9.434l-1.073-.14c-.094-.42 0-.84.42-.886l3.266-.187z" />
+              </svg>
+            </div>
+            <div className="export-text-wrap">
+              <span className="export-option-title">Notion</span>
+              <span className="export-option-desc">Save to workspace</span>
+            </div>
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function SummaryMarkdown({ text, onTimestamp, onRegenerate }: { text: string; onTimestamp?: (seconds: number) => void; onRegenerate?: () => void }) {
@@ -215,6 +309,7 @@ function VideoPanel({ session }: { session: Session | null }) {
   const [busy, setBusy] = useState(false);
   const [apiBase, setApiBase] = useState(configuredApiBase);
   const [activeTab, setActiveTab] = useState<PanelTab>('Summary');
+  const [isScrolled, setIsScrolled] = useState(false);
   const [thumbnailFallbacks, setThumbnailFallbacks] = useState<Record<string, number>>({});
   const [transcript, setTranscript] = useState<Segment[]>([]);
   const [transcriptLoaded, setTranscriptLoaded] = useState(false);
@@ -1480,15 +1575,25 @@ function VideoPanel({ session }: { session: Session | null }) {
   if (page?.type === 'unsupported') return <main className="shell webpage-shell"><header className="topbar"><strong>Noetix</strong></header><section className="webpage-heading"><span className="webpage-domain">PAGE ACCESS UNAVAILABLE</span><h1>This page can’t be opened in Noetix</h1><p>Noetix works on readable public webpages and YouTube. Browser settings pages, extension stores, and protected pages are restricted by Chrome.</p></section></main>;
   return <main className="shell">
     <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span><span className="topbar-context">{activeTab}</span></div><div className="topbar-tools"><button className="icon-button" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } const loginUrl = new URL('/login', `${noetixWebBase}/`); loginUrl.searchParams.set('handoff', '1'); void chrome.tabs.create({ url: loginUrl.toString() }); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
-    <nav className="tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => tab === 'Summary' ? void openSummary() : setActiveTab(tab)}><Icon size={14}/>{tab}</button>; })}</nav>
-    {activeTab === 'Summary' ? <section className="video-card"><div className="video-thumb"><img src={currentVideoThumbnail} alt={page ? `Thumbnail for ${displayVideoTitle(page.title)}` : 'YouTube video thumbnail'} onError={() => { if (currentVideoId) setThumbnailFallbacks((current) => { const failedCount = current[currentVideoId] ?? 0; return failedCount < 2 ? { ...current, [currentVideoId]: failedCount + 1 } : current; }); }}/><span className="video-source"><Play size={12} fill="currentColor"/> YouTube</span></div><div className="video-info"><h1>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}</h1><div className="video-meta"><span>{page ? (page.url.match(/^https?:\/\/([^/]+)/)?.[1]?.replace(/^www\./, '') ?? 'YouTube video') : 'YouTube video'}</span><span>•</span><span>{busy ? 'Processing video…' : page ? 'Ready to explore' : 'Open a video to get started'}</span></div></div></section> : activeTab === 'Chat' ? <section className="chat-video-context"><img src={currentVideoThumbnail} alt=""/><div><span>ABOUT THIS VIDEO</span><strong title={page ? displayVideoTitle(page.title) : 'Open a YouTube video'}>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}</strong></div><small>{transcript.length ? `${transcript.length} sections` : busy ? 'Getting ready' : 'YouTube'}</small></section> : <div className="video-context"><span className="sync-dot"/>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}<span className="context-status">{busy ? 'Processing…' : transcript.length ? `${transcript.length} transcript sections` : 'YouTube'}</span></div>}
+    <nav className="tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => { setIsScrolled(false); tab === 'Summary' ? void openSummary() : setActiveTab(tab); }}><Icon size={14}/>{tab}</button>; })}</nav>
+    {activeTab === 'Summary' ? <section className={`video-card ${isScrolled ? 'is-collapsed' : ''}`}><div className="video-thumb"><img src={currentVideoThumbnail} alt={page ? `Thumbnail for ${displayVideoTitle(page.title)}` : 'YouTube video thumbnail'} onError={() => { if (currentVideoId) setThumbnailFallbacks((current) => { const failedCount = current[currentVideoId] ?? 0; return failedCount < 2 ? { ...current, [currentVideoId]: failedCount + 1 } : current; }); }}/><span className="video-source"><Play size={10} fill="currentColor"/> YouTube</span></div><div className="video-info"><h1>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}</h1><div className="video-meta"><span>{page ? (page.url.match(/^https?:\/\/([^/]+)/)?.[1]?.replace(/^www\./, '') ?? 'YouTube video') : 'YouTube video'}</span><span>•</span><span>{busy ? 'Processing video…' : page ? 'Ready to explore' : 'Open a video to get started'}</span></div></div></section> : activeTab === 'Chat' ? <section className="chat-video-context"><img src={currentVideoThumbnail} alt=""/><div><span>ABOUT THIS VIDEO</span><strong title={page ? displayVideoTitle(page.title) : 'Open a YouTube video'}>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}</strong></div><small>{transcript.length ? `${transcript.length} sections` : busy ? 'Getting ready' : 'YouTube'}</small></section> : <div className="video-context"><span className="sync-dot"/>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}<span className="context-status">{busy ? 'Processing…' : transcript.length ? `${transcript.length} transcript sections` : 'YouTube'}</span></div>}
     {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
     {activeTab === 'Transcript' && <>
       <div className="transcript-tools"><label className="search-box"><Search size={15}/><input aria-label="Search transcript" placeholder="Search transcript" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)}/>{searchTerm && <button onClick={() => setSearchTerm('')}>×</button>}</label><ExportMenu contentType="transcript" disabled={!transcript.length} exporting={exporting} onExport={exportContent}/></div>
       <div className="chapter-row"><button onClick={() => setChapter(chapter === 'All chapters' ? 'Chapter 1' : 'All chapters')}>{chapter}<ChevronDown size={14}/></button><button className="tool-button" onClick={() => {setTranscript([]);setTranscriptLoaded(false);}} title="Reload transcript"><RotateCw size={14}/></button></div>
     </>}
     {showStatusCard && <section className="status-card"><span className="status-dot" />{apiPermissionRequired ? 'Allow Noetix to connect to the video service.' : status}{apiPermissionRequired && <button className="permission-action" onClick={() => void ensureOriginPermission(apiBase).then(() => { if (page) { setApiPermissionRequired(false); setTranscriptLoaded(false); void openSummary(); } }).catch((cause) => setStatus(cause instanceof Error ? cause.message : 'API access was not granted.'))}>Allow access</button>}</section>}
-    <section className={`content-view ${activeTab.toLowerCase()}`}>
+    <section
+      className={`content-view ${activeTab.toLowerCase()}`}
+      onScroll={(event) => {
+        const top = event.currentTarget.scrollTop;
+        if (top > 25 && !isScrolled) {
+          setIsScrolled(true);
+        } else if (top <= 8 && isScrolled) {
+          setIsScrolled(false);
+        }
+      }}
+    >
       {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p>{segment.text}</p><button className="segment-highlight" title="Save this passage as a highlight" onClick={() => void saveHighlight(segment)}><Sparkles size={12}/>Highlight</button></article>) : <div className="empty"><BookOpen size={24}/><h2>{transcriptLoaded ? 'Transcript unavailable' : 'Transcript will appear here'}</h2><p>{transcriptLoaded ? 'This video doesn’t have an accessible transcript yet.' : 'Your video is being prepared.'}</p></div>
        : activeTab === 'Summary' ? <div className="summary-live">
           <div className="summary-heading"><div><div className="eyebrow">VIDEO INSIGHTS</div><h2>Summary</h2></div></div>
@@ -1523,8 +1628,18 @@ function VideoPanel({ session }: { session: Session | null }) {
           <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" dir="auto" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form><p className="chat-helper">Answers are grounded in this video’s transcript.</p>
         </div>}
     </section>
-    <footer className="footer"><div className="footer-actions">{activeTab !== 'Notes' && <><ExportMenu contentType={activeTab === 'Transcript' ? 'transcript' : 'summary'} disabled={activeTab === 'Transcript' ? !transcript.length : !summary} exporting={exporting} onExport={exportContent}/><button className="footer-save" disabled={!contentId} onClick={() => setActiveTab('Notes')}><StickyNote size={14}/>Save</button></>}</div><span className="footer-state">{session ? (importingGuest ? 'Saving to account…' : 'Saved to account') : guestLocked ? 'Free video used' : 'One free video · Sign in to save'}</span></footer>
-    {settingsOpen && session && <AccountSettings apiBase={apiBase} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={(language) => {
+    <footer className="noetix-footer">
+      <div className="noetix-footer-brand">
+        <img src={brandMark} alt="" className="noetix-footer-logo" />
+        <span className="noetix-footer-name">Noetix</span>
+      </div>
+      <div className="noetix-footer-rights">
+        <span>© 2026 Noetix</span>
+        <span className="noetix-footer-dot">•</span>
+        <span>All rights reserved</span>
+      </div>
+    </footer>
+    {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={(language) => {
       setOutputLanguage(language);
       void saveOutputLanguage(session.user.id, language);
       setChatQuestionSuggestions([]);

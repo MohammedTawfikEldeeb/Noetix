@@ -17,6 +17,8 @@ from app.auth.rate_limit import limit_otp_requests
 from app.config.settings import settings
 from app.db.models import IntegrationConnection, Profile, RevokedAuthSession, UserPreference
 from app.db.session import get_user_session
+from app.services.integrations.notion_oauth import notion_request, page_title
+from app.services.integrations.token_crypto import decrypt_token
 
 logger = logging.getLogger("noetix.auth")
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -175,6 +177,25 @@ async def get_me(
         IntegrationConnection.provider == "notion",
         IntegrationConnection.status == "active",
     ))
+    notion_data: dict[str, object] = {
+        "connected": notion_connection is not None,
+        "workspace_name": notion_connection.workspace_name if notion_connection else None,
+        "target_page_id": notion_connection.target_page_id if notion_connection else None,
+        "target_page_name": notion_connection.target_page_name if notion_connection else None,
+        "pages": [],
+    }
+    if notion_connection is not None:
+        try:
+            payload: dict[str, object] = {"filter": {"property": "object", "value": "page"}, "page_size": 100}
+            result = await notion_request(decrypt_token(notion_connection.encrypted_access_token), "POST", "search", payload=payload)
+            notion_data["pages"] = [
+                {"id": str(page["id"]), "title": page_title(page), "url": str(page.get("url", ""))}
+                for page in result.get("results", [])
+                if isinstance(page, dict) and page.get("id")
+            ]
+        except Exception as e:
+            logger.warning("auth.me_notion_pages_failed", extra={"error": str(e)})
+
     return {
         "id": str(user.id),
         "display_name": profile.display_name,
@@ -194,12 +215,7 @@ async def get_me(
             "telemetry_sharing": preference.telemetry_sharing if preference and preference.telemetry_sharing is not None else False,
         },
         "integrations": {
-            "notion": {
-                "connected": notion_connection is not None,
-                "workspace_name": notion_connection.workspace_name if notion_connection else None,
-                "target_page_id": notion_connection.target_page_id if notion_connection else None,
-                "target_page_name": notion_connection.target_page_name if notion_connection else None,
-            }
+            "notion": notion_data,
         },
     }
 

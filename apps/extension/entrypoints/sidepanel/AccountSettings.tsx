@@ -1,22 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Check, ExternalLink, Languages, LogOut, RefreshCw, Settings2, X } from 'lucide-react';
 import { authenticatedFetch, supabase } from './auth';
+import { getAuthMeProfile, getCachedProfileSync, updateCachedNotionTarget } from './preferences';
 
 type NotionState = { connected: boolean; workspace_name?: string; target_page_id?: string | null; target_page_name?: string | null };
 type NotionPage = { id: string; title: string; url?: string };
 const webAppUrl = ((import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || 'https://noetix.app').replace(/\/$/, '');
-
-const NOTION_CACHE_KEY = 'noetix.cache.notion.v1';
-const NOTION_CACHE_TTL = 10 * 60 * 1000; // 10 minutes cache TTL
-
-interface CachedNotionData {
-  notion: NotionState;
-  pages: NotionPage[];
-  cachedAt: number;
-}
-
-let memoryNotionCache: CachedNotionData | null = null;
-let inFlightNotion: Promise<{ state: NotionState; pages: NotionPage[] }> | null = null;
 
 const outputLanguages = [
   { value: 'auto', label: 'Match the video' },
@@ -39,87 +28,57 @@ async function readError(response: Response) {
 
 export function AccountSettings({
   apiBase,
+  userId,
   initialOutputLanguage,
   onClose,
   onOutputLanguageChange,
 }: {
   apiBase: string;
+  userId?: string;
   initialOutputLanguage: string;
   onClose: () => void;
   onOutputLanguageChange: (language: string) => void;
 }) {
-  const [notion, setNotion] = useState<NotionState>(() => memoryNotionCache?.notion || { connected: false });
-  const [pages, setPages] = useState<NotionPage[]>(() => memoryNotionCache?.pages || []);
+  const cachedProfile = userId ? getCachedProfileSync(userId) : null;
+  const initialNotion = cachedProfile?.integrations?.notion;
+
+  const [notion, setNotion] = useState<NotionState>(() => ({
+    connected: Boolean(initialNotion?.connected),
+    workspace_name: initialNotion?.workspace_name || undefined,
+    target_page_id: initialNotion?.target_page_id || null,
+    target_page_name: initialNotion?.target_page_name || null,
+  }));
+  const [pages, setPages] = useState<NotionPage[]>(() => initialNotion?.pages || []);
   const [outputLanguage, setOutputLanguage] = useState(initialOutputLanguage);
-  const [loading, setLoading] = useState(() => !memoryNotionCache);
+  const [loading, setLoading] = useState(() => !cachedProfile);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
   async function loadNotion(force = false) {
-    if (!force && memoryNotionCache && Date.now() - memoryNotionCache.cachedAt < NOTION_CACHE_TTL) {
-      setNotion(memoryNotionCache.notion);
-      setPages(memoryNotionCache.pages);
+    if (!userId) return;
+    try {
+      const profile = await getAuthMeProfile(apiBase, userId, force);
+      const notionData = profile.integrations?.notion;
+      setNotion({
+        connected: Boolean(notionData?.connected),
+        workspace_name: notionData?.workspace_name || undefined,
+        target_page_id: notionData?.target_page_id || null,
+        target_page_name: notionData?.target_page_name || null,
+      });
+      setPages(notionData?.pages || []);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load settings.');
+    } finally {
       setLoading(false);
-      return;
     }
-
-    if (!force && !memoryNotionCache) {
-      const stored = await chrome.storage.local.get(NOTION_CACHE_KEY);
-      const cached = stored[NOTION_CACHE_KEY] as CachedNotionData | undefined;
-      if (cached && typeof cached.cachedAt === 'number' && Date.now() - cached.cachedAt < NOTION_CACHE_TTL) {
-        memoryNotionCache = cached;
-        setNotion(cached.notion);
-        setPages(cached.pages);
-        setLoading(false);
-        return;
-      }
-    }
-
-    if (inFlightNotion) {
-      const result = await inFlightNotion;
-      setNotion(result.state);
-      setPages(result.pages);
-      setLoading(false);
-      return;
-    }
-
-    inFlightNotion = (async () => {
-      const response = await authenticatedFetch(apiBase, '/integrations/notion');
-      if (!response.ok) throw new Error(await readError(response));
-      const state = await response.json() as NotionState;
-      let fetchedPages: NotionPage[] = [];
-      if (state.connected) {
-        const pagesResponse = await authenticatedFetch(apiBase, '/integrations/notion/pages');
-        if (pagesResponse.ok) {
-          fetchedPages = ((await pagesResponse.json()) as { items: NotionPage[] }).items || [];
-        }
-      }
-      const data: CachedNotionData = {
-        notion: state,
-        pages: fetchedPages,
-        cachedAt: Date.now(),
-      };
-      memoryNotionCache = data;
-      void chrome.storage.local.set({ [NOTION_CACHE_KEY]: data }).catch(() => undefined);
-      return { state, pages: fetchedPages };
-    })().finally(() => {
-      inFlightNotion = null;
-    });
-
-    const result = await inFlightNotion;
-    setNotion(result.state);
-    setPages(result.pages);
-    setLoading(false);
   }
 
   useEffect(() => {
     let cancelled = false;
-    void loadNotion().catch((cause) => {
-      if (!cancelled) setError(cause instanceof Error ? cause.message : 'Could not load settings.');
-    }).finally(() => { if (!cancelled) setLoading(false); });
+    void loadNotion().finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [apiBase]);
+  }, [apiBase, userId]);
 
   useEffect(() => { setOutputLanguage(initialOutputLanguage); }, [initialOutputLanguage]);
 
@@ -174,11 +133,9 @@ export function AccountSettings({
       });
       if (!response.ok) throw new Error(await readError(response));
       const result = await response.json() as { target_page_id: string; target_page_name: string };
-      const updated = { ...notion, connected: true, target_page_id: result.target_page_id, target_page_name: result.target_page_name };
-      setNotion(updated);
-      if (memoryNotionCache) {
-        memoryNotionCache = { ...memoryNotionCache, notion: updated, cachedAt: Date.now() };
-        void chrome.storage.local.set({ [NOTION_CACHE_KEY]: memoryNotionCache }).catch(() => undefined);
+      setNotion((current) => ({ ...current, connected: true, target_page_id: result.target_page_id, target_page_name: result.target_page_name }));
+      if (userId) {
+        await updateCachedNotionTarget(userId, result.target_page_id, result.target_page_name);
       }
       setNotice(`Exports will be saved to “${result.target_page_name}”.`);
     });
@@ -188,8 +145,6 @@ export function AccountSettings({
     await withBusy(async () => {
       try { await authenticatedFetch(apiBase, '/auth/logout', { method: 'POST' }); }
       finally {
-        memoryNotionCache = null;
-        void chrome.storage.local.remove(NOTION_CACHE_KEY).catch(() => undefined);
         await supabase.auth.signOut();
         onClose();
       }

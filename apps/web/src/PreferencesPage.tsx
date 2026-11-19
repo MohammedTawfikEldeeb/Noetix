@@ -44,6 +44,7 @@ export interface NotionConnectionInfo {
   workspace_name?: string;
   target_page_id?: string;
   target_page_name?: string;
+  pages?: NotionPageItem[];
 }
 
 export interface NotionPageItem {
@@ -289,7 +290,9 @@ export function PreferencesPage({ session }: { session: Session }) {
   const [notionInfo, setNotionInfo] = useState<NotionConnectionInfo>(() => {
     return cachedData?.notionInfo || { connected: false };
   });
-  const [notionPages, setNotionPages] = useState<NotionPageItem[]>([]);
+  const [notionPages, setNotionPages] = useState<NotionPageItem[]>(() => {
+    return cachedData?.notionInfo?.pages || [];
+  });
   const [loadingPages, setLoadingPages] = useState(false);
   const hasLoadedRef = useRef(false);
   const initialRef = useRef<UserPreferences | null>(initial);
@@ -381,6 +384,9 @@ export function PreferencesPage({ session }: { session: Session }) {
             const loadedNotion = body.integrations?.notion || { connected: false };
             if (body.integrations?.notion) {
               setNotionInfo(loadedNotion);
+              if (body.integrations.notion.pages) {
+                setNotionPages(body.integrations.notion.pages);
+              }
             }
             writePreferencesCache(session.user.id, loaded, loadedNotion);
             setCacheSize(computeClientCacheSize());

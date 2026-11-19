@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, Highlighter, MessageCircle, Send, StickyNote, WandSparkles, RefreshCw, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles } from 'lucide-react';
+import { FileText, Highlighter, MessageCircle, Send, StickyNote, WandSparkles, RefreshCw, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Check, Copy, Edit3, PenLine, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { authenticatedFetch } from './auth';
 import { readCachedVideo, writeCachedVideo, type CachedVideoSnapshot } from './videoCache';
 import { AccountSettings } from './AccountSettings';
 import brandWordmark from '../../../../assets/fullword_notix_withoutbackground.png';
-import { SummaryResponseCard } from './SummaryResponse';
+import { SummaryResponseCard, renderInlineMarkdown, containsArabic } from './SummaryResponse';
 import { ChatMessageRow, ChatThinkingRow } from './ChatMessage';
 
 type WebPage = { url: string; title: string; type: 'webpage' };
@@ -61,6 +61,114 @@ function readSse(response: Response, onDelta: (text: string) => void, onDone?: (
   })();
 }
 
+function WebPageNoteCard({
+  note,
+  onEdit,
+  onDelete,
+}: {
+  note: Note;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const isArabic = containsArabic(note.body);
+  const isAiNote = note.body.includes('**Main idea:**') || note.body.includes('**Useful detail:**') || /^\*\*.*?\*\*/.test(note.body);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(note.body);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch { /* Ignore */ }
+  };
+
+  const paragraphs = note.body.split(/\n\s*\n/).filter((p) => p.trim());
+
+  return (
+    <article
+      className="webpage-card note-item-card"
+      dir={isArabic ? 'rtl' : 'ltr'}
+      lang={isArabic ? 'ar' : undefined}
+    >
+      <div className="note-card-topbar">
+        <div className="note-card-badge-wrap">
+          {isAiNote ? (
+            <span className="note-type-badge ai">
+              <WandSparkles size={11} />
+              <span>AI Note</span>
+            </span>
+          ) : (
+            <span className="note-type-badge manual">
+              <StickyNote size={11} />
+              <span>Note</span>
+            </span>
+          )}
+          <span className="note-saved-pill">
+            <Check size={10} />
+            <span>Saved</span>
+          </span>
+        </div>
+        <div className="note-card-quick-actions">
+          <button
+            type="button"
+            className="note-icon-btn"
+            title="Edit note"
+            onClick={onEdit}
+          >
+            <Edit3 size={12} />
+          </button>
+          <button
+            type="button"
+            className="note-icon-btn is-delete"
+            title="Delete note"
+            onClick={onDelete}
+          >
+            <Trash2 size={12} />
+          </button>
+        </div>
+      </div>
+
+      <div className="note-card-body-content">
+        {paragraphs.map((p, idx) => (
+          <p key={idx} className="note-paragraph">
+            {renderInlineMarkdown(p.trim(), `note-${note.id}-${idx}`)}
+          </p>
+        ))}
+      </div>
+
+      {note.source_text && (
+        <div className="note-card-source-passage">
+          <div className="source-passage-header">
+            <Quote size={10} />
+            <span>SOURCE PASSAGE</span>
+          </div>
+          <p className="source-passage-text">“{note.source_text}”</p>
+        </div>
+      )}
+
+      <div className="note-card-footer">
+        <button
+          type="button"
+          className={`note-footer-action ${copied ? 'is-copied' : ''}`}
+          onClick={handleCopy}
+        >
+          {copied ? (
+            <>
+              <Check size={11} />
+              <span>Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy size={11} />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+    </article>
+  );
+}
+
 export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryType }: { page: Pick<WebPage, 'url' | 'title'>; session: Session | null; apiBase: string; outputLanguage: string; summaryType: string }) {
   const [tab, setTab] = useState<Tab>('Summary');
   const [busy, setBusy] = useState(false);
@@ -78,6 +186,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [noteBody, setNoteBody] = useState('');
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteComposer, setNoteComposer] = useState(false);
   const [noteSource, setNoteSource] = useState('');
   const [noteMode, setNoteMode] = useState<'ai' | 'manual'>('manual');
@@ -379,36 +488,150 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     try { const response = await authenticatedFetch(apiBase, `/content/highlights/${id}`, { method: 'DELETE' }); if (!response.ok) throw new Error('Could not remove highlight.'); await refreshPage(); } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not remove highlight.'); }
   }
 
-  async function saveNote() {
-    if (!data || !noteBody.trim()) return;
-    if (!session || !data.id) {
-      const note: Note = { id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, body: noteBody.trim(), source_text: noteSource || null, created_at: new Date().toISOString() };
-      const current = await chrome.storage.local.get(guestPageKey(data.page_id));
-      const guestPage = current[guestPageKey(data.page_id)] as { highlights?: Highlight[]; notes?: Note[] } | undefined;
-      const nextNotes = [...(guestPage?.notes || notes), note];
-      await chrome.storage.local.set({ [guestPageKey(data.page_id)]: { url: data.url, title: data.title, highlights: guestPage?.highlights || highlights, notes: nextNotes } });
-      setNotes(nextNotes); setNoteBody(''); setNoteSource(''); setNoteComposer(false); setStatus('Note saved in this extension on this device.');
+  async function saveNote(bodyOverride?: string, sourceOverride?: string) {
+    const body = (bodyOverride ?? noteBody).trim();
+    const source = sourceOverride !== undefined ? sourceOverride : noteSource;
+    if (!data || !body) return;
+
+    if (editingNoteId) {
+      const isLocal = editingNoteId.startsWith('local-');
+      const nextNotes = notes.map((n) => (n.id === editingNoteId ? { ...n, body } : n));
+      setNotes(nextNotes);
+      setEditingNoteId(null);
+      setNoteComposer(false);
+      setNoteBody('');
+      setNoteSource('');
+
+      if (!session || !data.id || isLocal) {
+        const current = await chrome.storage.local.get(guestPageKey(data.page_id));
+        const guestPage = current[guestPageKey(data.page_id)] as { highlights?: Highlight[]; notes?: Note[] } | undefined;
+        await chrome.storage.local.set({
+          [guestPageKey(data.page_id)]: {
+            url: data.url,
+            title: data.title,
+            highlights: guestPage?.highlights || highlights,
+            notes: nextNotes,
+          },
+        });
+        setStatus('Note updated.');
+        return;
+      }
+
+      setBusy(true);
+      try {
+        const response = await authenticatedFetch(apiBase, `/content/notes/${editingNoteId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ body }),
+        });
+        if (!response.ok) throw new Error('Could not update note.');
+        await refreshPage();
+        setStatus('Note updated.');
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : 'Could not update note.');
+      } finally {
+        setBusy(false);
+      }
       return;
     }
+
+    if (!session || !data.id) {
+      const note: Note = {
+        id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        body,
+        source_text: source || null,
+        created_at: new Date().toISOString(),
+      };
+      const current = await chrome.storage.local.get(guestPageKey(data.page_id));
+      const guestPage = current[guestPageKey(data.page_id)] as { highlights?: Highlight[]; notes?: Note[] } | undefined;
+      const nextNotes = [note, ...(guestPage?.notes || notes)];
+      await chrome.storage.local.set({
+        [guestPageKey(data.page_id)]: {
+          url: data.url,
+          title: data.title,
+          highlights: guestPage?.highlights || highlights,
+          notes: nextNotes,
+        },
+      });
+      setNotes(nextNotes);
+      setNoteBody('');
+      setNoteSource('');
+      setNoteComposer(false);
+      setStatus('Note saved.');
+      return;
+    }
+
     setBusy(true);
     try {
-      const response = await authenticatedFetch(apiBase, `/content/${data.id}/notes`, { method: 'POST', body: JSON.stringify({ body: noteBody.trim(), source_text: noteSource || null }) });
+      const response = await authenticatedFetch(apiBase, `/content/${data.id}/notes`, {
+        method: 'POST',
+        body: JSON.stringify({ body, source_text: source || null }),
+      });
       if (!response.ok) throw new Error((await response.json().catch(() => null) as { detail?: string } | null)?.detail || 'Could not save note.');
-      setNoteBody(''); setNoteSource(''); setNoteComposer(false); await refreshPage();
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not save note.'); }
-    finally { setBusy(false); }
+      setNoteBody('');
+      setNoteSource('');
+      setNoteComposer(false);
+      await refreshPage();
+      setStatus('Note saved.');
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not save note.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function draftNoteWithAi() {
     if (!session || !data?.id) { setStatus('Sign in to draft a note with AI.'); return; }
-    setNoteDraftBusy(true); setStatus('');
+    setNoteDraftBusy(true);
+    setStatus('Drafting note with AI…');
     try {
-      const response = await authenticatedFetch(apiBase, '/content/webpage-note-draft', { method: 'POST', body: JSON.stringify({ content_id: data.id, selected_text: noteSource || null, instruction: noteInstruction }) });
+      const response = await authenticatedFetch(apiBase, '/content/webpage-note-draft', {
+        method: 'POST',
+        body: JSON.stringify({
+          content_id: data.id,
+          selected_text: noteSource || null,
+          instruction: noteInstruction.trim() || undefined,
+        }),
+      });
       if (!response.ok) throw new Error((await response.json().catch(() => null) as { detail?: string } | null)?.detail || 'Could not draft this note.');
       const result = await response.json() as { body: string; source_text: string };
-      setNoteBody(result.body); setNoteSource(result.source_text); setStatus('AI draft ready. Edit it before saving if you like.');
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not draft this note.'); }
-    finally { setNoteDraftBusy(false); }
+      // Save drafted note automatically!
+      await saveNote(result.body, result.source_text);
+      setStatus('AI note drafted and saved.');
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not draft this note.');
+    } finally {
+      setNoteDraftBusy(false);
+    }
+  }
+
+  async function deleteNote(noteId: string) {
+    if (!data) return;
+    const nextNotes = notes.filter((n) => n.id !== noteId);
+    setNotes(nextNotes);
+
+    if (!session || !data.id || noteId.startsWith('local-')) {
+      const current = await chrome.storage.local.get(guestPageKey(data.page_id));
+      const guestPage = current[guestPageKey(data.page_id)] as { highlights?: Highlight[]; notes?: Note[] } | undefined;
+      await chrome.storage.local.set({
+        [guestPageKey(data.page_id)]: {
+          url: data.url,
+          title: data.title,
+          highlights: guestPage?.highlights || highlights,
+          notes: nextNotes,
+        },
+      });
+      setStatus('Note deleted.');
+      return;
+    }
+
+    try {
+      const response = await authenticatedFetch(apiBase, `/content/notes/${noteId}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error('Could not delete note.');
+      await refreshPage();
+      setStatus('Note deleted.');
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not delete note.');
+    }
   }
 
   async function sendChat(body = chatPrompt) {
@@ -490,7 +713,216 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         ))}
       </div>}
       {tab === 'Highlights' && <div className="webpage-workspace"><div className="summary-heading"><div><div className="eyebrow">SAVED PASSAGES</div><h2>Highlights <small>{highlights.length}</small></h2></div></div>{highlights.length ? highlights.map((item) => <article className={`webpage-card highlight-card ${item.color}`} key={item.id}><span className="webpage-highlight-quote">“{item.selected_text}”</span><button title="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button></article>) : <div className="empty"><Highlighter size={22}/><h2>No highlights yet</h2><p>Select a passage on the webpage and choose a highlight color.</p></div>}</div>}
-      {tab === 'Notes' && <div className="webpage-workspace"><div className="summary-heading"><div><div className="eyebrow">YOUR THOUGHTS</div><h2>Notes</h2></div><button className="note-secondary-action" onClick={() => { setNoteSource(''); setNoteBody(''); setNoteInstruction(''); setNoteMode('manual'); setNoteComposer(true); }}><StickyNote size={13}/>New note</button></div>{noteComposer && <section className="webpage-card note-composer"><div className="note-mode-switch"><button type="button" className={noteMode === 'ai' ? 'active' : ''} onClick={() => setNoteMode('ai')}><WandSparkles size={13}/>Draft with AI</button><button type="button" className={noteMode === 'manual' ? 'active' : ''} onClick={() => setNoteMode('manual')}>Write manually</button></div>{noteMode === 'ai' && <label>Optional instruction<textarea className="note-instruction" value={noteInstruction} onChange={(event) => setNoteInstruction(event.target.value)} placeholder="What should the note focus on?" maxLength={2000}/></label>}{noteSource && <blockquote>“{noteSource}”</blockquote>}<label>Your note<textarea value={noteBody} onChange={(event) => setNoteBody(event.target.value)} placeholder={noteMode === 'ai' ? 'Draft a note or edit it here…' : 'Write a note about this passage…'} autoFocus/></label><div><button className="note-secondary-action" onClick={() => setNoteComposer(false)}>Cancel</button>{noteMode === 'ai' && <button className="note-secondary-action" onClick={() => void draftNoteWithAi()} disabled={noteDraftBusy || !session || !data?.id}>{noteDraftBusy ? 'Drafting…' : 'Draft with AI'}</button>}<button className="primary-action" onClick={() => void saveNote()} disabled={!noteBody.trim() || busy}>{busy ? 'Saving…' : 'Save note'}</button></div></section>}{notes.length ? [...notes].reverse().map((note) => <article className="webpage-card" key={note.id}><p>{note.body}</p>{note.source_text && <blockquote>{note.source_text}</blockquote>}</article>) : !noteComposer && <div className="empty"><StickyNote size={22}/><h2>No notes yet</h2><p>Select text to attach it to a note or create a note here.</p></div>}</div>}
+      {tab === 'Notes' && (
+        <div className="webpage-workspace webpage-notes-workspace">
+          <div className="summary-heading">
+            <div>
+              <div className="eyebrow">YOUR THOUGHTS</div>
+              <h2>
+                Notes {notes.length > 0 && <small>{notes.length}</small>}
+              </h2>
+            </div>
+            {!noteComposer && (
+              <button
+                className="note-secondary-action"
+                onClick={() => {
+                  setEditingNoteId(null);
+                  setNoteSource('');
+                  setNoteBody('');
+                  setNoteInstruction('');
+                  setNoteMode('manual');
+                  setNoteComposer(true);
+                }}
+              >
+                <Plus size={13} />
+                <span>New note</span>
+              </button>
+            )}
+          </div>
+
+          {noteComposer && (
+            <section className="webpage-card webpage-note-composer">
+              <div className="note-composer-header">
+                <span className="note-kicker">{editingNoteId ? 'EDITING NOTE' : 'NEW NOTE'}</span>
+                <button
+                  type="button"
+                  className="note-icon-btn"
+                  onClick={() => {
+                    setNoteComposer(false);
+                    setEditingNoteId(null);
+                    setNoteBody('');
+                    setNoteSource('');
+                  }}
+                  title="Close"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+
+              {!editingNoteId && (
+                <div className="note-mode-switch">
+                  <button
+                    type="button"
+                    className={noteMode === 'ai' ? 'active' : ''}
+                    onClick={() => setNoteMode('ai')}
+                  >
+                    <WandSparkles size={13} />
+                    <span>Draft with AI</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={noteMode === 'manual' ? 'active' : ''}
+                    onClick={() => setNoteMode('manual')}
+                  >
+                    <PenLine size={13} />
+                    <span>Write manually</span>
+                  </button>
+                </div>
+              )}
+
+              {noteSource && (
+                <div className="note-source-quote-box">
+                  <div className="note-source-quote-header">
+                    <Quote size={10} className="quote-icon" />
+                    <span>REFERENCED PASSAGE</span>
+                  </div>
+                  <p className="note-source-quote-text">“{noteSource}”</p>
+                </div>
+              )}
+
+              {noteMode === 'ai' && !editingNoteId ? (
+                <div className="note-ai-box">
+                  <div className="note-ai-banner">
+                    <Sparkles size={14} />
+                    <div>
+                      <strong>AI Study Note</strong>
+                      <p>Synthesizes core concepts, key mechanisms, and practical takeaways.</p>
+                    </div>
+                  </div>
+                  <label className="note-instruction-field">
+                    <span>Optional focus or instruction</span>
+                    <input
+                      type="text"
+                      className="note-instruction-input"
+                      value={noteInstruction}
+                      onChange={(e) => setNoteInstruction(e.target.value)}
+                      placeholder="e.g. Focus on practical takeaways, summarize briefly..."
+                      maxLength={1000}
+                    />
+                  </label>
+                </div>
+              ) : (
+                <label className="note-body-field">
+                  <span>{editingNoteId ? 'Edit note content' : 'Your thoughts & takeaways'}</span>
+                  <textarea
+                    className="note-body-textarea"
+                    value={noteBody}
+                    onChange={(e) => setNoteBody(e.target.value)}
+                    placeholder={noteSource ? 'Write your thoughts about this passage…' : 'Type your note here…'}
+                    autoFocus
+                  />
+                </label>
+              )}
+
+              <div className="note-composer-actions">
+                <button
+                  type="button"
+                  className="note-secondary-action"
+                  onClick={() => {
+                    setNoteComposer(false);
+                    setEditingNoteId(null);
+                    setNoteBody('');
+                    setNoteSource('');
+                  }}
+                >
+                  Cancel
+                </button>
+                {noteMode === 'ai' && !editingNoteId ? (
+                  <button
+                    type="button"
+                    className="primary-action note-draft-ai-btn"
+                    onClick={() => void draftNoteWithAi()}
+                    disabled={noteDraftBusy || !session || !data?.id}
+                  >
+                    {noteDraftBusy ? (
+                      <>
+                        <span className="button-spinner" />
+                        <span>Drafting & Saving…</span>
+                      </>
+                    ) : (
+                      <>
+                        <WandSparkles size={13} />
+                        <span>Draft & Save with AI</span>
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="primary-action"
+                    onClick={() => void saveNote()}
+                    disabled={!noteBody.trim() || busy}
+                  >
+                    {busy ? (
+                      <>
+                        <span className="button-spinner" />
+                        <span>Saving…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Check size={13} />
+                        <span>{editingNoteId ? 'Update note' : 'Save note'}</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+
+          {notes.length > 0 ? (
+            <div className="notes-list">
+              {[...notes].reverse().map((note) => (
+                <WebPageNoteCard
+                  key={note.id}
+                  note={note}
+                  onEdit={() => {
+                    setEditingNoteId(note.id);
+                    setNoteBody(note.body);
+                    setNoteSource(note.source_text || '');
+                    setNoteMode('manual');
+                    setNoteComposer(true);
+                  }}
+                  onDelete={() => void deleteNote(note.id)}
+                />
+              ))}
+            </div>
+          ) : (
+            !noteComposer && (
+              <div className="empty">
+                <StickyNote size={22} />
+                <h2>No notes yet</h2>
+                <p>Select text on the webpage to draft an AI note, or write one manually.</p>
+                <button
+                  type="button"
+                  className="note-secondary-action"
+                  onClick={() => {
+                    setEditingNoteId(null);
+                    setNoteSource('');
+                    setNoteBody('');
+                    setNoteInstruction('');
+                    setNoteMode('manual');
+                    setNoteComposer(true);
+                  }}
+                >
+                  <Plus size={13} />
+                  <span>Create a note</span>
+                </button>
+              </div>
+            )
+          )}
+        </div>
+      )}
       {tab === 'Chat' && <div className="webpage-workspace webpage-chat webpage-chat-workspace">
         <div className="chat-history-scroll">
           {!messages.length && <div className="chat-welcome">
@@ -571,6 +1003,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       </div>}
     </section>}
     {enabled && <footer className="footer webpage-footer"><span>{session ? 'Private to your account' : 'Sign in to save webpage data'}</span><span>{data?.extracted_text ? `${data.extracted_text.length.toLocaleString()} characters` : ''}</span></footer>}
-    {settingsOpen && session && <AccountSettings apiBase={apiBase} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void refreshPage(); }}/ >}
+    {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void refreshPage(); }}/ >}
   </main>;
 }
