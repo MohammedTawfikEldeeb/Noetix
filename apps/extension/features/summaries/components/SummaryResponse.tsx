@@ -18,195 +18,25 @@ import {
   Sparkles,
   Trash2,
   WandSparkles,
-  Zap,
 } from 'lucide-react';
+import {
+  cellsFromRow,
+  containsArabic,
+  extractDocumentTitle,
+  isPureDivider,
+  isTableDivider,
+  parseSummarySections,
+  renderInlineMarkdown,
+  type SectionData,
+} from '../utils/summary-parser';
 
-export function containsArabic(text: string): boolean {
-  return /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/.test(text);
-}
-
-function timestampSeconds(value: string): number | null {
-  const parts = value.split(':').map(Number);
-  if (parts.some((part) => !Number.isInteger(part) || part < 0) || parts[parts.length - 1]! >= 60) return null;
-  if (parts.length === 2) return parts[0]! * 60 + parts[1]!;
-  if (parts.length === 3 && parts[1]! < 60) return parts[0]! * 3600 + parts[1]! * 60 + parts[2]!;
-  return null;
-}
-
-export function isPureDivider(line: string): boolean {
-  return /^\s*[-*_]{3,}\s*$/.test(line);
-}
-
-function parseHeading(line: string): string | null {
-  const trimmed = line.trim();
-  if (!trimmed || isPureDivider(trimmed)) return null;
-
-  // Markdown style: # Heading, ## Heading, ### Heading, #### Heading
-  const mdMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
-  if (mdMatch) {
-    return mdMatch[1]!.replace(/^\*{2}|\*{2}$/g, '').trim();
-  }
-
-  // Bold style line: **Overview** or **Key Takeaways:** or **Key Takeaways**
-  const boldMatch = trimmed.match(/^\*{2}([^*]+?)\*{2}:?$/);
-  if (boldMatch) {
-    return boldMatch[1]!.trim();
-  }
-
-  // Common section headings without formatting:
-  const commonMatch = trimmed.match(/^(overview|key takeaways|takeaways|evidence and examples|evidence|nuance and conclusion|conclusion|chapters|summary):?$/i);
-  if (commonMatch) {
-    return commonMatch[1]!.trim();
-  }
-
-  return null;
-}
-
-function cleanQuotes(str: string): string {
-  const trimmed = str.trim();
-  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith('“') && trimmed.endsWith('”')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
-    return trimmed.slice(1, -1).trim();
-  }
-  return trimmed;
-}
-
-export function extractDocumentTitle(text: string): { title?: string; body: string } {
-  const trimmed = text.trim();
-  if (!trimmed) return { body: '' };
-
-  // Match leading # Summary of "..." or # Title
-  const h1Match = trimmed.match(/^#\s+(.+?)(?:\r?\n|$)/);
-  if (h1Match) {
-    const rawTitle = cleanQuotes(h1Match[1]!);
-    const rest = trimmed.slice(h1Match[0].length).replace(/^(\s*[-*_]{3,}\s*)+/, '').trim();
-    // Only treat as document title if followed by other content
-    if (rest.length > 0) {
-      return { title: rawTitle, body: rest };
-    }
-  }
-
-  // Match ## Summary of "..." or **Summary of "..."** at the very beginning
-  const summaryOfMatch = trimmed.match(/^(?:##?\s+|\*{2})Summary of\s+["'“]?([^"'\n\r”]+)["'”]?\*{0,2}:?(?:\r?\n|$)/i);
-  if (summaryOfMatch) {
-    const rawTitle = `Summary of “${summaryOfMatch[1]!.trim()}”`;
-    const rest = trimmed.slice(summaryOfMatch[0].length).replace(/^(\s*[-*_]{3,}\s*)+/, '').trim();
-    if (rest.length > 0) {
-      return { title: rawTitle, body: rest };
-    }
-  }
-
-  return { body: text };
-}
-
-export function renderInlineMarkdown(text: string, keyPrefix: string, onTimestamp?: (seconds: number) => void): ReactNode[] {
-  const pattern = /(\*\*[^*]+?\*\*|__[^_]+?__|`[^`]+?`|\*[^*\n]+?\*|【\d{1,3}:\d{2}(?::\d{2})?】|\[\d{1,3}:\d{2}(?::\d{2})?\]|\b(?:\d{1,2}:)?\d{2}:\d{2}\b)/g;
-  const parts = text.split(pattern).filter(Boolean);
-
-  return parts.map((part, index) => {
-    const key = `${keyPrefix}-${index}`;
-    if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) {
-      const inner = part.slice(2, -2);
-      return <strong key={key} className="summary-strong">{renderInlineMarkdown(inner, `${key}-inner`, onTimestamp)}</strong>;
-    }
-    if (part.startsWith('`') && part.endsWith('`')) {
-      return <code key={key} className="summary-inline-code">{part.slice(1, -1)}</code>;
-    }
-    if (part.startsWith('*') && part.endsWith('*')) {
-      return <em key={key} className="summary-em">{part.slice(1, -1)}</em>;
-    }
-    const timeMatch = part.match(/^[【\[]?((?:\d{1,3}:)?\d{1,3}:\d{2})[】\]]?$/);
-    if (timeMatch) {
-      const seconds = timestampSeconds(timeMatch[1]!);
-      if (seconds !== null) {
-        if (onTimestamp) {
-          return (
-            <button
-              key={key}
-              type="button"
-              className="summary-timestamp-badge"
-              title={`Jump to ${timeMatch[1]}`}
-              onClick={() => onTimestamp(seconds)}
-            >
-              {timeMatch[1]}
-            </button>
-          );
-        }
-        return (
-          <span key={key} className="summary-timestamp-badge static" title={`Timestamp: ${timeMatch[1]}`}>
-            {timeMatch[1]}
-          </span>
-        );
-      }
-    }
-    return part;
-  });
-}
-
-function cellsFromRow(line: string) {
-  return line
-    .trim()
-    .replace(/^\|/, '')
-    .replace(/\|$/, '')
-    .split(/(?<!\\)\|/)
-    .map((cell) => cell.replace(/\\\|/g, '|').trim());
-}
-
-function isTableDivider(line: string) {
-  const cells = cellsFromRow(line);
-  return line.includes('|') && cells.length > 1 && cells.every((cell) => /^:?-+:?$/.test(cell));
-}
-
-export type SectionData = {
-  title: string;
-  lines: string[];
+export {
+  containsArabic,
+  extractDocumentTitle,
+  isPureDivider,
+  parseSummarySections,
+  renderInlineMarkdown,
 };
-
-export function parseSummarySections(text: string): SectionData[] {
-  const rawLines = text.split('\n');
-  const sections: SectionData[] = [];
-
-  for (let i = 0; i < rawLines.length; i++) {
-    const line = rawLines[i] ?? '';
-    const heading = parseHeading(line);
-
-    if (heading) {
-      sections.push({ title: heading, lines: [] });
-    } else {
-      if (!sections.length) {
-        sections.push({ title: 'Overview', lines: [] });
-      }
-      const current = sections[sections.length - 1];
-      if (current) {
-        current.lines.push(line);
-      }
-    }
-  }
-
-  // Clean lines: strip leading and trailing dividers from sections
-  return sections
-    .map((sec) => {
-      let start = 0;
-      let end = sec.lines.length;
-      while (start < end && (!sec.lines[start]?.trim() || isPureDivider(sec.lines[start]!))) {
-        start++;
-      }
-      while (end > start && (!sec.lines[end - 1]?.trim() || isPureDivider(sec.lines[end - 1]!))) {
-        end--;
-      }
-      return {
-        title: sec.title,
-        lines: sec.lines.slice(start, end),
-      };
-    })
-    .filter((sec) => {
-      // Filter out sections that are completely empty or redundant title-only sections
-      const hasContent = sec.lines.some((l) => l.trim().length > 0 && !isPureDivider(l));
-      if (!hasContent) {
-        return false;
-      }
-      return true;
-    });
-}
 
 function getSectionIcon(title: string) {
   const lower = title.toLowerCase();
@@ -224,7 +54,7 @@ function getSectionIcon(title: string) {
 
 export function SummarySectionRenderer({
   section,
-  index,
+  index: _index,
   onTimestamp,
 }: {
   section: SectionData;
@@ -396,9 +226,7 @@ export function SummarySectionRenderer({
           </span>
         )}
       </div>
-      <div className="summary-section-body">
-        {renderLines()}
-      </div>
+      <div className="summary-section-body">{renderLines()}</div>
     </div>
   );
 }
@@ -426,7 +254,7 @@ export function SummaryResponseCard({
   const [isQuoteExpanded, setIsQuoteExpanded] = useState(false);
 
   const isArabic = containsArabic(text || selectedText || '');
-  
+
   // Extract document title (if present at top) so it isn't rendered as a hollow card
   const { title: docTitle, body: cleanBody } = extractDocumentTitle(text);
   const sections = parseSummarySections(cleanBody);
@@ -522,14 +350,14 @@ export function SummaryResponseCard({
         </div>
       </div>
 
-      {/* Document Title Header (when markdown starts with # Title or Summary of...) */}
+      {/* Document Title Header */}
       {docTitle && (
         <div className="summary-doc-header">
           <h2 className="summary-doc-title">{docTitle}</h2>
         </div>
       )}
 
-      {/* Selected Passage (if present) */}
+      {/* Selected Passage */}
       {selectedText && (
         <div className="summary-source-quote-box">
           <div
@@ -602,7 +430,7 @@ export function SummaryResponseCard({
             />
           ))}
 
-          {/* Streaming Indicator when text is partially rendered */}
+          {/* Streaming Indicator */}
           {isStreaming && (
             <div className="summary-streaming-indicator">
               <span className="summary-pulse-dot" />

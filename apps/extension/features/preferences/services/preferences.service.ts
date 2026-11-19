@@ -1,43 +1,16 @@
-import { authenticatedFetch } from './auth';
+import { authenticatedFetch } from '../../auth/services/auth.service';
+import type { OutputLanguageSetting, UserMeProfile } from '../types/preferences.types';
 
 const PROFILE_TTL = 15 * 60 * 1000; // 15 minutes TTL for /auth/me data
 const pendingProfiles = new Map<string, Promise<UserMeProfile>>();
 const memoryProfiles = new Map<string, UserMeProfile>();
 
-export interface NotionConnectionInfo {
-  connected: boolean;
-  workspace_name?: string | null;
-  target_page_id?: string | null;
-  target_page_name?: string | null;
-  pages?: Array<{ id: string; title: string; url?: string }>;
-}
-
-export interface UserMeProfile {
-  id: string;
-  display_name: string | null;
-  avatar_url: string | null;
-  created_at: string;
-  preferences: {
-    language: string;
-    default_summary_type: string;
-    default_export_format: string;
-    auto_open_youtube: boolean;
-    default_tab: string;
-    obsidian_vault_path: string;
-    obsidian_timestamps: boolean;
-    obsidian_metadata: boolean;
-    obsidian_tag_style: string;
-    ai_training_opt_out: boolean;
-    telemetry_sharing: boolean;
-  };
-  integrations: {
-    notion: NotionConnectionInfo;
-  };
-  cachedAt?: number;
-}
-
-function profileStorageKey(userId: string) {
+export function profileStorageKey(userId: string): string {
   return `noetix.authMeProfile.v1.${encodeURIComponent(userId)}`;
+}
+
+export function preferenceStorageKey(userId: string): string {
+  return profileStorageKey(userId);
 }
 
 export function getCachedProfileSync(userId: string): UserMeProfile | null {
@@ -70,7 +43,7 @@ export async function getAuthMeProfile(apiBase: string, userId: string, force = 
     request = (async () => {
       const response = await authenticatedFetch(normalizedBase, '/auth/me');
       if (!response.ok) throw new Error(`Could not load profile (${response.status}).`);
-      const data = await response.json() as UserMeProfile;
+      const data = (await response.json()) as UserMeProfile;
       const loaded: UserMeProfile = {
         ...data,
         cachedAt: Date.now(),
@@ -84,7 +57,7 @@ export async function getAuthMeProfile(apiBase: string, userId: string, force = 
   return request;
 }
 
-export async function updateCachedNotionTarget(userId: string, targetPageId: string, targetPageName: string) {
+export async function updateCachedNotionTarget(userId: string, targetPageId: string, targetPageName: string): Promise<void> {
   const mem = memoryProfiles.get(userId);
   if (mem && mem.integrations?.notion) {
     mem.integrations.notion.connected = true;
@@ -95,7 +68,7 @@ export async function updateCachedNotionTarget(userId: string, targetPageId: str
   }
 }
 
-export async function getOutputLanguage(apiBase: string, userId: string): Promise<{ language: string; summaryType: string; fresh: boolean }> {
+export async function getOutputLanguage(apiBase: string, userId: string): Promise<OutputLanguageSetting> {
   try {
     const profile = await getAuthMeProfile(apiBase, userId);
     return {
@@ -108,7 +81,7 @@ export async function getOutputLanguage(apiBase: string, userId: string): Promis
   }
 }
 
-export async function saveOutputLanguage(userId: string, language: string, summaryType?: string) {
+export async function saveOutputLanguage(userId: string, language: string, summaryType?: string): Promise<void> {
   const mem = memoryProfiles.get(userId);
   if (mem && mem.preferences) {
     mem.preferences.language = language || 'auto';
@@ -118,9 +91,7 @@ export async function saveOutputLanguage(userId: string, language: string, summa
   }
 }
 
-export function preferenceStorageKey(userId: string) { return profileStorageKey(userId); }
-
-export async function clearOutputLanguage(userId: string) {
+export async function clearOutputLanguage(userId: string): Promise<void> {
   await chrome.storage.local.remove(profileStorageKey(userId));
   memoryProfiles.delete(userId);
 }

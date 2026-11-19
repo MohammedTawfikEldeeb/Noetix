@@ -1,0 +1,54 @@
+export function canonicalUrl(raw: string): string {
+  try {
+    const url = new URL(raw);
+    url.hash = '';
+    for (const key of [...url.searchParams.keys()]) {
+      if (
+        key.toLowerCase().startsWith('utm_') ||
+        ['fbclid', 'gclid', 'dclid', 'mc_cid', 'mc_eid', 'ref', 'source'].includes(key.toLowerCase())
+      ) {
+        url.searchParams.delete(key);
+      }
+    }
+    url.hostname = url.hostname.toLowerCase().replace(/\.$/, '');
+    url.pathname = url.pathname.replace(/\/{2,}/g, '/') || '/';
+    return url.toString();
+  } catch {
+    return raw;
+  }
+}
+
+export function isWebPage(rawUrl?: string): boolean {
+  try {
+    const url = new URL(rawUrl || '');
+    return (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      url.hostname !== 'youtube.com' &&
+      !url.hostname.endsWith('.youtube.com') &&
+      url.hostname !== 'youtu.be'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function youtubeVideoId(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname !== 'youtu.be' && parsed.hostname !== 'youtube.com' && !parsed.hostname.endsWith('.youtube.com')) {
+      return undefined;
+    }
+    const pathId = parsed.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{11})/i)?.[1];
+    const id = parsed.hostname === 'youtu.be'
+      ? parsed.pathname.split('/').filter(Boolean)[0]
+      : parsed.searchParams.get('v') ?? pathId;
+    return id && /^[\w-]{11}$/.test(id) ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function displayVideoTitle(title: string): string {
+  return title.replace(/\s*-\s*YouTube\s*$/i, '').trim() || 'YouTube video';
+}

@@ -5,7 +5,7 @@ import {
   isPureDivider,
   parseSummarySections,
   renderInlineMarkdown,
-} from '../entrypoints/sidepanel/SummaryResponse';
+} from '../features/summaries';
 
 describe('SummaryResponse', () => {
   it('detects Arabic text correctly', () => {

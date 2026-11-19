@@ -1,13 +1,13 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { SidePanel } from './sidepanel';
-import './style.css';
-import './auth.css';
-import './theme.css';
-import './design.css';
-import './polish.css';
-import './summary.css';
-import './chat.css';
+import '../../styles/style.css';
+import '../../styles/auth.css';
+import '../../styles/theme.css';
+import '../../styles/design.css';
+import '../../styles/polish.css';
+import '../../styles/summary.css';
+import '../../styles/chat.css';
 
 const rootElement = document.getElementById('root');
 

@@ -1,19 +1,29 @@
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import type { OAuthOptions } from '../types/auth.types';
 
 export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
 export const supabaseConfigured = Boolean(supabaseUrl && supabasePublishableKey);
 export const configuredApiBase = (import.meta.env.VITE_NOETIX_API_BASE as string | undefined) || 'http://127.0.0.1:8000/api/v1';
 
-const storageAccess = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => undefined);
+const storageAccess = chrome.storage?.local?.setAccessLevel
+  ? chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => undefined)
+  : Promise.resolve();
+
 const extensionStorage = {
   getItem: async (key: string) => {
     await storageAccess;
     const stored = await chrome.storage.local.get(key);
-    return typeof stored[key] === 'string' ? stored[key] as string : null;
+    return typeof stored[key] === 'string' ? (stored[key] as string) : null;
   },
-  setItem: async (key: string, value: string) => { await storageAccess; await chrome.storage.local.set({ [key]: value }); },
-  removeItem: async (key: string) => { await storageAccess; await chrome.storage.local.remove(key); },
+  setItem: async (key: string, value: string) => {
+    await storageAccess;
+    await chrome.storage.local.set({ [key]: value });
+  },
+  removeItem: async (key: string) => {
+    await storageAccess;
+    await chrome.storage.local.remove(key);
+  },
 };
 
 export const supabase: SupabaseClient = createClient(
@@ -30,19 +40,19 @@ export const supabase: SupabaseClient = createClient(
   },
 );
 
-export async function getApiBase() {
+export async function getApiBase(): Promise<string> {
   const { apiBase } = await chrome.storage.local.get({ apiBase: configuredApiBase });
   return String(apiBase).replace(/\/$/, '');
 }
 
-export async function ensureOriginPermission(url: string) {
+export async function ensureOriginPermission(url: string): Promise<void> {
   const origin = `${new URL(url).origin}/*`;
   if (await chrome.permissions.contains({ origins: [origin] })) return;
   const granted = await chrome.permissions.request({ origins: [origin] });
   if (!granted) throw new Error(`Allow access to ${new URL(url).host} in the extension permission prompt.`);
 }
 
-function launchWebAuthFlow(url: string) {
+function launchWebAuthFlow(url: string): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     chrome.identity.launchWebAuthFlow({ url, interactive: true }, (redirectedTo) => {
       const error = chrome.runtime.lastError;
@@ -55,8 +65,10 @@ function launchWebAuthFlow(url: string) {
   });
 }
 
-export async function oauthWithProvider(provider: 'google', options: { link?: boolean } = {}): Promise<Session> {
-  if (!supabaseConfigured || !supabaseUrl) throw new Error('Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in apps/extension/.env, then rebuild the extension.');
+export async function oauthWithProvider(provider: 'google', options: OAuthOptions = {}): Promise<Session> {
+  if (!supabaseConfigured || !supabaseUrl) {
+    throw new Error('Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in apps/extension/.env, then rebuild the extension.');
+  }
   const apiBase = await getApiBase();
   await ensureOriginPermission(apiBase);
   await ensureOriginPermission(supabaseUrl);
@@ -64,11 +76,11 @@ export async function oauthWithProvider(provider: 'google', options: { link?: bo
   const authResult = options.link
     ? await supabase.auth.linkIdentity({
         provider,
-      options: { redirectTo, skipBrowserRedirect: true },
+        options: { redirectTo, skipBrowserRedirect: true },
       })
     : await supabase.auth.signInWithOAuth({
         provider,
-      options: { redirectTo, skipBrowserRedirect: true },
+        options: { redirectTo, skipBrowserRedirect: true },
       });
   if (authResult.error) throw authResult.error;
   const authorizeUrl = authResult.data.url;
@@ -95,7 +107,7 @@ export async function oauthWithProvider(provider: 'google', options: { link?: bo
   return session;
 }
 
-export async function authenticatedFetch(apiBase: string, path: string, init: RequestInit = {}) {
+export async function authenticatedFetch(apiBase: string, path: string, init: RequestInit = {}): Promise<Response> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error('Sign in to continue.');
   const headers = new Headers(init.headers);
@@ -119,7 +131,7 @@ export async function authenticatedFetch(apiBase: string, path: string, init: Re
   return response;
 }
 
-export async function apiFetch(apiBase: string, path: string, init: RequestInit = {}) {
+export async function apiFetch(apiBase: string, path: string, init: RequestInit = {}): Promise<Response> {
   const { data: { session } } = await supabase.auth.getSession();
   if (session) return authenticatedFetch(apiBase, path, init);
   const headers = new Headers(init.headers);

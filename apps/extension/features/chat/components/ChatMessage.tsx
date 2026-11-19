@@ -1,80 +1,24 @@
 import { useState, type ReactNode } from 'react';
-import { Check, ChevronDown, ChevronUp, Copy, Quote, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Copy, Quote } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
-import brandMark from '../../../../assets/n_icon_withoutbackground.png';
+import brandMark from '../../../../../assets/n_icon_withoutbackground.png';
+import type { ChatMessageItem } from '../types/chat.types';
+import {
+  containsArabic,
+  getUserAvatarUrl,
+  getUserDisplayName,
+  getUserInitial,
+  parseUserMessage,
+  timestampSeconds,
+} from '../utils/chat-format';
 
-export type ChatMessageItem = {
-  role: 'user' | 'assistant';
-  body: string;
+export {
+  containsArabic,
+  getUserAvatarUrl,
+  getUserDisplayName,
+  getUserInitial,
+  parseUserMessage,
 };
-
-export function containsArabic(text: string): boolean {
-  return /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/.test(text);
-}
-
-function timestampSeconds(value: string): number | null {
-  const parts = value.split(':').map(Number);
-  if (parts.some((part) => !Number.isInteger(part) || part < 0) || parts[parts.length - 1]! >= 60) return null;
-  if (parts.length === 2) return parts[0]! * 60 + parts[1]!;
-  if (parts.length === 3 && parts[1]! < 60) return parts[0]! * 3600 + parts[1]! * 60 + parts[2]!;
-  return null;
-}
-
-export function getUserAvatarUrl(session: Session | null): string | null {
-  if (!session?.user) return null;
-  const meta = session.user.user_metadata as Record<string, unknown> | undefined;
-  if (meta) {
-    for (const key of ['avatar_url', 'picture', 'image', 'photo_url']) {
-      if (typeof meta[key] === 'string' && meta[key]) {
-        return meta[key] as string;
-      }
-    }
-  }
-  return null;
-}
-
-export function getUserDisplayName(session: Session | null): string {
-  if (!session?.user) return 'You';
-  const meta = session.user.user_metadata as Record<string, unknown> | undefined;
-  if (meta) {
-    if (typeof meta.full_name === 'string' && meta.full_name) return meta.full_name;
-    if (typeof meta.name === 'string' && meta.name) return meta.name;
-  }
-  if (session.user.email) {
-    return session.user.email.split('@')[0] || 'You';
-  }
-  return 'You';
-}
-
-export function getUserInitial(session: Session | null): string {
-  const name = getUserDisplayName(session);
-  return name[0]?.toUpperCase() || 'U';
-}
-
-export function parseUserMessage(body: string): { quote?: string; question: string } {
-  // Pattern 1: Selected passage:\n> [passage]\n\nQuestion: [question]
-  const pattern1 = /^Selected passage:\s*\n>\s*([\s\S]*?)\n\nQuestion:\s*([\s\S]*)$/i;
-  const match1 = body.match(pattern1);
-  if (match1) {
-    return { quote: match1[1]!.trim(), question: match1[2]!.trim() };
-  }
-
-  // Pattern 2: Selected passage:\n> [passage]\n\n[question]
-  const pattern2 = /^Selected passage:\s*\n>\s*([\s\S]*?)\n\n([\s\S]*)$/i;
-  const match2 = body.match(pattern2);
-  if (match2) {
-    return { quote: match2[1]!.trim(), question: match2[2]!.trim() };
-  }
-
-  // Pattern 3: “[passage]”\n\n[question]
-  const pattern3 = /^[“"]([\s\S]*?)[”"]\n\n([\s\S]*)$/;
-  const match3 = body.match(pattern3);
-  if (match3) {
-    return { quote: match3[1]!.trim(), question: match3[2]!.trim() };
-  }
-
-  return { question: body };
-}
 
 function renderInline(text: string, keyPrefix: string, onTimestamp?: (seconds: number) => void): ReactNode[] {
   const pattern = /(\*\*[^*]+?\*\*|__[^_]+?__|`[^`]+?`|\*[^*\n]+?\*|【\d{1,3}:\d{2}(?::\d{2})?】|\[\d{1,3}:\d{2}(?::\d{2})?\])/g;

@@ -5,7 +5,7 @@ import {
   getUserDisplayName,
   getUserInitial,
   parseUserMessage,
-} from '../entrypoints/sidepanel/ChatMessage';
+} from '../features/chat';
 import type { Session } from '@supabase/supabase-js';
 
 describe('ChatMessage', () => {

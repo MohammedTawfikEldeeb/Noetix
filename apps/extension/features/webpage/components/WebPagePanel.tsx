@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileText, Highlighter, MessageCircle, Send, StickyNote, WandSparkles, RefreshCw, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Check, Copy, Edit3, PenLine, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
-import { authenticatedFetch } from './auth';
-import { readCachedVideo, writeCachedVideo, type CachedVideoSnapshot } from './videoCache';
-import { AccountSettings } from './AccountSettings';
-import brandWordmark from '../../../../assets/fullword_notix_withoutbackground.png';
-import { SummaryResponseCard, renderInlineMarkdown, containsArabic } from './SummaryResponse';
-import { ChatMessageRow, ChatThinkingRow } from './ChatMessage';
+import { authenticatedFetch } from '../../auth/services/auth.service';
+import { readCachedVideo, writeCachedVideo, type CachedVideoSnapshot } from '../../video-cache';
+import { AccountSettings } from '../../auth/components/AccountSettings';
+import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
+import { SummaryResponseCard, renderInlineMarkdown, containsArabic } from '../../summaries';
+import { ChatMessageRow, ChatThinkingRow } from '../../chat';
 
 type WebPage = { url: string; title: string; type: 'webpage' };
 type Tab = 'Highlights' | 'Summary' | 'Notes' | 'Chat';

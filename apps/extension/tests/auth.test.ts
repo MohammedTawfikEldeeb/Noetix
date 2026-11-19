@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { oauthWithProvider, supabase } from '../entrypoints/sidepanel/auth';
+import { oauthWithProvider, supabase } from '../features/auth';
 
 const mockSession = { access_token: 'supabase-access-token', refresh_token: 'supabase-refresh-token' };
 

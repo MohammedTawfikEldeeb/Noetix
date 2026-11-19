@@ -1,4 +1,7 @@
+import { BackgroundCacheService } from '../features/video-cache';
+
 export default defineBackground(() => {
+  const cacheService = new BackgroundCacheService();
   const allowedOrigins = new Set(
     ((import.meta.env.VITE_NOETIX_WEB_ORIGINS as string | undefined) || 'http://localhost:5173,http://127.0.0.1:5173,https://noetix.app')
       .split(',').map((value) => value.trim()).filter(Boolean).map((value) => new URL(value).origin),
@@ -35,27 +38,14 @@ export default defineBackground(() => {
       const normalized = canonicalUrl(rawUrl);
       const pageId = await sha256(normalized);
       const guestKey = `noetix.webpageGuest.v1.${pageId}`;
-      const stored = await chrome.storage.local.get([guestKey, 'noetix.videoCache.v1']);
+      const stored = await chrome.storage.local.get([guestKey]);
 
       const guestPage = stored[guestKey] as { highlights?: unknown[] } | undefined;
       if (Array.isArray(guestPage?.highlights) && guestPage.highlights.length > 0) {
         return guestPage.highlights;
       }
 
-      const videoCache = stored['noetix.videoCache.v1'];
-      if (videoCache && typeof videoCache === 'object') {
-        for (const entry of Object.values(videoCache) as Array<{ videoId?: string; webpage?: { pageId?: string; url?: string }; highlights?: unknown[] }>) {
-          if (!entry || typeof entry !== 'object') continue;
-          const entryPageId = entry.videoId || entry.webpage?.pageId;
-          const entryUrl = entry.webpage?.url;
-          if (entryPageId === pageId || (entryUrl && canonicalUrl(entryUrl) === normalized)) {
-            if (Array.isArray(entry.highlights) && entry.highlights.length > 0) {
-              return entry.highlights;
-            }
-          }
-        }
-      }
-      return [];
+      return await cacheService.findHighlightsForUrl(rawUrl, canonicalUrl, sha256);
     } catch {
       return [];
     }
@@ -122,6 +112,21 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (
+      message &&
+      typeof message === 'object' &&
+      'type' in message &&
+      typeof (message as { type: string }).type === 'string' &&
+      (message as { type: string }).type.startsWith('NOETIX_CACHE_')
+    ) {
+      void cacheService
+        .handleMessage(message)
+        .then((response) => sendResponse(response))
+        .catch((err: unknown) => {
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
+        });
+      return true;
+    }
     if (message && typeof message === 'object' && message.type === 'NOETIX_GET_PAGE_HIGHLIGHTS' && typeof message.url === 'string') {
       void getHighlightsForUrl(message.url).then((highlights) => {
         sendResponse({ ok: true, highlights });
