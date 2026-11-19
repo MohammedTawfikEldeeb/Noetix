@@ -45,6 +45,10 @@ export async function getApiBase(): Promise<string> {
   return String(apiBase).replace(/\/$/, '');
 }
 
+export async function hasOriginPermission(url: string): Promise<boolean> {
+  return chrome.permissions.contains({ origins: [`${new URL(url).origin}/*`] });
+}
+
 export async function ensureOriginPermission(url: string): Promise<void> {
   const origin = `${new URL(url).origin}/*`;
   if (await chrome.permissions.contains({ origins: [origin] })) return;

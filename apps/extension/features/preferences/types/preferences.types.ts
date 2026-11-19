@@ -12,16 +12,23 @@ export interface NotionConnectionInfo {
   pages?: NotionPage[];
 }
 
+export type OutputLanguage = 'auto' | 'en' | 'ar' | 'es' | 'fr' | 'de' | 'pt' | 'hi' | 'ja' | 'ko' | 'zh';
+export type SummaryType = 'quick' | 'detailed' | 'transcript';
+export type ExportFormat = 'markdown' | 'txt' | 'obsidian' | 'notion';
+export type DefaultTab = 'summary' | 'transcript' | 'notes' | 'chat';
+export type ObsidianTagStyle = 'camelCase' | 'hyphenated' | 'spaced';
+
+/** Backend `user_preferences`, as exposed by GET /auth/me and PUT /auth/preferences. */
 export interface UserPreferences {
-  language: string;
-  default_summary_type: string;
-  default_export_format: string;
+  language: OutputLanguage;
+  default_summary_type: SummaryType;
+  default_export_format: ExportFormat;
   auto_open_youtube: boolean;
-  default_tab: string;
+  default_tab: DefaultTab;
   obsidian_vault_path: string;
   obsidian_timestamps: boolean;
   obsidian_metadata: boolean;
-  obsidian_tag_style: string;
+  obsidian_tag_style: ObsidianTagStyle;
   ai_training_opt_out: boolean;
   telemetry_sharing: boolean;
 }
@@ -38,8 +45,8 @@ export interface UserMeProfile {
   cachedAt?: number;
 }
 
-export interface OutputLanguageSetting {
-  language: string;
-  summaryType: string;
-  fresh: boolean;
+/** Local snapshot of preferences; the backend is the source of truth. */
+export interface PreferencesSnapshot {
+  preferences: UserPreferences;
+  syncedAt: number;
 }

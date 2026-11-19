@@ -52,3 +52,15 @@ export function youtubeVideoId(url: string | undefined): string | undefined {
 export function displayVideoTitle(title: string): string {
   return title.replace(/\s*-\s*YouTube\s*$/i, '').trim() || 'YouTube video';
 }
+
+/** Classifies a tab URL for the side panel: YouTube, readable webpage, or unsupported (browser pages). */
+export function classifyPage(url: string, title: string): { url: string; title: string; type: 'youtube' | 'webpage' | 'unsupported' } {
+  try {
+    const parsed = new URL(url);
+    const youtube = parsed.hostname === 'youtube.com' || parsed.hostname.endsWith('.youtube.com') || parsed.hostname === 'youtu.be';
+    const type = youtube ? 'youtube' : parsed.protocol === 'http:' || parsed.protocol === 'https:' ? 'webpage' : 'unsupported';
+    return { url, title: title || parsed.hostname, type };
+  } catch {
+    return { url, title, type: 'unsupported' };
+  }
+}

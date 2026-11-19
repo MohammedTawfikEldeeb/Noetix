@@ -1,139 +1,103 @@
-import { BackgroundCacheService } from '../features/video-cache';
+import { ContentCacheCoordinator } from '../features/content/cache/content-cache.coordinator';
+import type { PageHighlightsResponse } from '../features/content/cache/content-cache.messages';
+import { parsePendingAuthSession, storePendingAuthSession } from '../features/auth/session/auth-handoff';
+import { isHighlightColor, normalizeAnchor } from '../features/highlights/utils/highlight.utils';
+import {
+  DEFAULT_PREFERENCES,
+  normalizePreferences,
+  profileStorageKey,
+  readPreferencesSnapshot,
+  writePreferencesSnapshot,
+} from '../features/preferences/services/preferences.storage';
+import { GuestPageStore } from '../features/webpage/guest/guest-page.store';
+import { createRuntimeRouter } from '../infrastructure/messaging/runtime-messaging';
+import { isRecord } from '../shared/utils/guards';
+import { sha256 } from '../shared/utils/text';
+import { canonicalUrl, isWebPage } from '../shared/utils/url';
+
+const USER_ID = /^[0-9a-f-]{36}$/i;
+const newActionId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 export default defineBackground(() => {
-  const cacheService = new BackgroundCacheService();
+  // Single writers for shared local data (see each class for guarantees).
+  const contentCache = new ContentCacheCoordinator();
+  const guestPages = new GuestPageStore();
+
   const allowedOrigins = new Set(
     ((import.meta.env.VITE_NOETIX_WEB_ORIGINS as string | undefined) || 'http://localhost:5173,http://127.0.0.1:5173,https://noetix.app')
       .split(',').map((value) => value.trim()).filter(Boolean).map((value) => new URL(value).origin),
   );
-  const isWebPage = (rawUrl?: string) => {
-    try { const url = new URL(rawUrl || ''); return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== 'youtube.com' && !url.hostname.endsWith('.youtube.com') && url.hostname !== 'youtu.be'; }
-    catch { return false; }
+
+  /** Highlights to repaint on page load: this device's guest highlights first, then the signed-in mirror. */
+  const getHighlightsForUrl = async (rawUrl: string): Promise<PageHighlightsResponse> => {
+    const pageId = await sha256(canonicalUrl(rawUrl));
+    const guest = await guestPages.read(pageId);
+    if (guest?.highlights.length) return { ok: true, highlights: guest.highlights };
+    return { ok: true, highlights: await contentCache.findPageHighlights(pageId) };
   };
 
-  const canonicalUrl = (raw: string) => {
-    try {
-      const url = new URL(raw);
-      url.hash = '';
-      for (const key of [...url.searchParams.keys()]) {
-        if (key.toLowerCase().startsWith('utm_') || ['fbclid', 'gclid', 'dclid', 'mc_cid', 'mc_eid', 'ref', 'source'].includes(key.toLowerCase())) {
-          url.searchParams.delete(key);
-        }
-      }
-      url.hostname = url.hostname.toLowerCase().replace(/\.$/, '');
-      url.pathname = url.pathname.replace(/\/{2,}/g, '/') || '/';
-      return url.toString();
-    } catch {
-      return raw;
-    }
-  };
+  // Typed `{ type, payload }` requests from extension pages: cache and guest-data operations.
+  chrome.runtime.onMessage.addListener(createRuntimeRouter({ ...contentCache.handlers(), ...guestPages.handlers() }));
 
-  const sha256 = async (value: string) => {
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-  };
-
-  const getHighlightsForUrl = async (rawUrl: string): Promise<unknown[]> => {
-    try {
-      const normalized = canonicalUrl(rawUrl);
-      const pageId = await sha256(normalized);
-      const guestKey = `noetix.webpageGuest.v1.${pageId}`;
-      const stored = await chrome.storage.local.get([guestKey]);
-
-      const guestPage = stored[guestKey] as { highlights?: unknown[] } | undefined;
-      if (Array.isArray(guestPage?.highlights) && guestPage.highlights.length > 0) {
-        return guestPage.highlights;
-      }
-
-      return await cacheService.findHighlightsForUrl(rawUrl, canonicalUrl, sha256);
-    } catch {
-      return [];
-    }
-  };
-
+  // Messages from the Noetix website (origin-checked against `externally_connectable`).
   chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
     let senderOrigin = '';
-    try { senderOrigin = new URL(sender.url || '').origin; } catch { /* Reject URLs that cannot be parsed. */ }
-    if (!allowedOrigins.has(senderOrigin) || !message || typeof message !== 'object') return false;
+    try { senderOrigin = new URL(sender.url || '').origin; } catch { /* Unparseable sender URLs are rejected below. */ }
+    if (!allowedOrigins.has(senderOrigin) || !isRecord(message)) return false;
+
     if (message.type === 'NOETIX_PREFERENCES_UPDATED') {
-      const payload = message as { userId?: unknown; preferences?: Record<string, unknown> };
-      if (typeof payload.userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(payload.userId)) return false;
-      const lang = typeof payload.preferences?.language === 'string' && ['auto', 'en', 'ar', 'es', 'fr', 'de', 'pt', 'hi', 'ja', 'ko', 'zh'].includes(payload.preferences.language)
-        ? payload.preferences.language : 'auto';
-      const summaryType = typeof payload.preferences?.default_summary_type === 'string' && ['quick', 'detailed', 'transcript'].includes(payload.preferences.default_summary_type)
-        ? payload.preferences.default_summary_type : 'detailed';
-      const storageKey = `noetix.outputLanguage.v1.${encodeURIComponent(payload.userId)}`;
-      const prefKey = `noetix.preferences.v1.${encodeURIComponent(payload.userId)}`;
-      void chrome.storage.local.set({
-        [storageKey]: { language: lang, summaryType, cachedAt: Date.now() },
-        [prefKey]: { ...payload.preferences, cachedAt: Date.now() },
-      }).then(() => {
-        chrome.runtime.sendMessage({
-          type: 'NOETIX_PREFERENCES_CHANGED',
-          userId: payload.userId,
-          preferences: payload.preferences,
-        }).catch(() => undefined);
-        sendResponse({ ok: true });
-      });
+      const userId = message.userId;
+      if (typeof userId !== 'string' || !USER_ID.test(userId)) return false;
+      // The website has already saved these to the backend; mirror them locally.
+      void readPreferencesSnapshot(userId)
+        .then((snapshot) => writePreferencesSnapshot(userId, normalizePreferences(message.preferences, snapshot?.preferences ?? DEFAULT_PREFERENCES)))
+        .then(() => sendResponse({ ok: true }))
+        .catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }));
       return true;
     }
+
     if (message.type === 'NOETIX_NOTION_STATUS_CHANGED') {
-      const payload = message as { userId?: unknown; notion?: Record<string, unknown> };
-      if (typeof payload.userId !== 'string') return false;
-      const profileKey = `noetix.authMeProfile.v1.${encodeURIComponent(payload.userId)}`;
-      void chrome.storage.local.get(profileKey).then((stored) => {
-        const profile = stored[profileKey] as Record<string, unknown> | undefined;
-        if (profile && typeof profile === 'object') {
-          profile.integrations = { ...(profile.integrations as Record<string, unknown> || {}), notion: payload.notion };
-          profile.cachedAt = Date.now();
-          return chrome.storage.local.set({ [profileKey]: profile });
+      const userId = message.userId;
+      if (typeof userId !== 'string') return false;
+      const key = profileStorageKey(userId);
+      void chrome.storage.local.get(key).then((stored) => {
+        const profile = stored[key];
+        if (isRecord(profile)) {
+          const integrations = isRecord(profile.integrations) ? profile.integrations : {};
+          return chrome.storage.local.set({ [key]: { ...profile, integrations: { ...integrations, notion: message.notion }, cachedAt: Date.now() } });
         }
-        return chrome.storage.local.remove(profileKey);
+        return chrome.storage.local.remove(key);
       }).then(() => {
-        chrome.runtime.sendMessage({
-          type: 'NOETIX_NOTION_STATUS_CHANGED',
-          userId: payload.userId,
-          notion: payload.notion,
-        }).catch(() => undefined);
+        void chrome.runtime.sendMessage({ type: 'NOETIX_NOTION_STATUS_CHANGED', userId, notion: message.notion }).catch(() => undefined);
         sendResponse({ ok: true });
-      });
+      }).catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }));
       return true;
     }
-    if (message.type !== 'NOETIX_AUTH_SUCCESS') return false;
-    const payload = message as { accessToken?: unknown; refreshToken?: unknown; destination?: unknown; contentType?: unknown };
-    if (typeof payload.accessToken !== 'string' || typeof payload.refreshToken !== 'string') return false;
-    void chrome.storage.local.set({ pendingAuthSession: {
-      accessToken: payload.accessToken,
-      refreshToken: payload.refreshToken,
-      destination: typeof payload.destination === 'string' ? payload.destination : null,
-      contentType: typeof payload.contentType === 'string' ? payload.contentType : null,
-    } }).then(() => sendResponse({ ok: true }));
-    return true;
+
+    if (message.type === 'NOETIX_AUTH_SUCCESS') {
+      const pending = parsePendingAuthSession(message);
+      if (!pending) return false;
+      void storePendingAuthSession(pending)
+        .then(() => sendResponse({ ok: true }))
+        .catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }));
+      return true;
+    }
+    return false;
   });
 
+  // Messages from content scripts (page agent, YouTube toolbar).
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (
-      message &&
-      typeof message === 'object' &&
-      'type' in message &&
-      typeof (message as { type: string }).type === 'string' &&
-      (message as { type: string }).type.startsWith('NOETIX_CACHE_')
-    ) {
-      void cacheService
-        .handleMessage(message)
-        .then((response) => sendResponse(response))
-        .catch((err: unknown) => {
-          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
-        });
+    if (!isRecord(message)) return false;
+
+    if (message.type === 'NOETIX_GET_PAGE_HIGHLIGHTS' && typeof message.url === 'string') {
+      void getHighlightsForUrl(message.url).then(sendResponse).catch((error: unknown) => {
+        console.warn('[Noetix] Could not read page highlights:', error);
+        sendResponse({ ok: false, highlights: [] } satisfies PageHighlightsResponse);
+      });
       return true;
     }
-    if (message && typeof message === 'object' && message.type === 'NOETIX_GET_PAGE_HIGHLIGHTS' && typeof message.url === 'string') {
-      void getHighlightsForUrl(message.url).then((highlights) => {
-        sendResponse({ ok: true, highlights });
-      }).catch(() => sendResponse({ ok: false, highlights: [] }));
-      return true;
-    }
-    if (message && typeof message === 'object' && message.type === 'NOETIX_WEBPAGE_NAVIGATED' && sender.tab?.id !== undefined && typeof message.url === 'string') {
+
+    if (message.type === 'NOETIX_WEBPAGE_NAVIGATED' && sender.tab?.id !== undefined && typeof message.url === 'string') {
       const navigatingTabId = sender.tab.id;
       const windowId = sender.tab.windowId;
       void chrome.storage.session.get('noetixActiveWebPage').then(async ({ noetixActiveWebPage }) => {
@@ -144,21 +108,24 @@ export default defineBackground(() => {
       });
       return false;
     }
-    if (message && typeof message === 'object' && message.type === 'NOETIX_WEBPAGE_ACTION') {
+
+    if (message.type === 'NOETIX_WEBPAGE_ACTION') {
       if (sender.tab?.id === undefined || typeof message.selectedText !== 'string') return false;
       let pageUrl: URL;
       let tabUrl: URL;
       try { pageUrl = new URL(sender.url || sender.tab.url || ''); tabUrl = new URL(sender.tab.url || ''); } catch { return false; }
       if (!['http:', 'https:'].includes(pageUrl.protocol) || pageUrl.origin !== tabUrl.origin) return false;
       const action = message.action;
-      if (!['highlight', 'summary', 'note', 'chat'].includes(action)) return false;
-      const anchor = message.anchorData && typeof message.anchorData === 'object' ? message.anchorData as Record<string, unknown> : {};
+      if (typeof action !== 'string' || !['highlight', 'summary', 'note', 'chat'].includes(action)) return false;
       const pendingWebSelection = {
-        url: pageUrl.toString(), action, selectedText: message.selectedText.slice(0, 20_000),
-        anchorData: { exact: String(anchor.exact || '').slice(0, 20_000), prefix: String(anchor.prefix || '').slice(0, 100), suffix: String(anchor.suffix || '').slice(0, 100) },
-        color: ['blue', 'yellow', 'green', 'pink'].includes(message.color) ? message.color : null,
-        actionId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        url: pageUrl.toString(),
+        action,
+        selectedText: message.selectedText.slice(0, 20_000),
+        anchorData: normalizeAnchor(message.anchorData) ?? { exact: '', prefix: '', suffix: '' },
+        color: isHighlightColor(message.color) ? message.color : null,
+        actionId: newActionId(),
       };
+      // sidePanel.open() must run synchronously inside the user gesture.
       const opening = chrome.sidePanel.open({ tabId: sender.tab.id });
       const storing = chrome.storage.session.set({ pendingWebSelection });
       void Promise.all([opening, storing]).then(() => {
@@ -167,9 +134,10 @@ export default defineBackground(() => {
       }).catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : 'Could not open Noetix.' }));
       return true;
     }
-    if (!message || typeof message !== 'object' || message.type !== 'NOETIX_OPEN_PAGE_ACTION') return false;
+
+    if (message.type !== 'NOETIX_OPEN_PAGE_ACTION') return false;
     const action = message.action;
-    if (!['Summary', 'Transcript', 'Chat', 'Notes'].includes(action) || sender.tab?.id === undefined) return false;
+    if (typeof action !== 'string' || !['Summary', 'Transcript', 'Chat', 'Notes'].includes(action) || sender.tab?.id === undefined) return false;
     let pageUrl: URL;
     try { pageUrl = new URL(sender.tab.url || ''); } catch { return false; }
     if (pageUrl.hostname !== 'www.youtube.com' || !pageUrl.pathname.startsWith('/watch')) return false;
@@ -182,7 +150,7 @@ export default defineBackground(() => {
       noteMode: message.noteMode === 'manual' ? 'manual' : message.noteMode === 'ai' ? 'ai' : null,
       instruction: typeof message.instruction === 'string' ? message.instruction.slice(0, 500) : '',
       body: typeof message.body === 'string' ? message.body.slice(0, 4_000) : '',
-      actionId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      actionId: newActionId(),
     };
     // Call open immediately in this user-gesture response. Awaiting storage first
     // drops Chrome's transient activation and causes sidePanel.open() to reject.
@@ -199,6 +167,8 @@ export default defineBackground(() => {
 
   chrome.runtime.onInstalled.addListener(() => {
     void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
+    // Migrates legacy caches and removes orphaned cache keys once per install/update.
+    void contentCache.maintenance().catch((error: unknown) => console.warn('[Noetix] Cache maintenance failed:', error));
   });
 
   chrome.action.onClicked.addListener((tab) => {
@@ -216,17 +186,17 @@ export default defineBackground(() => {
         } else void chrome.storage.session.remove('noetixActiveWebPage');
       } catch { /* Restricted browser pages do not receive page access. */ }
     }
-    const opening = chrome.sidePanel.open({ tabId: tab.id });
-    void opening.catch(() => undefined);
+    void chrome.sidePanel.open({ tabId: tab.id }).catch(() => undefined);
     if (pagePermission && pageUrl) {
-          void pagePermission.then(async (granted) => {
-            if (!granted) {
-              void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_PERMISSION_DENIED', url: pageUrl!.href }).catch(() => undefined);
-              return;
-            }
-            await chrome.scripting.executeScript({ target: { tabId: tab.id! }, files: ['page-agent.js'] });
-            void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_ACTIVATED', url: pageUrl!.href }).catch(() => undefined);
-          }).catch(() => undefined);
+      const activatedUrl = pageUrl.href;
+      void pagePermission.then(async (granted) => {
+        if (!granted) {
+          void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_PERMISSION_DENIED', url: activatedUrl }).catch(() => undefined);
+          return;
+        }
+        await chrome.scripting.executeScript({ target: { tabId: tab.id! }, files: ['page-agent.js'] });
+        void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_ACTIVATED', url: activatedUrl }).catch(() => undefined);
+      }).catch(() => undefined);
     }
     void chrome.storage.session.get('pendingSource').then(({ pendingSource }) => {
       if (pendingSource) return chrome.storage.session.set({ pendingSource: { ...pendingSource, autoProcess: true } });
@@ -243,6 +213,15 @@ export default defineBackground(() => {
     });
   });
 
+  const injectPageAgentIfAllowed = async (tabId: number, rawUrl: string) => {
+    try {
+      const url = new URL(rawUrl);
+      if (await chrome.permissions.contains({ origins: [`${url.origin}/*`] })) {
+        await chrome.scripting.executeScript({ target: { tabId }, files: ['page-agent.js'] });
+      }
+    } catch { /* Tabs that closed or forbid scripting are skipped. */ }
+  };
+
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     const tabUrl = tab.url || changeInfo.url;
     if (!tabUrl || !isWebPage(tabUrl)) return;
@@ -255,34 +234,12 @@ export default defineBackground(() => {
         if (tab.windowId !== undefined) void chrome.sidePanel.close({ windowId: tab.windowId }).catch(() => undefined);
       });
     }
-
-    if (changeInfo.status === 'complete') {
-      try {
-        const url = new URL(tabUrl);
-        void chrome.permissions.contains({ origins: [`${url.origin}/*`] }).then(async (granted) => {
-          if (!granted) return;
-          await chrome.scripting.executeScript({ target: { tabId }, files: ['page-agent.js'] }).catch(() => undefined);
-        });
-      } catch { /* Ignore */ }
-    }
+    if (changeInfo.status === 'complete') void injectPageAgentIfAllowed(tabId, tabUrl);
   });
 
-  const injectIntoExistingTabs = async () => {
-    try {
-      const tabs = await chrome.tabs.query({});
-      for (const tab of tabs) {
-        if (tab.id !== undefined && tab.url && isWebPage(tab.url)) {
-          try {
-            const url = new URL(tab.url);
-            const granted = await chrome.permissions.contains({ origins: [`${url.origin}/*`] });
-            if (granted) {
-              await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['page-agent.js'] }).catch(() => undefined);
-            }
-          } catch { /* Ignore */ }
-        }
-      }
-    } catch { /* Ignore */ }
-  };
-  void injectIntoExistingTabs();
-
+  void chrome.tabs.query({}).then(async (tabs) => {
+    for (const tab of tabs) {
+      if (tab.id !== undefined && tab.url && isWebPage(tab.url)) await injectPageAgentIfAllowed(tab.id, tab.url);
+    }
+  }).catch(() => undefined);
 });

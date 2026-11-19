@@ -5,7 +5,10 @@ import {
   getAuthMeProfile,
   getCachedProfileSync,
   updateCachedNotionTarget,
+  updatePreferences,
 } from '../../preferences/services/preferences.service';
+import { OUTPUT_LANGUAGES } from '../../preferences/services/preferences.storage';
+import type { OutputLanguage } from '../../preferences/types/preferences.types';
 
 type NotionState = {
   connected: boolean;
@@ -141,14 +144,19 @@ export function AccountSettings({
   }
 
   async function handleLanguageSelect(code: string) {
+    const previous = outputLanguage;
+    if (!OUTPUT_LANGUAGES.includes(code as OutputLanguage)) return;
     setOutputLanguage(code);
     setLanguageSaving(true);
     setError(null);
     try {
+      // Persist to the backend first; the preference service rolls back on failure.
+      if (userId) await updatePreferences(apiBase, userId, { language: code as OutputLanguage });
       onOutputLanguageChange(code);
       setSavedMessage('Summary language updated.');
       setTimeout(() => setSavedMessage(null), 2500);
     } catch (err) {
+      setOutputLanguage(previous);
       setError(err instanceof Error ? err.message : 'Could not update language.');
     } finally {
       setLanguageSaving(false);

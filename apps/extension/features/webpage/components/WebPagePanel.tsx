@@ -1,65 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, Highlighter, MessageCircle, Send, StickyNote, WandSparkles, RefreshCw, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Check, Copy, Edit3, PenLine, Plus } from 'lucide-react';
+import { FileText, Highlighter, MessageCircle, Send, StickyNote, WandSparkles, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Check, Copy, Edit3, PenLine, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
-import { authenticatedFetch } from '../../auth/services/auth.service';
-import { readCachedVideo, writeCachedVideo, type CachedVideoSnapshot } from '../../video-cache';
 import { AccountSettings } from '../../auth/components/AccountSettings';
+import { openSignIn } from '../../auth/services/web-app';
+import { ChatMessageRow, ChatThinkingRow } from '../../chat/components/ChatMessage';
+import * as chatApi from '../../chat/services/chat.api';
+import type { ChatMessageItem } from '../../chat/types/chat.types';
+import { cacheInBackground, patchContentUserData, readContentCache } from '../../content/cache/content-cache.client';
+import { getWebpage, saveAndLoadWebpage, type WebpageContent } from '../../content/services/content.api';
+import * as highlightsApi from '../../highlights/services/highlights.api';
+import type { Highlight, TextAnchor } from '../../highlights/types/highlight.types';
+import { isSameHighlightTarget } from '../../highlights/utils/highlight.utils';
+import * as notesApi from '../../notes/services/notes.api';
+import type { Note } from '../../notes/types/note.types';
+import { SummaryResponseCard } from '../../summaries/components/SummaryResponse';
+import { renderInlineMarkdown } from '../../summaries/utils/summary-parser';
+import { streamWebpageSummary } from '../../summaries/services/summary.api';
+import { latestConversation } from '../../content/cache/content-cache.selectors';
+import { cachedPageSummary, cachedSelectionSummaries, cacheWebpageContent, isCachedPageCurrent, webpageContentHash, webpageIdentity, webpageResourceKey } from '../cache/webpage-cache';
+import { mutateGuestPage, readGuestPage } from '../guest/guest-page.client';
+import { isLocalId, localId, type GuestPageMutation } from '../guest/guest-page.types';
+import { extractActivePage, hasSiteAccess, restorePageHighlights, SiteAccessError } from '../services/page-agent.client';
+import { subscribeWebpageEvents } from '../services/webpage-events';
+import type { WebPage } from '../types/webpage.types';
+import { errorMessage } from '../../../shared/utils/guards';
+import { containsArabic } from '../../../shared/utils/text';
+import { canonicalUrl } from '../../../shared/utils/url';
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
-import { SummaryResponseCard, renderInlineMarkdown, containsArabic } from '../../summaries';
-import { ChatMessageRow, ChatThinkingRow } from '../../chat';
 
-type WebPage = { url: string; title: string; type: 'webpage' };
 type Tab = 'Highlights' | 'Summary' | 'Notes' | 'Chat';
-type Anchor = { exact: string; prefix: string; suffix: string };
-type Highlight = { id: string; selected_text: string; color: 'blue' | 'yellow' | 'green' | 'pink'; anchor_data: Anchor | null };
-type Note = { id: string; body: string; source_text?: string | null; created_at?: string };
-type Message = { role: 'user' | 'assistant'; body: string };
-type WebData = { id: string; page_id: string; url: string; title: string; extracted_text: string; text_sha256: string; summary: { id: string; text: string } | null; selection_summaries: { id: string; text: string; selected_text: string }[]; notes: Note[]; highlights: Highlight[]; conversations: { id: string; title?: string }[] };
+type Anchor = TextAnchor;
+type Message = ChatMessageItem;
+type WebData = WebpageContent;
 
 const TABS: Tab[] = ['Summary', 'Highlights', 'Notes', 'Chat'];
 const ICON = { Highlights: Highlighter, Summary: FileText, Notes: StickyNote, Chat: MessageCircle };
-const webBase = ((import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || 'http://localhost:5173').replace(/\/$/, '');
-const summaryKey = (language: string, summaryType: string) => `${summaryType}:${language || 'auto'}`;
-const guestPageKey = (pageId: string) => `noetix.webpageGuest.v1.${pageId}`;
-
-function canonicalUrl(raw: string) {
-  const url = new URL(raw);
-  url.hash = '';
-  for (const key of [...url.searchParams.keys()]) if (key.toLowerCase().startsWith('utm_') || ['fbclid', 'gclid', 'dclid', 'mc_cid', 'mc_eid', 'ref', 'source'].includes(key.toLowerCase())) url.searchParams.delete(key);
-  url.hostname = url.hostname.toLowerCase().replace(/\.$/, '');
-  url.pathname = url.pathname.replace(/\/{2,}/g, '/') || '/';
-  return url.toString();
-}
-
-async function sha256(value: string) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-function readSse(response: Response, onDelta: (text: string) => void, onDone?: (conversationId?: string) => void) {
-  return (async () => {
-    if (!response.ok || !response.body) {
-      const payload = await response.json().catch(() => null) as { detail?: string; error?: { message?: string } } | null;
-      throw new Error(payload?.detail || payload?.error?.message || `Request failed (${response.status}).`);
-    }
-    const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ''; let result = '';
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const frames = buffer.split('\n\n'); buffer = frames.pop() ?? '';
-      for (const frame of frames) {
-        const line = frame.split('\n').find((part) => part.startsWith('data: '));
-        if (!line) continue;
-        const event = JSON.parse(line.slice(6)) as { type: string; text?: string; message?: string; conversation_id?: string };
-        if (event.type === 'delta' && event.text) { result += event.text; onDelta(event.text); }
-        if (event.type === 'done') onDone?.(event.conversation_id);
-        if (event.type === 'error') throw new Error(event.message || 'The request failed.');
-      }
-    }
-    return result.trim();
-  })();
-}
 
 function WebPageNoteCard({
   note,
@@ -202,8 +177,12 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const activeUrlRef = useRef<string>('');
   const inFlightRef = useRef<Promise<void> | null>(null);
+  /** Locally extracted text and its hash: the cached copy and change detection use these. */
+  const extractedRef = useRef<{ text: string; contentHash: string } | null>(null);
+  const loadedConversationId = useRef<string | null>(null);
 
   const pageUrl = (() => { try { return canonicalUrl(page.url); } catch { return page.url; } })();
+  const guestTarget = (current: WebData) => ({ pageId: current.page_id, url: current.url, title: current.title });
 
   useEffect(() => {
     webpageScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -214,6 +193,22 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, chatBusy, tab]);
+
+  /** Shows a backend page response and mirrors it into the local cache. */
+  function applySavedPage(saved: WebpageContent, options: { resetSummary?: boolean } = {}) {
+    setData(saved);
+    if (saved.summary?.text) setSummary(saved.summary.text);
+    else if (options.resetSummary) setSummary('');
+    setSelectionSummaries(saved.selection_summaries);
+    setNotes(saved.notes);
+    setHighlights(saved.highlights);
+    const extracted = extractedRef.current;
+    if (session && extracted) {
+      cacheInBackground(cacheWebpageContent(session.user.id, saved, {
+        summaryType, language: outputLanguage, contentHash: extracted.contentHash, extractedText: extracted.text,
+      }), 'webpage');
+    }
+  }
 
   const activate = useCallback(async (force = false) => {
     const normalizedTarget = canonicalUrl(pageUrl);
@@ -227,115 +222,64 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     const execute = async () => {
       setBusy(true); setStatus('Requesting access to this site…'); setPermissionDenied(false);
       try {
-        const current = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        const tabId = current[0]?.id;
-        if (tabId === undefined) throw new Error('Could not access the current tab.');
-        const parsedPage = new URL(page.url);
-        const host = parsedPage.hostname.toLowerCase();
-        if (host === 'localhost' || !host.includes('.') || host.endsWith('.local') || host.endsWith('.internal') || /^127\./.test(host) || host === '::1') throw new Error('Noetix supports public webpages. Local, private, and browser-internal pages are unavailable.');
-        const origin = parsedPage.origin;
-        const granted = await chrome.permissions.contains({ origins: [`${origin}/*`] });
-        if (!granted) { setPermissionDenied(true); throw new Error('Click the Noetix toolbar button to grant access to this site.'); }
-        await chrome.scripting.executeScript({ target: { tabId }, files: ['page-agent.js'] });
-        const result = await chrome.tabs.sendMessage(tabId, { type: 'NOETIX_EXTRACT_PAGE' }) as { title?: string; text?: string; url?: string; error?: string };
-        if (!result?.text?.trim()) throw new Error(result?.error || 'No readable article text was found on this page.');
+        const { tabId, page: extracted } = await extractActivePage(page.url);
         setEnabled(true); setStatus('');
-        const title = result.title || page.title;
-        const normalized = canonicalUrl(result.url || pageUrl);
-        const pageId = await sha256(normalized);
+        const title = extracted.title || page.title;
+        const { url: normalized, pageId } = await webpageIdentity(extracted.url || pageUrl);
+        const contentHash = await webpageContentHash(extracted.text);
         activeUrlRef.current = normalized;
-
-        const existing = session ? await readCachedVideo(session.user.id, pageId) : null;
-        const cachedPage = existing?.snapshot.webpage;
-        if (existing && cachedPage) {
-          const cached = existing.snapshot;
-          const cachedHighlights: Highlight[] = cached.highlights.map((row) => ({ id: row.id, selected_text: row.selected_text, color: row.color || 'yellow', anchor_data: row.anchor_data || null }));
-          const cachedSummary = cached.summaries[summaryKey(outputLanguage, summaryType)]?.text || (cachedPage.summaryLanguage === outputLanguage && (cachedPage.summaryType || 'detailed') === summaryType ? cachedPage.summary : '');
-          const cachedSelections = cachedPage.selectionSummariesByLanguage?.[outputLanguage] ?? (cachedPage.summaryLanguage === outputLanguage ? cachedPage.selectionSummaries : []);
-          setData({ id: cached.contentId || '', page_id: pageId, url: normalized, title: cached.title || title, extracted_text: cachedPage.text, text_sha256: '', summary: cachedSummary ? { id: '', text: cachedSummary } : null, selection_summaries: cachedSelections, notes: cached.notes, highlights: cachedHighlights, conversations: cached.conversations });
-          setSummary(cachedSummary); setSelectionSummaries(cachedSelections); setNotes(cached.notes); setHighlights(cachedHighlights);
-          const lastConversation = cached.conversations[cached.conversations.length - 1];
-          if (lastConversation) { setConversationId(lastConversation.id); setMessages(cached.chatHistories[lastConversation.id] || []); }
-
-          await chrome.tabs.sendMessage(tabId, { type: 'NOETIX_RESTORE_WEBPAGE_HIGHLIGHTS', highlights: cachedHighlights }).catch(() => undefined);
-
-          // If cache is fresh, render immediately with 0 network calls!
-          if (!existing.stale) {
-            setStatus('');
-            return;
-          }
-          setStatus('Showing saved content while it refreshes…');
-        }
+        extractedRef.current = { text: extracted.text, contentHash };
 
         if (!session) {
-          const guestData = await chrome.storage.local.get(guestPageKey(pageId));
-          const guestPage = guestData[guestPageKey(pageId)] as { highlights?: Highlight[]; notes?: Note[] } | undefined;
+          const guestPage = await readGuestPage(pageId);
           const guestHighlights = guestPage?.highlights || [];
           const guestNotes = guestPage?.notes || [];
-          setData({ id: '', page_id: pageId, url: normalized, title, extracted_text: result.text, text_sha256: '', summary: null, selection_summaries: [], notes: guestNotes, highlights: guestHighlights, conversations: [] });
+          setData({ id: '', page_id: pageId, url: normalized, title, extracted_text: extracted.text, text_sha256: '', summary: null, selection_summaries: [], notes: guestNotes, highlights: guestHighlights, conversations: [] });
           setHighlights(guestHighlights); setNotes(guestNotes);
-          await chrome.tabs.sendMessage(tabId, { type: 'NOETIX_RESTORE_WEBPAGE_HIGHLIGHTS', highlights: guestHighlights }).catch(() => undefined);
+          await restorePageHighlights(guestHighlights, tabId);
           setStatus(guestHighlights.length ? 'Highlights are saved in this extension on this device.' : 'Select text to highlight it. Sign in to sync webpage data to your account.');
           return;
         }
 
-        // Only call backend if not already cached and fresh
-        let saved: WebData;
-        if (existing?.snapshot.contentId) {
-          // Already registered in backend, fetch updates
-          const response = await authenticatedFetch(apiBase, `/content/webpage/${pageId}`);
-          if (response.ok) {
-            saved = await response.json() as WebData;
-          } else {
-            const upsert = await authenticatedFetch(apiBase, '/content/webpage', { method: 'POST', body: JSON.stringify({ url: normalized, title, extracted_text: result.text.slice(0, 160000) }) });
-            if (!upsert.ok) throw new Error((await upsert.json().catch(() => null) as { detail?: string } | null)?.detail || `Could not save this page (${upsert.status}).`);
-            const stored = await upsert.json() as { page_id: string };
-            const fullRes = await authenticatedFetch(apiBase, `/content/webpage/${stored.page_id}`);
-            if (!fullRes.ok) throw new Error(`Could not load saved page data (${fullRes.status}).`);
-            saved = await fullRes.json() as WebData;
-          }
-        } else {
-          const upsert = await authenticatedFetch(apiBase, '/content/webpage', { method: 'POST', body: JSON.stringify({ url: normalized, title, extracted_text: result.text.slice(0, 160000) }) });
-          if (!upsert.ok) throw new Error((await upsert.json().catch(() => null) as { detail?: string } | null)?.detail || `Could not save this page (${upsert.status}).`);
-          const stored = await upsert.json() as { page_id: string };
-          const response = await authenticatedFetch(apiBase, `/content/webpage/${stored.page_id}`);
-          if (!response.ok) throw new Error(`Could not load saved page data (${response.status}).`);
-          saved = await response.json() as WebData;
+        // 1. Instant first paint from the local cache.
+        const cache = await readContentCache(session.user.id, webpageResourceKey(pageId)).catch(() => null);
+        const artifacts = cache?.artifacts?.value;
+        const userData = cache?.userData?.value;
+        const pageCurrent = isCachedPageCurrent(artifacts, contentHash);
+        if (artifacts?.webpage || userData) {
+          const cachedHighlights = userData?.highlights ?? [];
+          const cachedSummary = cachedPageSummary(artifacts, { summaryType, language: outputLanguage });
+          const cachedSelections = cachedSelectionSummaries(artifacts, outputLanguage);
+          setData({
+            id: artifacts?.metadata.contentId || userData?.contentId || '', page_id: pageId, url: normalized,
+            title: artifacts?.metadata.title || title, extracted_text: artifacts?.webpage?.text ?? extracted.text, text_sha256: '',
+            summary: cachedSummary ? { id: '', text: cachedSummary } : null, selection_summaries: cachedSelections,
+            notes: userData?.notes ?? [], highlights: cachedHighlights, conversations: userData?.conversations ?? [],
+          });
+          setSummary(cachedSummary); setSelectionSummaries(cachedSelections); setNotes(userData?.notes ?? []); setHighlights(cachedHighlights);
+          const conversation = latestConversation(userData);
+          if (conversation) { setConversationId(conversation.id); setMessages(conversation.messages); }
+          await restorePageHighlights(cachedHighlights, tabId);
+          setStatus(pageCurrent && !cache?.artifacts?.stale ? '' : 'Showing saved content while it refreshes…');
         }
 
-        setData(saved); if (saved.summary?.text) setSummary(saved.summary.text); setSelectionSummaries(saved.selection_summaries); setNotes(saved.notes); setHighlights(saved.highlights);
-
-        let chatHistories = existing?.snapshot.chatHistories || {};
-        if (saved.conversations.length) {
-          const last = saved.conversations[0]!;
-          setConversationId(last.id);
-          const existingMsgs = chatHistories[last.id];
-          if (!existingMsgs || existingMsgs.length === 0) {
-            const chatResponse = await authenticatedFetch(apiBase, `/chat/conversations/${last.id}`);
-            if (chatResponse.ok) {
-              const chat = await chatResponse.json() as { messages?: Message[] };
-              const msgs = chat.messages || [];
-              setMessages(msgs);
-              chatHistories = { ...chatHistories, [last.id]: msgs };
-            }
-          } else {
-            setMessages(existingMsgs);
-          }
+        // 2. Revalidate with the backend, the source of truth. Page text is
+        // re-uploaded only when it is new or has changed since it was cached.
+        let saved = pageCurrent ? await getWebpage(apiBase, pageId) : null;
+        if (!saved) saved = await saveAndLoadWebpage(apiBase, { url: normalized, title, extractedText: extracted.text });
+        applySavedPage(saved);
+        const latest = saved.conversations[0];
+        if (latest) {
+          setConversationId(latest.id);
+          const recent = userData?.recentMessages[latest.id];
+          if (recent?.length) setMessages(recent);
         } else { setConversationId(null); setMessages([]); }
-
-        const snapshot: CachedVideoSnapshot = {
-          videoId: saved.page_id, contentId: saved.id, title: saved.title, transcript: [],
-          summaries: saved.summary ? { ...(existing?.snapshot.summaries || {}), [summaryKey(outputLanguage, summaryType)]: { text: saved.summary.text, savedAt: Date.now() } } : (existing?.snapshot.summaries || {}),
-          notes: saved.notes.map((note) => ({ id: note.id, body: note.body, start_seconds: null, source_text: note.source_text, created_at: note.created_at })),
-          highlights: saved.highlights.map((item) => ({ id: item.id, selected_text: item.selected_text, start_seconds: null, color: item.color, anchor_data: item.anchor_data })),
-          conversations: saved.conversations, chatHistories, suggestions: {},
-          webpage: { url: saved.url, pageId: saved.page_id, text: saved.extracted_text, summary: saved.summary?.text || '', summaryLanguage: outputLanguage, summaryType, selectionSummaries: saved.selection_summaries, selectionSummariesByLanguage: { ...(existing?.snapshot.webpage?.selectionSummariesByLanguage || {}), [outputLanguage]: saved.selection_summaries } },
-          updatedAt: Date.now(), lastAccessedAt: Date.now(),
-        };
-        await writeCachedVideo(session.user.id, snapshot);
-        await chrome.tabs.sendMessage(tabId, { type: 'NOETIX_RESTORE_WEBPAGE_HIGHLIGHTS', highlights: saved.highlights });
+        await restorePageHighlights(saved.highlights, tabId);
         setStatus('');
-      } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not read this webpage.'); }
+      } catch (error) {
+        if (error instanceof SiteAccessError) setPermissionDenied(true);
+        setStatus(errorMessage(error, 'Could not read this webpage.'));
+      }
       finally { setBusy(false); }
     };
 
@@ -353,14 +297,27 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
   useEffect(() => {
     let cancelled = false;
-    try {
-      const originPattern = `${new URL(page.url).origin}/*`;
-      void chrome.permissions.contains({ origins: [originPattern] }).then((granted) => {
-        if (granted && !cancelled) void activateRef.current();
-      });
-    } catch { /* Invalid and browser-internal URLs stay in the unavailable state. */ }
+    void hasSiteAccess(page.url).then((granted) => {
+      if (granted && !cancelled) void activateRef.current();
+    });
     return () => { cancelled = true; };
   }, [page.url]);
+
+  // Chat history is fetched lazily, when the Chat tab is opened.
+  useEffect(() => {
+    if (tab !== 'Chat' || !session || !conversationId || chatBusy || loadedConversationId.current === conversationId) return;
+    const requestedId = conversationId;
+    const pageId = data?.page_id;
+    loadedConversationId.current = requestedId;
+    void chatApi.getConversationMessages(apiBase, requestedId).then((history) => {
+      if (loadedConversationId.current !== requestedId) return;
+      setMessages(history);
+      if (pageId) cacheInBackground(patchContentUserData(session.user.id, webpageResourceKey(pageId), [{ op: 'setMessages', conversationId: requestedId, messages: history }]), 'chat history');
+    }).catch((error: unknown) => {
+      if (loadedConversationId.current === requestedId) loadedConversationId.current = null;
+      setStatus(errorMessage(error, 'Could not load this conversation.'));
+    });
+  }, [tab, conversationId, chatBusy, session?.user.id, apiBase, data?.page_id]);
 
   useEffect(() => {
     const applySelectionAction = (message: { url?: string; action?: string; selectedText?: string; anchorData?: Anchor; color?: Highlight['color']; actionId?: string }) => {
@@ -382,34 +339,19 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         else if (message.action === 'highlight' && message.color) void saveHighlight(message.selectedText, message.color, message.anchorData || null);
       }
     };
-    const onMessage = (message: { type?: string; action?: string; selectedText?: string; anchorData?: Anchor; color?: Highlight['color']; actionId?: string; url?: string }) => {
-      if (message?.type === 'NOETIX_WEBPAGE_ACTION') applySelectionAction(message);
-      if (message?.type === 'NOETIX_PAGE_ACTIVATED' && message.url && new URL(message.url).origin === new URL(pageUrl).origin) void activate();
-      if (message?.type === 'NOETIX_PAGE_PERMISSION_DENIED' && message.url && new URL(message.url).origin === new URL(pageUrl).origin) { setPermissionDenied(true); setStatus('Site access was not granted. Click the Noetix toolbar button to try again.'); }
-    };
-    chrome.runtime.onMessage.addListener(onMessage);
-    const onStorageChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area === 'session' && changes.pendingWebSelection?.newValue) {
-        const pending = changes.pendingWebSelection.newValue as Parameters<typeof applySelectionAction>[0] & { url?: string };
-        if (pending.url === pageUrl) { applySelectionAction(pending); void chrome.storage.session.remove('pendingWebSelection'); }
-      }
-    };
-    chrome.storage.onChanged.addListener(onStorageChanged);
-    void chrome.storage.session.get('pendingWebSelection').then((stored) => {
-      const pending = stored.pendingWebSelection as (Parameters<typeof applySelectionAction>[0] & { actionId?: string }) | undefined;
-      if (pending?.url === pageUrl) { applySelectionAction(pending); void chrome.storage.session.remove('pendingWebSelection'); }
+    const sameOrigin = (url?: string) => { try { return Boolean(url) && new URL(url!).origin === new URL(pageUrl).origin; } catch { return false; } };
+    return subscribeWebpageEvents(pageUrl, {
+      onSelectionAction: applySelectionAction,
+      onActivated: (url) => { if (sameOrigin(url)) void activate(); },
+      onPermissionDenied: (url) => { if (sameOrigin(url)) { setPermissionDenied(true); setStatus('Site access was not granted. Click the Noetix toolbar button to try again.'); } },
     });
-    return () => { chrome.runtime.onMessage.removeListener(onMessage); chrome.storage.onChanged.removeListener(onStorageChanged); };
   }, [data, session, anchor, selectedText, conversationId, pageUrl]);
 
-  async function refreshPage() {
+  async function refreshPage(options: { resetSummary?: boolean } = {}) {
     if (!session || !data) return null;
-    const response = await authenticatedFetch(apiBase, `/content/webpage/${data.page_id}`);
-    if (!response.ok) throw new Error('Could not refresh this page.');
-    const saved = await response.json() as WebData; setData(saved); if (saved.summary?.text) setSummary(saved.summary.text); setSelectionSummaries(saved.selection_summaries); setNotes(saved.notes); setHighlights(saved.highlights);
-    const cached = await readCachedVideo(session.user.id, saved.page_id);
-    const snapshot = cached?.snapshot;
-    if (snapshot) await writeCachedVideo(session.user.id, { ...snapshot, contentId: saved.id, title: saved.title, notes: saved.notes.map((note) => ({ id: note.id, body: note.body, start_seconds: null, source_text: note.source_text, created_at: note.created_at })), highlights: saved.highlights.map((item) => ({ id: item.id, selected_text: item.selected_text, color: item.color, start_seconds: null, anchor_data: item.anchor_data })), conversations: saved.conversations, summaries: saved.summary ? { ...snapshot.summaries, [summaryKey(outputLanguage, summaryType)]: { text: saved.summary.text, savedAt: Date.now() } } : snapshot.summaries, webpage: { url: saved.url, pageId: saved.page_id, text: saved.extracted_text, summary: saved.summary?.text || '', summaryLanguage: outputLanguage, summaryType, selectionSummaries: saved.selection_summaries, selectionSummariesByLanguage: { ...(snapshot.webpage?.selectionSummariesByLanguage || {}), [outputLanguage]: saved.selection_summaries } } });
+    const saved = await getWebpage(apiBase, data.page_id);
+    if (!saved) throw new Error('Could not refresh this page.');
+    applySavedPage(saved, options);
     return saved;
   }
 
@@ -418,74 +360,58 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     setSummaryBusy(true);
     if (selection) setSelectionSummaries((rows) => [...rows.filter((row) => row.selected_text !== selection), { id: `pending-${Date.now()}`, selected_text: selection, text: '' }]);
     else setSummaryDraft('');
-    let result = '';
     try {
-      const response = await authenticatedFetch(apiBase, '/summaries/webpage/stream', { method: 'POST', body: JSON.stringify({ content_id: data.id, selection_text: selection || null, summary_type: summaryType, force_regenerate: force }) });
-      result = await readSse(response, (delta) => selection ? setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, text: row.text + delta } : row)) : setSummaryDraft((current) => current + delta));
+      const result = await streamWebpageSummary(apiBase, { contentId: data.id, selectionText: selection, summaryType, forceRegenerate: force }, (delta) => selection
+        ? setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, text: row.text + delta } : row))
+        : setSummaryDraft((current) => current + delta));
       if (selection) setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, id: `saved-${Date.now()}`, text: result } : row));
       else { setSummary(result); setSummaryDraft(''); }
       await refreshPage();
-    } catch (error) { setSummaryDraft(''); setStatus(error instanceof Error ? error.message : 'Could not summarize this text.'); }
+    } catch (error) { setSummaryDraft(''); setStatus(errorMessage(error, 'Could not summarize this text.')); }
     finally { setSummaryBusy(false); }
   }
   const summarizeSelection = (selection: string) => { setTab('Summary'); void runSummary(selection); };
+  // Hides the card in this panel only; the backend keeps the saved selection summary.
   const removeSelectionSummary = (id: string) => { setSelectionSummaries((rows) => rows.filter((item) => item.id !== id)); };
+
+  async function applyGuestChange(mutation: GuestPageMutation, notice?: string) {
+    if (!data) return;
+    const next = await mutateGuestPage(guestTarget(data), mutation);
+    setHighlights(next.highlights);
+    setNotes(next.notes);
+    await restorePageHighlights(next.highlights);
+    if (notice) setStatus(notice);
+  }
 
   async function saveHighlight(text: string, color: Highlight['color'], anchorData: Anchor | null) {
     if (!data) { setStatus('Open this page in Noetix before saving a highlight.'); return; }
-    const existingHighlight = highlights.find((item) => item.selected_text === text && JSON.stringify(item.anchor_data || null) === JSON.stringify(anchorData));
-    if (existingHighlight) {
-      if (existingHighlight.color === color) { setStatus('This passage is already highlighted.'); return; }
+    try {
+      const existingHighlight = highlights.find((item) => isSameHighlightTarget(item, text, anchorData));
+      if (existingHighlight?.color === color) { setStatus('This passage is already highlighted.'); return; }
       if (!session || !data.id) {
-        const nextHighlights = highlights.map((item) => item.id === existingHighlight.id ? { ...item, color } : item);
-        const stored = await chrome.storage.local.get(guestPageKey(data.page_id));
-        const prior = stored[guestPageKey(data.page_id)] as { notes?: Note[] } | undefined;
-        await chrome.storage.local.set({ [guestPageKey(data.page_id)]: { url: data.url, title: data.title, highlights: nextHighlights, notes: prior?.notes || notes } });
-        setHighlights(nextHighlights);
-        const activeTabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        if (activeTabs[0]?.id !== undefined) await chrome.tabs.sendMessage(activeTabs[0].id, { type: 'NOETIX_RESTORE_WEBPAGE_HIGHLIGHTS', highlights: nextHighlights }).catch(() => undefined);
+        await applyGuestChange(existingHighlight
+          ? { op: 'setHighlightColor', highlightId: existingHighlight.id, color }
+          : { op: 'addHighlight', highlight: { id: localId(), selected_text: text, color, anchor_data: anchorData } },
+        existingHighlight ? undefined : 'Highlight saved in this extension on this device.');
         return;
       }
-      const update = await authenticatedFetch(apiBase, `/content/${data.id}/highlights`, { method: 'POST', body: JSON.stringify({ selected_text: text, color, anchor_data: anchorData }) });
-      if (!update.ok) throw new Error('Could not update this highlight color.');
+      // POST upserts by text + anchor, so it also persists color changes.
+      await highlightsApi.saveHighlight(apiBase, data.id, { selected_text: text, color, anchor_data: anchorData });
       const saved = await refreshPage();
-      const activeTabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      if (activeTabs[0]?.id !== undefined && saved) await chrome.tabs.sendMessage(activeTabs[0].id, { type: 'NOETIX_RESTORE_WEBPAGE_HIGHLIGHTS', highlights: saved.highlights }).catch(() => undefined);
-      return;
-    }
-    if (!session || !data.id) {
-      const guestHighlight: Highlight = { id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, selected_text: text, color, anchor_data: anchorData };
-      const nextHighlights = [...highlights, guestHighlight];
-      const stored = await chrome.storage.local.get(guestPageKey(data.page_id));
-      const prior = stored[guestPageKey(data.page_id)] as { notes?: Note[] } | undefined;
-      await chrome.storage.local.set({ [guestPageKey(data.page_id)]: { url: data.url, title: data.title, highlights: nextHighlights, notes: prior?.notes || notes } });
-      setHighlights(nextHighlights); setStatus('Highlight saved in this extension on this device.');
-      const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      if (tabs[0]?.id !== undefined) await chrome.tabs.sendMessage(tabs[0].id, { type: 'NOETIX_RESTORE_WEBPAGE_HIGHLIGHTS', highlights: nextHighlights }).catch(() => undefined);
-      return;
-    }
-    try {
-      const response = await authenticatedFetch(apiBase, `/content/${data.id}/highlights`, { method: 'POST', body: JSON.stringify({ selected_text: text, color, anchor_data: anchorData }) });
-      if (!response.ok) throw new Error((await response.json().catch(() => null) as { detail?: string } | null)?.detail || 'Could not save highlight.');
-      const saved = await refreshPage();
-      const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      if (tabs[0]?.id !== undefined && saved) await chrome.tabs.sendMessage(tabs[0].id, { type: 'NOETIX_RESTORE_WEBPAGE_HIGHLIGHTS', highlights: saved.highlights }).catch(() => undefined);
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not save highlight.'); }
+      if (saved) await restorePageHighlights(saved.highlights);
+    } catch (error) { setStatus(errorMessage(error, 'Could not save highlight.')); }
   }
 
   async function deleteHighlight(id: string) {
-    if (!session && data) {
-      const nextHighlights = highlights.filter((item) => item.id !== id);
-      const stored = await chrome.storage.local.get(guestPageKey(data.page_id));
-      const prior = stored[guestPageKey(data.page_id)] as { notes?: Note[] } | undefined;
-      await chrome.storage.local.set({ [guestPageKey(data.page_id)]: { url: data.url, title: data.title, highlights: nextHighlights, notes: prior?.notes || notes } });
-      setHighlights(nextHighlights);
-      const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      if (tabs[0]?.id !== undefined) await chrome.tabs.sendMessage(tabs[0].id, { type: 'NOETIX_RESTORE_WEBPAGE_HIGHLIGHTS', highlights: nextHighlights }).catch(() => undefined);
-      setStatus('Highlight removed.');
-      return;
-    }
-    try { const response = await authenticatedFetch(apiBase, `/content/highlights/${id}`, { method: 'DELETE' }); if (!response.ok) throw new Error('Could not remove highlight.'); await refreshPage(); } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not remove highlight.'); }
+    try {
+      if (!session || isLocalId(id)) {
+        await applyGuestChange({ op: 'removeHighlight', highlightId: id }, 'Highlight removed.');
+        return;
+      }
+      await highlightsApi.deleteHighlight(apiBase, id);
+      const saved = await refreshPage();
+      if (saved) await restorePageHighlights(saved.highlights);
+    } catch (error) { setStatus(errorMessage(error, 'Could not remove highlight.')); }
   }
 
   async function saveNote(bodyOverride?: string, sourceOverride?: string) {
@@ -494,40 +420,26 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     if (!data || !body) return;
 
     if (editingNoteId) {
-      const isLocal = editingNoteId.startsWith('local-');
-      const nextNotes = notes.map((n) => (n.id === editingNoteId ? { ...n, body } : n));
-      setNotes(nextNotes);
+      const noteId = editingNoteId;
+      const isLocal = isLocalId(noteId);
       setEditingNoteId(null);
       setNoteComposer(false);
       setNoteBody('');
       setNoteSource('');
 
       if (!session || !data.id || isLocal) {
-        const current = await chrome.storage.local.get(guestPageKey(data.page_id));
-        const guestPage = current[guestPageKey(data.page_id)] as { highlights?: Highlight[]; notes?: Note[] } | undefined;
-        await chrome.storage.local.set({
-          [guestPageKey(data.page_id)]: {
-            url: data.url,
-            title: data.title,
-            highlights: guestPage?.highlights || highlights,
-            notes: nextNotes,
-          },
-        });
-        setStatus('Note updated.');
+        try { await applyGuestChange({ op: 'updateNote', noteId, body }, 'Note updated.'); }
+        catch (error) { setStatus(errorMessage(error, 'Could not update note.')); }
         return;
       }
 
       setBusy(true);
       try {
-        const response = await authenticatedFetch(apiBase, `/content/notes/${editingNoteId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ body }),
-        });
-        if (!response.ok) throw new Error('Could not update note.');
+        await notesApi.updateNote(apiBase, noteId, body);
         await refreshPage();
         setStatus('Note updated.');
       } catch (error) {
-        setStatus(error instanceof Error ? error.message : 'Could not update note.');
+        setStatus(errorMessage(error, 'Could not update note.'));
       } finally {
         setBusy(false);
       }
@@ -535,45 +447,25 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     }
 
     if (!session || !data.id) {
-      const note: Note = {
-        id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        body,
-        source_text: source || null,
-        created_at: new Date().toISOString(),
-      };
-      const current = await chrome.storage.local.get(guestPageKey(data.page_id));
-      const guestPage = current[guestPageKey(data.page_id)] as { highlights?: Highlight[]; notes?: Note[] } | undefined;
-      const nextNotes = [note, ...(guestPage?.notes || notes)];
-      await chrome.storage.local.set({
-        [guestPageKey(data.page_id)]: {
-          url: data.url,
-          title: data.title,
-          highlights: guestPage?.highlights || highlights,
-          notes: nextNotes,
-        },
-      });
-      setNotes(nextNotes);
-      setNoteBody('');
-      setNoteSource('');
-      setNoteComposer(false);
-      setStatus('Note saved.');
+      try {
+        await applyGuestChange({ op: 'addNote', note: { id: localId(), body, source_text: source || null, created_at: new Date().toISOString() } }, 'Note saved.');
+        setNoteBody('');
+        setNoteSource('');
+        setNoteComposer(false);
+      } catch (error) { setStatus(errorMessage(error, 'Could not save note.')); }
       return;
     }
 
     setBusy(true);
     try {
-      const response = await authenticatedFetch(apiBase, `/content/${data.id}/notes`, {
-        method: 'POST',
-        body: JSON.stringify({ body, source_text: source || null }),
-      });
-      if (!response.ok) throw new Error((await response.json().catch(() => null) as { detail?: string } | null)?.detail || 'Could not save note.');
+      await notesApi.createNote(apiBase, data.id, { body, source_text: source || null });
       setNoteBody('');
       setNoteSource('');
       setNoteComposer(false);
       await refreshPage();
       setStatus('Note saved.');
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not save note.');
+      setStatus(errorMessage(error, 'Could not save note.'));
     } finally {
       setBusy(false);
     }
@@ -584,21 +476,11 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     setNoteDraftBusy(true);
     setStatus('Drafting note with AI…');
     try {
-      const response = await authenticatedFetch(apiBase, '/content/webpage-note-draft', {
-        method: 'POST',
-        body: JSON.stringify({
-          content_id: data.id,
-          selected_text: noteSource || null,
-          instruction: noteInstruction.trim() || undefined,
-        }),
-      });
-      if (!response.ok) throw new Error((await response.json().catch(() => null) as { detail?: string } | null)?.detail || 'Could not draft this note.');
-      const result = await response.json() as { body: string; source_text: string };
-      // Save drafted note automatically!
+      const result = await notesApi.draftWebpageNote(apiBase, { contentId: data.id, selectedText: noteSource, instruction: noteInstruction.trim() });
       await saveNote(result.body, result.source_text);
       setStatus('AI note drafted and saved.');
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not draft this note.');
+      setStatus(errorMessage(error, 'Could not draft this note.'));
     } finally {
       setNoteDraftBusy(false);
     }
@@ -606,31 +488,20 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
   async function deleteNote(noteId: string) {
     if (!data) return;
-    const nextNotes = notes.filter((n) => n.id !== noteId);
-    setNotes(nextNotes);
-
-    if (!session || !data.id || noteId.startsWith('local-')) {
-      const current = await chrome.storage.local.get(guestPageKey(data.page_id));
-      const guestPage = current[guestPageKey(data.page_id)] as { highlights?: Highlight[]; notes?: Note[] } | undefined;
-      await chrome.storage.local.set({
-        [guestPageKey(data.page_id)]: {
-          url: data.url,
-          title: data.title,
-          highlights: guestPage?.highlights || highlights,
-          notes: nextNotes,
-        },
-      });
-      setStatus('Note deleted.');
+    if (!session || !data.id || isLocalId(noteId)) {
+      try { await applyGuestChange({ op: 'removeNote', noteId }, 'Note deleted.'); }
+      catch (error) { setStatus(errorMessage(error, 'Could not delete note.')); }
       return;
     }
-
+    const previous = notes;
+    setNotes(notes.filter((note) => note.id !== noteId));
     try {
-      const response = await authenticatedFetch(apiBase, `/content/notes/${noteId}`, { method: 'DELETE' });
-      if (!response.ok) throw new Error('Could not delete note.');
+      await notesApi.deleteNote(apiBase, noteId);
       await refreshPage();
       setStatus('Note deleted.');
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not delete note.');
+      setNotes(previous); // The backend still has it; do not show it as deleted.
+      setStatus(errorMessage(error, 'Could not delete note.'));
     }
   }
 
@@ -639,18 +510,19 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     const question = selectedText ? `Selected passage:\n> ${selectedText}\n\nQuestion: ${body.trim()}` : body.trim();
     const visibleQuestion = selectedText ? `“${selectedText}”\n\n${body.trim()}` : body.trim();
     setMessages((rows) => [...rows, { role: 'user', body: visibleQuestion }]); setChatPrompt(''); setChatBusy(true);
-    let answer = ''; let resolvedId = conversationId;
     try {
-      const response = await authenticatedFetch(apiBase, `/chat/${data.id}/messages`, { method: 'POST', body: JSON.stringify({ conversation_id: conversationId, body: question }) });
-      answer = await readSse(response, (delta) => setMessages((rows) => rows[rows.length - 1]?.role === 'assistant' ? [...rows.slice(0, -1), { role: 'assistant', body: rows[rows.length - 1]!.body + delta }] : [...rows, { role: 'assistant', body: delta }]), (id) => { if (id) resolvedId = id; });
+      const { answer, conversationId: resolvedId } = await chatApi.sendChatMessage(apiBase, { contentId: data.id, conversationId, body: question }, (delta) =>
+        setMessages((rows) => rows[rows.length - 1]?.role === 'assistant' ? [...rows.slice(0, -1), { role: 'assistant', body: rows[rows.length - 1]!.body + delta }] : [...rows, { role: 'assistant', body: delta }]));
+      if (resolvedId) loadedConversationId.current = resolvedId;
       setConversationId(resolvedId);
-      if (session) {
-        const cached = await readCachedVideo(session.user.id, data.page_id);
-        const snapshot = cached?.snapshot;
-        if (snapshot && resolvedId) await writeCachedVideo(session.user.id, { ...snapshot, chatHistories: { ...snapshot.chatHistories, [resolvedId]: [...(snapshot.chatHistories[resolvedId] || []), { role: 'user', body: question }, { role: 'assistant', body: answer }] }, conversations: [...snapshot.conversations.filter((item) => item.id !== resolvedId), { id: resolvedId, title: question.slice(0, 120) }] });
+      if (resolvedId) {
+        cacheInBackground(patchContentUserData(session.user.id, webpageResourceKey(data.page_id), [{
+          op: 'appendMessages', conversationId: resolvedId, title: question.slice(0, 120),
+          messages: [{ role: 'user', body: question }, { role: 'assistant', body: answer }],
+        }]), 'chat messages');
       }
       if (!answer) setStatus('The assistant returned an empty response.');
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Chat is temporarily unavailable.'); }
+    } catch (error) { setStatus(errorMessage(error, 'Chat is temporarily unavailable.')); }
     finally { setChatBusy(false); setSelectedText(''); }
   }
 
@@ -671,7 +543,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
   const Icon = ICON[tab];
   return <main className="shell webpage-shell">
-    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else { const login = new URL('/login', `${webBase}/`); login.searchParams.set('handoff', '1'); void chrome.tabs.create({ url: login.toString() }); } }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save webpage data'} onClick={() => { if (session) setSettingsOpen(true); else { const login = new URL('/login', `${webBase}/`); login.searchParams.set('handoff', '1'); void chrome.tabs.create({ url: login.toString() }); } }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
+    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save webpage data'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
     <section className="webpage-heading"><span className="webpage-domain">{new URL(page.url).hostname.replace(/^www\./, '')}</span><h1>{data?.title || page.title}</h1><p>{status || 'Select text on this page to highlight it, summarize it, take a note, or ask Noetix.'}</p>{!enabled && busy && <span className="webpage-connect-state"><i className="button-spinner"/> Preparing this page…</span>}</section>
     {enabled && <nav className="tabs webpage-tabs" aria-label="Webpage workspace">{TABS.map((item) => { const ItemIcon = ICON[item]; return <button key={item} className={tab === item ? 'tab active' : 'tab'} onClick={() => setTab(item)}><ItemIcon size={14}/>{item}</button>; })}</nav>}
     {permissionDenied && <div className="status-card"><span className="status-dot"/>Grant site access in Chrome’s extension settings, then try again.</div>}
@@ -1003,6 +875,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       </div>}
     </section>}
     {enabled && <footer className="footer webpage-footer"><span>{session ? 'Private to your account' : 'Sign in to save webpage data'}</span><span>{data?.extracted_text ? `${data.extracted_text.length.toLocaleString()} characters` : ''}</span></footer>}
-    {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void refreshPage(); }}/ >}
+    {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void refreshPage({ resetSummary: true }).catch((error: unknown) => setStatus(errorMessage(error, 'Could not refresh this page.'))); }}/>}
   </main>;
 }

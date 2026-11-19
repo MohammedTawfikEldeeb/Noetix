@@ -1,0 +1,39 @@
+import { chromeStorage } from '../../../infrastructure/storage/chrome-storage';
+import type { PendingGuestResult } from '../../content/services/content.api';
+import { youtubeVideoId } from '../../../shared/utils/url';
+
+/**
+ * The one free video a signed-out user may process. It is kept on this
+ * device (never in the evictable cache) until the user signs in, when it is
+ * imported into their library and cleared.
+ */
+
+const GUEST_VIDEO_ID_KEY = 'guestVideoId';
+const PENDING_GUEST_RESULT_KEY = 'pendingGuestResult';
+
+export async function readGuestVideo(): Promise<{ usedVideoId: string | null; pending: PendingGuestResult | null }> {
+  const stored = await chromeStorage.get<Record<string, unknown>>([GUEST_VIDEO_ID_KEY, PENDING_GUEST_RESULT_KEY]);
+  const pending = stored[PENDING_GUEST_RESULT_KEY] as PendingGuestResult | undefined;
+  return {
+    usedVideoId: typeof stored[GUEST_VIDEO_ID_KEY] === 'string' ? stored[GUEST_VIDEO_ID_KEY] as string : null,
+    pending: pending && typeof pending.source_url === 'string' && Array.isArray(pending.transcript) ? pending : null,
+  };
+}
+
+export function guestResultVideoId(pending: PendingGuestResult | null): string | undefined {
+  return pending ? youtubeVideoId(pending.source_url) : undefined;
+}
+
+export async function saveGuestVideo(videoId: string, result: PendingGuestResult): Promise<void> {
+  await chromeStorage.set({ [GUEST_VIDEO_ID_KEY]: videoId, [PENDING_GUEST_RESULT_KEY]: result });
+}
+
+export async function saveGuestSummary(summary: string): Promise<void> {
+  const { pending } = await readGuestVideo();
+  if (pending) await chromeStorage.set({ [PENDING_GUEST_RESULT_KEY]: { ...pending, summary } });
+}
+
+/** Called only after the import into the user's library succeeded. */
+export async function clearPendingGuestResult(): Promise<void> {
+  await chromeStorage.remove(PENDING_GUEST_RESULT_KEY);
+}
