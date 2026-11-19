@@ -1,0 +1,295 @@
+/* Account settings drawer (features/auth/components/AccountSettings.tsx).
+   A full-panel overlay that matches the side panel's paper/white-card look. */
+
+.account-settings-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: #fcf9f4;
+  color: #1c1c19;
+  font-family: var(--font-ui);
+  animation: settings-slide-in .18s ease-out;
+}
+
+@keyframes settings-slide-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-settings-drawer { animation: none; }
+}
+
+.account-settings-drawer .settings-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 14px;
+  height: 54px;
+  border-bottom: 1px solid #e5e2dd;
+  background: #fff;
+}
+
+.settings-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #315bb3;
+}
+
+.settings-title-group h2 {
+  margin: 0;
+  color: #1c1c19;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -.02em;
+}
+
+.settings-close-button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #e5e2dd;
+  border-radius: 8px;
+  background: #fff;
+  color: #5b5c56;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+
+.settings-close-button:hover {
+  background: #f6f3ee;
+  color: #1c1c19;
+}
+
+.settings-close-button:focus-visible,
+.settings-select:focus-visible,
+.icon-action-button:focus-visible,
+.connect-external-link:focus-visible,
+.settings-logout-button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: #d2cec5 transparent;
+}
+
+.account-settings-drawer .settings-section {
+  padding: 14px;
+  border: 1px solid #e5e2dd;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px #25252208;
+}
+
+.section-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #315bb3;
+}
+
+.section-title-group h3 {
+  margin: 0;
+  color: #1c1c19;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: -.01em;
+}
+
+.notion-icon-glyph {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: #1c1c19;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.section-description {
+  margin: 6px 0 12px;
+  color: #73736d;
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+/* Selects */
+.language-selector-wrap,
+.select-with-refresh {
+  position: relative;
+}
+
+.select-with-refresh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 34px 0 11px;
+  border: 1px solid #e0e4ec;
+  border-radius: 9px;
+  appearance: none;
+  background:
+    linear-gradient(45deg, transparent 50%, #6d7790 50%) calc(100% - 16px) 16px / 5px 5px no-repeat,
+    linear-gradient(135deg, #6d7790 50%, transparent 50%) calc(100% - 11px) 16px / 5px 5px no-repeat,
+    #fff;
+  color: #1c1c19;
+  font: 500 11px var(--font-ui);
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.settings-select:hover:not(:disabled) { border-color: #c3c6d7; }
+.settings-select:focus { border-color: #a8baf0; box-shadow: 0 0 0 3px #315bb314; }
+.settings-select:disabled { opacity: .6; cursor: wait; }
+
+.icon-action-button {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #e0e4ec;
+  border-radius: 9px;
+  background: #fff;
+  color: #5b5c56;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+
+.icon-action-button:hover:not(:disabled) { background: #f6f3ee; color: #004ac6; border-color: #c3c6d7; }
+.icon-action-button:disabled { opacity: .6; cursor: wait; }
+.icon-action-button .spinning { animation: settings-spin .9s linear infinite; }
+
+@keyframes settings-spin { to { transform: rotate(360deg); } }
+
+/* Notion */
+.notion-connected-card {
+  display: grid;
+  gap: 12px;
+}
+
+.notion-connected-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.status-badge.connected {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #eef7f0;
+  color: #4d7959;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.workspace-name {
+  min-width: 0;
+  overflow: hidden;
+  color: #5b5c56;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.target-page-group {
+  display: grid;
+  gap: 6px;
+}
+
+.field-label {
+  color: #4a4b46;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.notion-connect-prompt p {
+  margin: 0 0 10px;
+  color: #73736d;
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.connect-external-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 9px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: none;
+  transition: background .15s;
+}
+
+.connect-external-link:hover { background: #1d4fc4; }
+
+/* Notices (shared class, spaced by the body grid) */
+.account-settings-drawer .settings-notice {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.account-settings-drawer .settings-notice.success { background: #eef7f0; color: #426451; }
+.account-settings-drawer .settings-notice.error { background: #fff1ef; color: #93443b; }
+
+/* Sign out */
+.logout-section { padding: 10px; }
+
+.settings-logout-button {
+  width: 100%;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid #e5e2dd;
+  border-radius: 9px;
+  background: #fff;
+  color: #4a4b46;
+  font: 600 11px var(--font-ui);
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+
+.settings-logout-button:hover {
+  border-color: #edc8c5;
+  background: #fff7f6;
+  color: #9e453d;
+}
