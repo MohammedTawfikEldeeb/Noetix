@@ -135,3 +135,25 @@ export function applyUserDataPatches(
   const next = patches.reduce(applyUserDataPatch, current ?? emptyUserData(source, now));
   return { ...next, syncedAt: now };
 }
+
+/**
+ * Patches that carry a guest entry's artifacts into an account entry without
+ * overwriting anything the account already has. Guest summaries are kept only
+ * if they match the transcript the account entry will end up with.
+ */
+export function missingArtifactPatches(guest: ContentArtifacts, current: ContentArtifacts | null): ArtifactPatch[] {
+  const patches: ArtifactPatch[] = [];
+  if (guest.metadata.title && !current?.metadata.title) {
+    patches.push({ op: 'setMetadata', metadata: { title: guest.metadata.title, sourceUrl: guest.metadata.sourceUrl, author: guest.metadata.author } });
+  }
+  if (guest.transcript && !current?.transcript) patches.push({ op: 'setTranscript', transcript: guest.transcript });
+  const finalFingerprint = transcriptFingerprint((current?.transcript ?? guest.transcript)?.segments ?? []);
+  for (const [key, summary] of Object.entries(guest.summaries)) {
+    const usable = summary.sourceVersion === null || summary.sourceVersion === finalFingerprint;
+    if (usable && !current?.summaries[key]) patches.push({ op: 'putSummary', summary });
+  }
+  for (const [language, items] of Object.entries(guest.suggestions)) {
+    if (!current?.suggestions[language]) patches.push({ op: 'setSuggestions', language, items });
+  }
+  return patches;
+}

@@ -4,6 +4,13 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export const CONTENT_CACHE_INDEX_KEY = 'noetix.contentCache.v3.index';
 export const CONTENT_CACHE_KEY_PREFIX = 'noetix.contentCache.v3.';
+/**
+ * Cache owner for content processed while signed out. These entries live only
+ * on this device and are moved into the account at sign-in (`adoptGuest`).
+ * Cannot collide with a Supabase user id (a UUID).
+ */
+export const GUEST_CACHE_USER_ID = 'guest';
+
 export const CONTENT_CACHE_MIGRATION_LOCK_KEY = 'noetix.contentCache.migrationLock';
 
 /** Legacy formats migrated into v3 on first use. */

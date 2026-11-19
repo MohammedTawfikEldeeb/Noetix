@@ -11,6 +11,7 @@ export const CONTENT_CACHE_MESSAGES = {
   patchArtifacts: 'NOETIX_CACHE_PATCH_ARTIFACTS',
   patchUserData: 'NOETIX_CACHE_PATCH_USER_DATA',
   removeUser: 'NOETIX_CACHE_REMOVE_USER',
+  adoptGuest: 'NOETIX_CACHE_ADOPT_GUEST',
   stats: 'NOETIX_CACHE_STATS',
 } as const;
 

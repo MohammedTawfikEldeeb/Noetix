@@ -13,10 +13,29 @@ import { GuestPageStore } from '../features/webpage/guest/guest-page.store';
 import { createRuntimeRouter } from '../infrastructure/messaging/runtime-messaging';
 import { isRecord } from '../shared/utils/guards';
 import { sha256 } from '../shared/utils/text';
-import { canonicalUrl, isWebPage } from '../shared/utils/url';
+import { canonicalUrl, isWebPage, youtubeVideoId } from '../shared/utils/url';
 
 const USER_ID = /^[0-9a-f-]{36}$/i;
 const newActionId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/** Identity of what the panel is showing: a YouTube video, or a canonical URL (no hash/tracking params). */
+const viewKey = (raw: string) => {
+  const videoId = youtubeVideoId(raw);
+  return videoId ? `youtube:${videoId}` : canonicalUrl(raw);
+};
+const isSameView = (a?: string, b?: string) => Boolean(a && b) && viewKey(a!) === viewKey(b!);
+
+type OpenedFor = { tabId?: number; url?: string };
+const OPENED_FOR_KEY = 'noetixActiveWebPage';
+
+/** Closes the panel when its tab navigates to a different page, so it only stays open on explicit request. */
+async function closePanelIfNavigated(tabId: number, windowId: number | undefined, newUrl: string) {
+  const { [OPENED_FOR_KEY]: stored } = await chrome.storage.session.get(OPENED_FOR_KEY);
+  const openedFor = stored as OpenedFor | undefined;
+  if (!openedFor || openedFor.tabId !== tabId || isSameView(openedFor.url, newUrl)) return;
+  await chrome.storage.session.remove(OPENED_FOR_KEY);
+  if (windowId !== undefined) await chrome.sidePanel.close({ windowId }).catch(() => undefined);
+}
 
 export default defineBackground(() => {
   // Single writers for shared local data (see each class for guarantees).
@@ -97,15 +116,21 @@ export default defineBackground(() => {
       return true;
     }
 
+    // The side panel announces itself on mount, however it was opened (toolbar,
+    // Chrome's side panel menu, YouTube toolbar, selection action). We remember
+    // the tab so a later navigation closes it.
+    if (message.type === 'NOETIX_PANEL_OPENED') {
+      void chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
+        if (tab?.id !== undefined && tab.url) {
+          return chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: tab.url } satisfies OpenedFor });
+        }
+        return undefined;
+      }).catch(() => undefined);
+      return false;
+    }
+
     if (message.type === 'NOETIX_WEBPAGE_NAVIGATED' && sender.tab?.id !== undefined && typeof message.url === 'string') {
-      const navigatingTabId = sender.tab.id;
-      const windowId = sender.tab.windowId;
-      void chrome.storage.session.get('noetixActiveWebPage').then(async ({ noetixActiveWebPage }) => {
-        const openedFor = noetixActiveWebPage as { tabId?: number; url?: string } | undefined;
-        if (!openedFor || openedFor.tabId !== navigatingTabId || openedFor.url === message.url) return;
-        await chrome.storage.session.remove('noetixActiveWebPage');
-        if (windowId !== undefined) void chrome.sidePanel.close({ windowId }).catch(() => undefined);
-      });
+      void closePanelIfNavigated(sender.tab.id, sender.tab.windowId, message.url);
       return false;
     }
 
@@ -179,11 +204,13 @@ export default defineBackground(() => {
       try {
         const url = new URL(tab.url);
         const youtube = url.hostname === 'youtube.com' || url.hostname.endsWith('.youtube.com') || url.hostname === 'youtu.be';
-        if (!youtube && (url.protocol === 'http:' || url.protocol === 'https:')) {
-          pageUrl = url;
-          void chrome.storage.session.set({ noetixActiveWebPage: { tabId: tab.id, url: url.href } });
-          pagePermission = chrome.permissions.request({ origins: [`${url.origin}/*`] });
-        } else void chrome.storage.session.remove('noetixActiveWebPage');
+        if (url.protocol === 'http:' || url.protocol === 'https:') {
+          void chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: url.href } satisfies OpenedFor });
+          if (!youtube) {
+            pageUrl = url;
+            pagePermission = chrome.permissions.request({ origins: [`${url.origin}/*`] });
+          }
+        } else void chrome.storage.session.remove(OPENED_FOR_KEY);
       } catch { /* Restricted browser pages do not receive page access. */ }
     }
     void chrome.sidePanel.open({ tabId: tab.id }).catch(() => undefined);
@@ -205,10 +232,10 @@ export default defineBackground(() => {
   });
 
   chrome.tabs.onActivated.addListener((activeInfo) => {
-    void chrome.storage.session.get('noetixActiveWebPage').then(async ({ noetixActiveWebPage }) => {
-      const openedFor = noetixActiveWebPage as { tabId?: number } | undefined;
+    void chrome.storage.session.get(OPENED_FOR_KEY).then(async ({ [OPENED_FOR_KEY]: stored }) => {
+      const openedFor = stored as OpenedFor | undefined;
       if (!openedFor || openedFor.tabId === activeInfo.tabId) return;
-      await chrome.storage.session.remove('noetixActiveWebPage');
+      await chrome.storage.session.remove(OPENED_FOR_KEY);
       void chrome.sidePanel.close({ windowId: activeInfo.windowId }).catch(() => undefined);
     });
   });
@@ -223,17 +250,11 @@ export default defineBackground(() => {
   };
 
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    // Any navigation (including to browser pages and YouTube SPA navigation) closes the panel.
+    if (changeInfo.url) void closePanelIfNavigated(tabId, tab.windowId, changeInfo.url);
+
     const tabUrl = tab.url || changeInfo.url;
     if (!tabUrl || !isWebPage(tabUrl)) return;
-
-    if (changeInfo.url) {
-      void chrome.storage.session.get('noetixActiveWebPage').then(async ({ noetixActiveWebPage }) => {
-        const openedFor = noetixActiveWebPage as { tabId?: number; url?: string } | undefined;
-        if (!openedFor || openedFor.tabId !== tabId || openedFor.url === changeInfo.url) return;
-        await chrome.storage.session.remove('noetixActiveWebPage');
-        if (tab.windowId !== undefined) void chrome.sidePanel.close({ windowId: tab.windowId }).catch(() => undefined);
-      });
-    }
     if (changeInfo.status === 'complete') void injectPageAgentIfAllowed(tabId, tabUrl);
   });
 

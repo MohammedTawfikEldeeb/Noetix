@@ -7,10 +7,11 @@ import { openSignIn } from '../../auth/services/web-app';
 import { ChatMessageRow, ChatThinkingRow } from '../../chat/components/ChatMessage';
 import { ChatQuestionCards } from '../../chat/components/ChatQuestionCards';
 import * as chatApi from '../../chat/services/chat.api';
-import { readAskedQuestions, readGuestSuggestions, rememberAskedQuestion, writeGuestSuggestions } from '../../chat/services/suggestion-store';
+import { readAskedQuestions, rememberAskedQuestion } from '../../chat/services/suggestion-store';
 import type { ChatMessageItem, ChatQuestionSuggestion } from '../../chat/types/chat.types';
 import { isValidSuggestionSet, normalizeSuggestedQuestion, toSuggestionSet } from '../../chat/utils/question-suggestions';
-import { cacheInBackground, patchContentArtifacts, patchContentUserData, readContentCache } from '../../content/cache/content-cache.client';
+import { adoptGuestContentCache, cacheInBackground, patchContentArtifacts, patchContentUserData, readContentCache } from '../../content/cache/content-cache.client';
+import { GUEST_CACHE_USER_ID } from '../../content/cache/content-cache.constants';
 import { useActivePage } from '../../content/hooks/useActivePage';
 import { getYoutubeContent, importGuestVideo, processContentStream, type PendingGuestResult } from '../../content/services/content.api';
 import { ExportMenu } from '../../exports/components/ExportMenu';
@@ -132,6 +133,11 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const loadedConversationId = useRef<string | null>(null);
   const savedContentRequests = useRef(new Map<string, Promise<SavedVideo | null>>());
   const previousUserId = useRef<string | null>(session?.user.id ?? null);
+  /** Cache scope: the account, or this device's guest scope while signed out. */
+  const cacheOwner = session?.user.id ?? GUEST_CACHE_USER_ID;
+  const summaryInFlight = useRef(false);
+  const guestImportInFlight = useRef(false);
+  const forceTranscriptRefresh = useRef(false);
 
   // Reset per-user UI state when the account changes. Local data cleanup on
   // sign-out is handled by `useAuthSession`.
@@ -240,33 +246,36 @@ export function VideoPanel({ session }: { session: Session | null }) {
     return unsubscribe;
   }, []);
 
-  // After sign-in, import the guest video into the user's library.
+  // After sign-in, import the guest video into the user's library - exactly once.
+  // Not cancelled on re-render: an interrupted import would still reach the backend,
+  // and the guest copy is cleared only after it succeeds.
   useEffect(() => {
-    if (!session) return;
-    let cancelled = false;
+    if (!session || guestImportInFlight.current) return;
+    guestImportInFlight.current = true;
     void (async () => {
-      const { pending } = await readGuestVideo();
-      if (!pending || cancelled) return;
-      setImportingGuest(true);
       try {
+        const { pending } = await readGuestVideo();
+        if (!pending) return;
+        setImportingGuest(true);
         const result = await importGuestVideo(apiBase, pending);
-        if (cancelled) return;
         setPage(classifyPage(pending.source_url, pending.title));
         setTranscript(pending.transcript);
         transcriptLoadedVideoId.current = guestResultVideoId(pending) ?? null;
         setTranscriptLoaded(true);
-        setSummary(pending.summary ?? '');
+        setSummary((current) => current || pending.summary || '');
         setContentId(result.content_id);
         await clearPendingGuestResult();
         setStatus('Your video is saved to your Noetix account.');
+        const importedId = guestResultVideoId(pending);
+        if (importedId) void loadSavedContent(importedId, apiBase);
       } catch (cause) {
-        if (!cancelled) setStatus(errorMessage(cause, 'Could not save your guest video.'));
+        setStatus(errorMessage(cause, 'Could not save your guest video.'));
       } finally {
-        if (!cancelled) setImportingGuest(false);
+        guestImportInFlight.current = false;
+        setImportingGuest(false);
       }
     })();
-    return () => { cancelled = true; };
-  }, [session, apiBase]);
+  }, [session?.user.id, apiBase]);
 
   useEffect(() => {
     if (!session || !contentId || importingGuest) return;
@@ -314,58 +323,62 @@ export function VideoPanel({ session }: { session: Session | null }) {
     if (pageAction) pendingPanelAction.current = null;
   }, [page?.url]);
 
-  // Instant first paint from the local cache; backend-owned data is then revalidated.
+  // Instant first paint from the local cache (account or guest scope); backend-owned
+  // data is then revalidated. Content cached while signed out is first moved into the account.
   useEffect(() => {
     const videoId = youtubeVideoId(page?.url);
+    if (!videoId || !outputLanguageReady) return;
     const userId = session?.user.id;
-    if (!videoId || !userId || !outputLanguageReady) {
-      if (videoId && !userId) setCacheHydratedKey(`guest:${videoId}:${outputLanguage}`);
-      return;
-    }
+    const owner = cacheOwner;
     let cancelled = false;
-    const hydratedKey = `${userId}:${videoId}:${outputLanguage}:${defaultSummaryType}`;
-    void readContentCache(userId, videoResourceKey(videoId)).then(({ artifacts, userData }) => {
-      if (cancelled || currentPageUrl.current !== page?.url || session?.user.id !== userId) return;
-      if (artifacts || userData) {
-        const cached = artifacts?.value;
-        setCacheStale(Boolean(artifacts?.stale));
-        setContentId(cached?.metadata.contentId ?? userData?.value.contentId ?? null);
-        const cachedTitle = cached?.metadata.title;
-        if (cachedTitle) setPage((current) => current && current.url === page?.url ? { ...current, title: cachedTitle } : current);
-        if (cached?.transcript?.segments.length) {
-          setTranscript(cached.transcript.segments);
-          transcriptLoadedVideoId.current = videoId;
-          setTranscriptLoaded(true);
+    const hydratedKey = `${owner}:${videoId}:${outputLanguage}:${defaultSummaryType}`;
+    void (async () => {
+      try {
+        if (userId) await adoptGuestContentCache(userId).catch((error: unknown) => console.warn('[Noetix] Could not move guest cache into the account:', errorMessage(error, String(error))));
+        const { artifacts, userData } = await readContentCache(owner, videoResourceKey(videoId));
+        if (cancelled || currentPageUrl.current !== page?.url) return;
+        if (artifacts || userData) {
+          const cached = artifacts?.value;
+          setCacheStale(Boolean(artifacts?.stale));
+          setContentId(cached?.metadata.contentId ?? userData?.value.contentId ?? null);
+          const cachedTitle = cached?.metadata.title;
+          if (cachedTitle) setPage((current) => current && current.url === page?.url ? { ...current, title: cachedTitle } : current);
+          if (cached?.transcript?.segments.length) {
+            setTranscript(cached.transcript.segments);
+            transcriptLoadedVideoId.current = videoId;
+            setTranscriptLoaded(true);
+          }
+          setSummary(cachedVideoSummary(cached, { summaryType: defaultSummaryType, language: outputLanguage }));
+          if (userData) {
+            setNotes(userData.value.notes);
+            const conversation = latestConversation(userData.value);
+            setConversationId(conversation?.id ?? null);
+            if (conversation) setChatMessages(conversation.messages);
+          }
+          setStatus(artifacts?.stale ? 'Showing saved video data while refreshing…' : 'Showing saved video data.');
         }
-        setSummary(cachedVideoSummary(cached, { summaryType: defaultSummaryType, language: outputLanguage }));
-        if (userData) {
-          setNotes(userData.value.notes);
-          const conversation = latestConversation(userData.value);
-          setConversationId(conversation?.id ?? null);
-          if (conversation) setChatMessages(conversation.messages);
-        }
-        setStatus(artifacts?.stale ? 'Showing saved video data while refreshing…' : 'Showing saved video data.');
-        const refreshKey = `${userId}:${videoId}`;
-        if (refreshedVideoCacheKey.current !== refreshKey) {
+        // One backend revalidation per open, for signed-in users only.
+        const refreshKey = `${owner}:${videoId}`;
+        if (userId && refreshedVideoCacheKey.current !== refreshKey) {
           refreshedVideoCacheKey.current = refreshKey;
           void loadSavedContent(videoId, apiBase);
         }
+      } catch (error) {
+        console.warn('[Noetix] Video cache read failed:', errorMessage(error, String(error)));
+      } finally {
+        if (!cancelled) setCacheHydratedKey(hydratedKey);
       }
-      setCacheHydratedKey(hydratedKey);
-    }).catch((error: unknown) => {
-      console.warn('[Noetix] Video cache read failed:', errorMessage(error, String(error)));
-      if (!cancelled) setCacheHydratedKey(hydratedKey);
-    });
+    })();
     return () => { cancelled = true; };
   }, [page?.url, session?.user.id, outputLanguageReady, outputLanguage, defaultSummaryType, apiBase]);
 
   useEffect(() => {
-    if (!page?.url || page.type !== 'youtube' || summary || (session && cacheHydratedKey !== `${session.user.id}:${youtubeVideoId(page.url)}:${outputLanguage}:${defaultSummaryType}`)) return;
+    if (!page?.url || page.type !== 'youtube' || summary || cacheHydratedKey !== `${cacheOwner}:${youtubeVideoId(page.url)}:${outputLanguage}:${defaultSummaryType}`) return;
     const key = `${apiBase}:${page.url}`;
     if (autoSummaryKey.current === key) return;
     autoSummaryKey.current = key;
     void openSummary(false);
-  }, [page?.url, page?.type, apiBase, summary, session?.user.id, cacheHydratedKey, outputLanguage, defaultSummaryType]);
+  }, [page?.url, page?.type, apiBase, summary, cacheOwner, cacheHydratedKey, outputLanguage, defaultSummaryType]);
 
   useEffect(() => {
     if ((activeTab === 'Transcript' || activeTab === 'Chat' || activeTab === 'Notes') && page?.type === 'youtube' && !transcriptLoaded && !busy) {
@@ -540,6 +553,17 @@ export function VideoPanel({ session }: { session: Session | null }) {
         }
         setGuestLocked(false);
       }
+      const cached = await readContentCache(cacheOwner, videoResourceKey(videoId)).catch(() => null);
+      const cachedSegments = cached?.artifacts?.value.transcript?.segments ?? [];
+      const forceRefresh = forceTranscriptRefresh.current;
+      forceTranscriptRefresh.current = false;
+      if (cachedSegments.length && !cached?.artifacts?.stale && !forceRefresh) {
+        // A fresh cached transcript is used as is; no network request.
+        setTranscript(cachedSegments);
+        transcriptLoadedVideoId.current = videoId;
+        setTranscriptLoaded(true);
+        return cachedSegments;
+      }
       if (!(await hasOriginPermission(base))) {
         setApiPermissionRequired(true);
         setTranscriptLoaded(true);
@@ -547,8 +571,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         return null;
       }
       setApiPermissionRequired(false);
-      const cached = session ? await readContentCache(session.user.id, videoResourceKey(videoId)).catch(() => null) : null;
-      const hadCachedTranscript = Boolean(cached?.artifacts?.value.transcript?.segments.length);
+      const hadCachedTranscript = cachedSegments.length > 0;
       if (!hadCachedTranscript && !backgroundRefresh) { setTranscript([]); transcriptLoadedVideoId.current = null; setSummary(''); }
       setSummaryError(''); setBusy(true); if (!hadCachedTranscript) setStatus('Loading transcript…');
       try {
@@ -566,10 +589,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
         transcriptLoadedVideoId.current = videoId;
         setTranscriptLoaded(true);
         setTranscript(segments);
-        if (session) {
-          cacheVideoTranscript(session.user.id, videoId, { language: result.language ?? null, segments }, result.title);
-          setCacheStale(false);
-        }
+        cacheVideoTranscript(cacheOwner, videoId, { language: result.language ?? null, segments }, result.title);
+        setCacheStale(false);
         if (result.content_id) setContentId(result.content_id);
         if (session) void loadSavedContent(videoId, base);
         else {
@@ -602,9 +623,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
     setQuestionSuggestionsLoading(true);
     setQuestionSuggestionsError('');
     try {
-      const cached = session
-        ? (await readContentCache(session.user.id, videoResourceKey(videoId)).catch(() => null))?.artifacts?.value.suggestions[language]
-        : await readGuestSuggestions(videoId, language);
+      const cached = (await readContentCache(cacheOwner, videoResourceKey(videoId)).catch(() => null))?.artifacts?.value.suggestions[language];
       if (isValidSuggestionSet(cached)) {
         if (questionSuggestionsRequestKey.current === requestKey) setChatQuestionSuggestions(cached);
         return;
@@ -613,9 +632,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       if (!isValidSuggestionSet(suggestions)) throw new Error('The video assistant returned incomplete question suggestions.');
       if (questionSuggestionsRequestKey.current !== requestKey) return;
       setChatQuestionSuggestions(suggestions);
-      if (session) {
-        cacheInBackground(patchContentArtifacts(session.user.id, videoResourceKey(videoId), [{ op: 'setSuggestions', language, items: suggestions }]), 'question suggestions');
-      } else await writeGuestSuggestions(videoId, language, suggestions);
+      cacheInBackground(patchContentArtifacts(cacheOwner, videoResourceKey(videoId), [{ op: 'setSuggestions', language, items: suggestions }]), 'question suggestions');
     } catch (error) {
       if (questionSuggestionsRequestKey.current === requestKey) {
         setQuestionSuggestionsError(errorMessage(error, 'Could not suggest questions for this video.'));
@@ -626,7 +643,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
   }
 
   async function generateSummary(sourceTranscript = transcript, forceRegenerate = false) {
-    if (!page || !sourceTranscript.length || summaryBusy) return;
+    if (!page || !sourceTranscript.length || summaryBusy || summaryInFlight.current) return;
+    summaryInFlight.current = true;
     setSummary(''); setSummaryError(''); setSummaryBusy(true);
     try {
       const generatedSummary = await streamVideoSummary(apiBase, {
@@ -639,12 +657,12 @@ export function VideoPanel({ session }: { session: Session | null }) {
       if (!generatedSummary) return;
       const videoId = youtubeVideoId(page.url);
       if (!session) await saveGuestSummary(generatedSummary);
-      else if (videoId) {
-        cacheVideoSummary(session.user.id, videoId, { summaryType: defaultSummaryType, language: outputLanguage, transcript: sourceTranscript, text: generatedSummary });
+      if (videoId) {
+        cacheVideoSummary(cacheOwner, videoId, { summaryType: defaultSummaryType, language: outputLanguage, transcript: sourceTranscript, text: generatedSummary });
       }
     } catch (error) {
       setSummaryError(errorMessage(error, 'Could not generate the summary.'));
-    } finally { setSummaryBusy(false); }
+    } finally { summaryInFlight.current = false; setSummaryBusy(false); }
   }
 
   async function openSummary(activateTab = true) {
@@ -926,7 +944,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
     {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
     {activeTab === 'Transcript' && <>
       <div className="transcript-tools"><label className="search-box"><Search size={15}/><input aria-label="Search transcript" placeholder="Search transcript" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)}/>{searchTerm && <button onClick={() => setSearchTerm('')}>×</button>}</label><ExportMenu contentType="transcript" disabled={!transcript.length} exporting={exporting} onExport={exportContent}/></div>
-      <div className="chapter-row"><button onClick={() => setChapter(chapter === 'All chapters' ? 'Chapter 1' : 'All chapters')}>{chapter}<ChevronDown size={14}/></button><button className="tool-button" onClick={() => {setTranscript([]);setTranscriptLoaded(false);}} title="Reload transcript"><RotateCw size={14}/></button></div>
+      <div className="chapter-row"><button onClick={() => setChapter(chapter === 'All chapters' ? 'Chapter 1' : 'All chapters')}>{chapter}<ChevronDown size={14}/></button><button className="tool-button" onClick={() => { forceTranscriptRefresh.current = true; setTranscript([]); setTranscriptLoaded(false); }} title="Reload transcript"><RotateCw size={14}/></button></div>
     </>}
     {showStatusCard && <section className="status-card"><span className="status-dot" />{apiPermissionRequired ? 'Allow Noetix to connect to the video service.' : status}{apiPermissionRequired && <button className="permission-action" onClick={() => void ensureOriginPermission(apiBase).then(() => { if (page) { setApiPermissionRequired(false); setTranscriptLoaded(false); void openSummary(); } }).catch((cause) => setStatus(cause instanceof Error ? cause.message : 'API access was not granted.'))}>Allow access</button>}</section>}
     <section

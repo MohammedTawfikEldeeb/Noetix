@@ -1,9 +1,14 @@
+import { useEffect } from 'react';
 import { useAuthSession } from '../../features/auth/hooks/useAuthSession';
 import { VideoPanel } from '../../features/video/components/VideoPanel';
 
 /** Side panel root: waits for the auth session, then shows the content workspace. */
 export function SidePanel() {
   const { session, ready } = useAuthSession();
+  // Tell the background which tab this panel belongs to, so it closes on navigation.
+  useEffect(() => {
+    void chrome.runtime.sendMessage({ type: 'NOETIX_PANEL_OPENED' }).catch(() => undefined);
+  }, []);
   if (!ready) return <main className="auth-loading"><span className="button-spinner"/><span>Loading your account…</span></main>;
   return <VideoPanel session={session}/>;
 }

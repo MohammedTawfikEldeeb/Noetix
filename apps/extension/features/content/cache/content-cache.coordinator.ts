@@ -6,7 +6,7 @@ import { isArrayOf, isNonEmptyString, isRecord } from '../../../shared/utils/gua
 import { createSerialQueue } from '../../../shared/utils/serial-queue';
 import type { Highlight } from '../../highlights/types/highlight.types';
 import { isResourceKey, parseResourceKey, type ContentSource, type ResourceKey } from '../types/content.types';
-import { DEFAULT_CONTENT_CACHE_CONFIG, LEGACY_V2_PREFIX, USER_SCOPED_KEY_PREFIXES } from './content-cache.constants';
+import { DEFAULT_CONTENT_CACHE_CONFIG, GUEST_CACHE_USER_ID, LEGACY_V2_PREFIX, USER_SCOPED_KEY_PREFIXES } from './content-cache.constants';
 import { isArtifactPatch, isUserDataPatch } from './content-cache.guards';
 import {
   CONTENT_CACHE_MESSAGES,
@@ -14,7 +14,7 @@ import {
   type CacheReadResult,
 } from './content-cache.messages';
 import { ContentCacheMigration, type MigrationReport } from './content-cache.migration';
-import { applyArtifactPatches, applyUserDataPatches } from './content-cache.patches';
+import { applyArtifactPatches, applyUserDataPatches, missingArtifactPatches } from './content-cache.patches';
 import type { ArtifactPatch, ContentArtifacts, ContentUserData, UserDataPatch } from './content-cache.types';
 
 function requireSource(resourceKey: ResourceKey): ContentSource {
@@ -108,6 +108,49 @@ export class ContentCacheCoordinator {
     });
   }
 
+  /**
+   * Sign-in step: moves artifacts cached while signed out (transcripts,
+   * summaries, suggested questions) into the account, filling only what the
+   * account lacks, and carries over "already asked" markers. Safe to repeat.
+   */
+  adoptGuest(userId: string): Promise<{ adopted: number }> {
+    return this.enqueue(async () => {
+      if (userId === GUEST_CACHE_USER_ID) throw new InvalidMessageError('Cannot adopt guest data into the guest scope.');
+      const guestEntries = (await this.store.entries()).filter((entry) => entry.userId === GUEST_CACHE_USER_ID && entry.kind === 'artifacts');
+      let adopted = 0;
+      for (const entry of guestEntries) {
+        const guest = await this.store.peek<ContentArtifacts>(entry);
+        if (guest) {
+          const current = (await this.store.get<ContentArtifacts>('artifacts', userId, entry.resourceKey))?.value ?? null;
+          const patches = missingArtifactPatches(guest, current);
+          if (patches.length) {
+            // Write first, remove after: an interruption leaves a duplicate, never a loss.
+            await this.store.put('artifacts', userId, entry.resourceKey, applyArtifactPatches(current, guest.source, patches));
+            adopted += 1;
+          }
+        }
+        await this.store.remove('artifacts', GUEST_CACHE_USER_ID, entry.resourceKey);
+      }
+      await this.adoptAskedQuestions(userId);
+      return { adopted };
+    });
+  }
+
+  private async adoptAskedQuestions(userId: string): Promise<void> {
+    const guestPrefix = `noetixAskedChatQuestions.v2.${encodeURIComponent(GUEST_CACHE_USER_ID)}.`;
+    const all = await this.storage.get<Record<string, unknown>>(null);
+    const guestKeys = Object.keys(all).filter((key) => key.startsWith(guestPrefix));
+    if (!guestKeys.length) return;
+    const moved: Record<string, unknown> = {};
+    for (const key of guestKeys) {
+      const target = `noetixAskedChatQuestions.v2.${encodeURIComponent(userId)}.${key.slice(guestPrefix.length)}`;
+      const merge = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+      moved[target] = [...new Set([...merge(all[target]), ...merge(all[key])])];
+    }
+    await this.storage.set(moved);
+    await this.storage.remove(guestKeys);
+  }
+
   /** Highlights mirrored for a webpage, for the page agent to restore on load. */
   findPageHighlights(pageId: string): Promise<Highlight[]> {
     return this.enqueue(async () => {
@@ -158,6 +201,10 @@ export class ContentCacheCoordinator {
       [CONTENT_CACHE_MESSAGES.removeUser]: async (payload) => {
         if (!isRecord(payload) || !isNonEmptyString(payload.userId)) throw new InvalidMessageError('Cache removal needs a userId.');
         return this.removeUser(payload.userId);
+      },
+      [CONTENT_CACHE_MESSAGES.adoptGuest]: async (payload) => {
+        if (!isRecord(payload) || !isNonEmptyString(payload.userId)) throw new InvalidMessageError('Guest adoption needs a userId.');
+        return this.adoptGuest(payload.userId);
       },
       [CONTENT_CACHE_MESSAGES.stats]: async () => this.stats(),
     };

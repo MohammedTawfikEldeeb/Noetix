@@ -19,6 +19,7 @@ import { streamWebpageSummary } from '../../summaries/services/summary.api';
 import { latestConversation } from '../../content/cache/content-cache.selectors';
 import { cachedPageSummary, cachedSelectionSummaries, cacheWebpageContent, isCachedPageCurrent, webpageContentHash, webpageIdentity, webpageResourceKey } from '../cache/webpage-cache';
 import { mutateGuestPage, readGuestPage } from '../guest/guest-page.client';
+import { importGuestPageData } from '../guest/guest-page.migration';
 import { isLocalId, localId, type GuestPageMutation } from '../guest/guest-page.types';
 import { extractActivePage, hasSiteAccess, restorePageHighlights, SiteAccessError } from '../services/page-agent.client';
 import { subscribeWebpageEvents } from '../services/webpage-events';
@@ -267,6 +268,9 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         // re-uploaded only when it is new or has changed since it was cached.
         let saved = pageCurrent ? await getWebpage(apiBase, pageId) : null;
         if (!saved) saved = await saveAndLoadWebpage(apiBase, { url: normalized, title, extractedText: extracted.text });
+        // Highlights and notes made on this page while signed out move into the account.
+        const moved = await importGuestPageData(apiBase, saved.id, { pageId, url: normalized, title });
+        if (moved.imported) saved = (await getWebpage(apiBase, pageId)) ?? saved;
         applySavedPage(saved);
         const latest = saved.conversations[0];
         if (latest) {

@@ -39,6 +39,14 @@ export function patchContentUserData(userId: string, resourceKey: ResourceKey, p
   });
 }
 
+/** Moves content cached while signed out into the account. Idempotent; a no-op without guest entries. */
+export function adoptGuestContentCache(userId: string): Promise<{ adopted: number }> {
+  return sendRuntimeMessage<{ adopted: number }>({
+    type: CONTENT_CACHE_MESSAGES.adoptGuest,
+    payload: { userId } satisfies CacheRemoveUserPayload,
+  });
+}
+
 export function removeUserContentCache(userId: string): Promise<{ removed: number }> {
   return sendRuntimeMessage<{ removed: number }>({
     type: CONTENT_CACHE_MESSAGES.removeUser,

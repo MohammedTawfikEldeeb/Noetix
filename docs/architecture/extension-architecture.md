@@ -85,7 +85,7 @@ All endpoints are under `/api/v1` and authenticated with `Authorization: Bearer 
 - No endpoint lists summaries per type/language; `GET /content/*` returns the summary for the user's *saved* preferences only.
 - `summaries.model` exists in the schema but is not returned, so the client cannot key summaries by model; it uses `SUMMARY_GENERATION_VERSION` instead.
 - `exports` and `usage_events` tables have no extension-facing endpoints.
-- Guest webpage highlights/notes have no import endpoint (guest *videos* do: `/content/import`).
+- Guest webpage highlights/notes have no bulk import endpoint; they are uploaded one by one through the normal highlight/note endpoints (guest *videos* use `/content/import`).
 
 ## 3. Data ownership
 
@@ -95,7 +95,8 @@ All endpoints are under `/api/v1` and authenticated with `Authorization: Bearer 
 | User preferences | **Backend** (`user_preferences`) | `noetix.preferences.v2.<user>` snapshot | No (removed on sign-out) |
 | Profile + Notion status | **Backend** | `noetix.authMeProfile.v1.<user>` (15-min TTL) | No (removed on sign-out) |
 | Transcripts/segments, generated summaries, page text, selection summaries, suggested questions, content metadata | Regenerable / backend | `artifacts` entry | **Yes** — TTL 30 d, stale after 7 d, LRU, 5 MB / 150 entries extension-wide |
-| Guest webpage notes & highlights | **This device only** | `noetix.webpageGuest.v1.<pageId>` | **Never** (user-created, no backend copy) |
+| Guest webpage notes & highlights | **This device** until sign-in, then **Backend** | `noetix.webpageGuest.v1.<pageId>`; each item is uploaded when the page next opens signed in, and deleted locally only after the backend accepts it | **Never** |
+| Guest-processed video content (transcript, summary, suggestions) | regenerable | `artifacts` entries under the `guest` owner; moved into the account at sign-in (`adoptGuest`) | Yes (same TTL/LRU as other artifacts) |
 | Guest video | This device until sign-in import | `guestVideoId`, `pendingGuestResult` | Never (cleared only after a successful import) |
 | Supabase session | Supabase Auth | `chrome.storage.local` via the Supabase client (persistent sessions require it) | n/a |
 | Website→extension session hand-off | transient | `chrome.storage.session.pendingAuthSession` (memory-only, not readable by content scripts) | consumed once |
@@ -192,6 +193,9 @@ Other formats:
 
 ## 7. Behavior changes worth knowing
 
+- Signed-out use is cached on the device too. Opening a video you already processed makes no transcript, summary or suggestion request; signing in moves that cache into the account and imports the guest video once, so nothing is regenerated.
+- A fresh cached transcript is used without a network request (the Reload button still forces one).
+- Summary generation is single-flight, and the guest import cannot start twice.
 - Changing language in the extension now persists through `PUT /auth/preferences`. Before, it only updated a local snapshot, which `/auth/me` overwrote within 15 minutes. The webpage panel's language change was never saved at all.
 - The shared preference snapshot is written only after the backend confirms, so no panel fetches content under a language the backend has not stored. The settings dropdown still updates optimistically and reverts on failure.
 - Opening cached content makes one backend revalidation request, so notes and highlights edited elsewhere appear. Before, a fresh webpage cache made zero requests and could show outdated user data for up to 30 days.
