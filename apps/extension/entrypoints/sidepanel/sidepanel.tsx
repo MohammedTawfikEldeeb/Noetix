@@ -332,7 +332,6 @@ function VideoPanel({ session }: { session: Session | null }) {
   const noteDraftRef = useRef(noteDraft);
   noteDraftRef.current = noteDraft;
   const [noteDraftTrigger, setNoteDraftTrigger] = useState(0);
-  const [highlights, setHighlights] = useState<Array<{ id: string; selected_text: string; start_seconds: number | null }>>([]);
   const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; body: string }>>([]);
   const [chatQuestionSuggestions, setChatQuestionSuggestions] = useState<ChatQuestionSuggestion[]>([]);
   const [askedSuggestedQuestions, setAskedSuggestedQuestions] = useState<Set<string>>(() => new Set());
@@ -393,7 +392,7 @@ function VideoPanel({ session }: { session: Session | null }) {
         void clearOutputLanguage(previous);
       }
       setTranscript([]); setTranscriptLoaded(false); transcriptLoadedVideoId.current = null;
-      setSummary(''); setContentId(null); setNotes([]); setHighlights([]); setChatMessages([]); setConversationId(null);
+      setSummary(''); setContentId(null); setNotes([]); setChatMessages([]); setConversationId(null);
       setCacheStale(false); setCacheHydratedKey('');
       refreshedVideoCacheKey.current = '';
     }
@@ -632,7 +631,6 @@ function VideoPanel({ session }: { session: Session | null }) {
     setNoteSaveBusy(false);
     if (pageAction?.action === 'Notes' && pageAction.noteMode === 'ai') setNoteDraftTrigger((value) => value + 1);
     noteDraftRequestKey.current = '';
-    setHighlights([]);
     setChatMessages([]);
     setChatQuestionSuggestions([]);
     setAskedSuggestedQuestions(new Set());
@@ -674,7 +672,6 @@ function VideoPanel({ session }: { session: Session | null }) {
         }
         setSummary(cached.summaries[summaryCacheKey(defaultSummaryType, outputLanguage)]?.text ?? '');
         setNotes(cached.notes);
-        setHighlights(cached.highlights);
         const conversation = cached.conversations[0];
         setConversationId(conversation?.id ?? null);
         if (conversation) setChatMessages(cached.chatHistories[conversation.id] ?? []);
@@ -775,7 +772,6 @@ function VideoPanel({ session }: { session: Session | null }) {
       transcript?: { language?: string | null; segments?: Segment[] } | null;
       summary?: { type?: string; text: string; output_language?: string | null } | null;
       notes?: VideoNote[];
-      highlights?: Array<{ id: string; selected_text: string; start_seconds: number | null }>;
       conversations?: Array<{ id: string }>;
     };
     setContentId(saved.id);
@@ -787,7 +783,6 @@ function VideoPanel({ session }: { session: Session | null }) {
       setTranscriptLoaded(true);
     }
     setNotes(saved.notes ?? []);
-    setHighlights(saved.highlights ?? []);
     const conversation = saved.conversations?.[0];
     if (conversation) {
       setConversationId(conversation.id);
@@ -814,7 +809,7 @@ function VideoPanel({ session }: { session: Session | null }) {
         transcriptLanguage: saved.transcript?.language ?? snapshot.transcriptLanguage,
         summaries,
         notes: saved.notes ?? [],
-        highlights: saved.highlights ?? [],
+        highlights: [],
         conversations: saved.conversations ?? [],
       });
       setCacheStale(false);
@@ -1239,13 +1234,6 @@ function VideoPanel({ session }: { session: Session | null }) {
     setNoteEditorOpen(true);
   }
 
-  async function highlightNote(note: VideoNote) {
-    if (note.start_seconds === null || !transcript.length) return;
-    const nearest = transcript.reduce((best, segment) =>
-      Math.abs(segment.start_seconds - note.start_seconds!) < Math.abs(best.start_seconds - note.start_seconds!) ? segment : best, transcript[0]!);
-    await saveHighlight(nearest);
-  }
-
   async function seekVideoToTimestamp(seconds: number) {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     if (tab?.id === undefined) throw new Error('Open this video in YouTube to jump to that moment.');
@@ -1308,38 +1296,6 @@ function VideoPanel({ session }: { session: Session | null }) {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1_000);
     setExportNotice({ message: scope === 'all' ? 'All video notes exported as Markdown.' : 'Note exported as Markdown.' });
-  }
-
-  async function saveHighlight(segment: Segment) {
-    if (!contentId) return;
-    try {
-      const response = await authenticatedFetch(apiBase, `/content/${contentId}/highlights`, {
-        method: 'POST', body: JSON.stringify({ selected_text: segment.text, start_seconds: segment.start_seconds }),
-      });
-      if (!response.ok) throw new Error(`Could not save highlight (${response.status}).`);
-      const saved = await response.json() as { id: string };
-      setHighlights((current) => [...current, { id: saved.id, selected_text: segment.text, start_seconds: segment.start_seconds }]);
-      const videoId = youtubeVideoId(page?.url);
-      if (session && videoId) {
-        const cached = await readCachedVideo(session.user.id, videoId);
-        const snapshot = cached?.snapshot ?? emptyVideoSnapshot(videoId, page?.title ?? 'YouTube video');
-        await writeCachedVideo(session.user.id, { ...snapshot, highlights: [...snapshot.highlights, { id: saved.id, selected_text: segment.text, start_seconds: segment.start_seconds }] });
-      }
-      setStatus('Highlight saved.');
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not save highlight.'); }
-  }
-
-  async function deleteHighlight(highlightId: string) {
-    try {
-      const response = await authenticatedFetch(apiBase, `/content/highlights/${highlightId}`, { method: 'DELETE' });
-      if (!response.ok) throw new Error(`Could not delete highlight (${response.status}).`);
-      setHighlights((current) => current.filter((row) => row.id !== highlightId));
-      const videoId = youtubeVideoId(page?.url);
-      if (session && videoId) {
-        const cached = await readCachedVideo(session.user.id, videoId);
-        if (cached) await writeCachedVideo(session.user.id, { ...cached.snapshot, highlights: cached.snapshot.highlights.filter((row) => row.id !== highlightId) });
-      }
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not delete highlight.'); }
   }
 
   async function sendChatMessage(body = chatPrompt) {
@@ -1594,7 +1550,7 @@ function VideoPanel({ session }: { session: Session | null }) {
         }
       }}
     >
-      {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p>{segment.text}</p><button className="segment-highlight" title="Save this passage as a highlight" onClick={() => void saveHighlight(segment)}><Sparkles size={12}/>Highlight</button></article>) : <div className="empty"><BookOpen size={24}/><h2>{transcriptLoaded ? 'Transcript unavailable' : 'Transcript will appear here'}</h2><p>{transcriptLoaded ? 'This video doesn’t have an accessible transcript yet.' : 'Your video is being prepared.'}</p></div>
+      {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p>{segment.text}</p></article>) : <div className="empty"><BookOpen size={24}/><h2>{transcriptLoaded ? 'Transcript unavailable' : 'Transcript will appear here'}</h2><p>{transcriptLoaded ? 'This video doesn’t have an accessible transcript yet.' : 'Your video is being prepared.'}</p></div>
        : activeTab === 'Summary' ? <div className="summary-live">
           <div className="summary-heading"><div><div className="eyebrow">VIDEO INSIGHTS</div><h2>Summary</h2></div></div>
           <p className="summary-intro">{defaultSummaryType === 'quick' ? 'A concise executive overview with the most useful takeaways.' : defaultSummaryType === 'transcript' ? 'A timestamp-by-timestamp walkthrough of the video.' : 'A detailed, transcript-grounded guide to the full video.'}</p>
@@ -1619,7 +1575,7 @@ function VideoPanel({ session }: { session: Session | null }) {
               <div className="note-save-row"><span>{!contentId ? 'Sign in to save notes with this video.' : noteSaveBusy ? 'Saving note…' : noteError ? noteError : noteDraft.trim() ? 'Saves automatically when you pause.' : 'Your note will save automatically as you write.'}</span>{noteError && noteDraft.trim() && <button type="button" className="note-secondary-action" onClick={() => { noteSaveAttemptKey.current = ''; void saveNote(); }} disabled={!contentId || noteSaveBusy}>Retry</button>}</div>
             </section> : null}
           <section className="notes-list"><div className="notes-list-heading"><h2>Notes</h2><span>{notes.length}</span><div className="notes-list-actions"><button className="notes-export-button" type="button" onClick={() => exportNoteFile('all')} disabled={!notes.length && !noteDraft.trim()}><Download size={13}/>Export all</button>{!noteEditorOpen && <button className="notes-export-button" type="button" onClick={beginNewNote}><StickyNote size={13}/>New note</button>}</div></div>
-            {notes.length ? [...notes].reverse().map((note) => <article className="note-card" key={note.id}><div className="note-card-heading"><button className="note-item-time" onClick={() => void jumpToNote(note)} disabled={note.start_seconds === null} title={note.start_seconds === null ? 'No timestamp saved' : `Jump to ${timestamp(note.start_seconds)}`}><Play size={10} fill="currentColor"/>{note.start_seconds === null ? 'Untimed' : timestamp(note.start_seconds)}</button><span className="note-saved-pill"><Check size={11}/>Saved</span></div><p className="note-card-body" dir={containsArabic(note.body) ? 'rtl' : 'ltr'} lang={containsArabic(note.body) ? 'ar' : undefined}>{note.body}</p><div className="note-card-actions"><button type="button" className="note-card-action" onClick={() => void highlightNote(note)} disabled={note.start_seconds === null || !transcript.length}><Sparkles size={12}/>Highlight</button><button type="button" className="note-card-action" onClick={() => editSavedNote(note)}>Edit</button><button type="button" className="note-card-action" onClick={() => exportNoteFile('current', note)}><Download size={13}/>Export note</button><button type="button" className="note-card-delete" aria-label="Delete note" onClick={() => void deleteNote(note.id)}><Trash2 size={13}/></button></div></article>) : !noteDraft.trim() && !aiNoteBusy && !noteEditorOpen ? <div className="notes-empty"><StickyNote size={19}/><strong>No saved notes yet</strong><span>Your completed notes will appear here.</span><button type="button" className="note-secondary-action" onClick={beginNewNote}>Create a note</button></div> : null}
+            {notes.length ? [...notes].reverse().map((note) => <article className="note-card" key={note.id}><div className="note-card-heading"><button className="note-item-time" onClick={() => void jumpToNote(note)} disabled={note.start_seconds === null} title={note.start_seconds === null ? 'No timestamp saved' : `Jump to ${timestamp(note.start_seconds)}`}><Play size={10} fill="currentColor"/>{note.start_seconds === null ? 'Untimed' : timestamp(note.start_seconds)}</button><span className="note-saved-pill"><Check size={11}/>Saved</span></div><p className="note-card-body" dir={containsArabic(note.body) ? 'rtl' : 'ltr'} lang={containsArabic(note.body) ? 'ar' : undefined}>{note.body}</p><div className="note-card-actions"><button type="button" className="note-card-action" onClick={() => editSavedNote(note)}>Edit</button><button type="button" className="note-card-action" onClick={() => exportNoteFile('current', note)}><Download size={13}/>Export note</button><button type="button" className="note-card-delete" aria-label="Delete note" onClick={() => void deleteNote(note.id)}><Trash2 size={13}/></button></div></article>) : !noteDraft.trim() && !aiNoteBusy && !noteEditorOpen ? <div className="notes-empty"><StickyNote size={19}/><strong>No saved notes yet</strong><span>Your completed notes will appear here.</span><button type="button" className="note-secondary-action" onClick={beginNewNote}>Create a note</button></div> : null}
           </section>
         </div>
        : <div className="chat-stage">

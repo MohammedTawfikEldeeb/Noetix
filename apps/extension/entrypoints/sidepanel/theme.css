@@ -26,6 +26,5 @@
 .segment time{background:#dbe1ff;color:#003ea8}
 .chat-message.user{background:#eef3ff;border-color:#dbe1ff}
 .chat-message>span,.saved-item p span{color:#004ac6}
-.summary-card h2 svg,.feature-symbol,.suggest-button,.segment-highlight{color:#2563eb}
-.segment-highlight{border-color:#dbe1ff;background:#f3f6ff}
+.summary-card h2 svg,.feature-symbol,.suggest-button{color:#2563eb}
 .summary-placeholder{background:linear-gradient(150deg,#fff,#f6f3ee);border-color:#d9d9d3}

@@ -290,9 +290,6 @@ async def get_youtube_content(
     notes = list((await db.scalars(
         select(Note).where(Note.user_id == user.id, Note.content_id == item.id).order_by(Note.created_at)
     )).all())
-    highlights = list((await db.scalars(
-        select(Highlight).where(Highlight.user_id == user.id, Highlight.content_id == item.id).order_by(Highlight.created_at)
-    )).all())
     conversations = list((await db.scalars(
         select(Conversation).where(Conversation.user_id == user.id, Conversation.content_id == item.id).order_by(desc(Conversation.updated_at))
     )).all())
@@ -312,7 +309,7 @@ async def get_youtube_content(
             "instruction": note.instruction,
             "created_at": note.created_at.isoformat(),
         } for note in notes],
-        "highlights": [{"id": str(row.id), "selected_text": row.selected_text, "note": row.note, "start_seconds": row.start_seconds, "end_seconds": row.end_seconds} for row in highlights],
+        "highlights": [],
         "conversations": [{"id": str(row.id), "title": row.title, "updated_at": row.updated_at.isoformat()} for row in conversations],
     }
 
@@ -447,8 +444,11 @@ async def create_highlight(
     user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_authenticated_db),
 ) -> dict[str, object]:
-    if await db.scalar(select(ContentItem.id).where(ContentItem.id == content_id, ContentItem.user_id == user.id)) is None:
-        raise HTTPException(status_code=404, detail="Video is not in your library.")
+    content_item = await db.scalar(select(ContentItem).where(ContentItem.id == content_id, ContentItem.user_id == user.id))
+    if content_item is None:
+        raise HTTPException(status_code=404, detail="Content is not in your library.")
+    if content_item.source_type != "webpage":
+        raise HTTPException(status_code=400, detail="Highlights are only supported for web pages.")
     if request.end_seconds is not None and request.start_seconds is None:
         raise HTTPException(status_code=422, detail="A highlight end timestamp requires a start timestamp.")
     if request.end_seconds is not None and request.start_seconds is not None and request.end_seconds < request.start_seconds:
