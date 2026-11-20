@@ -29,6 +29,7 @@ import { isLocalId, localId, type GuestPageMutation } from '../guest/guest-page.
 import { extractActivePage, hasSiteAccess, restorePageHighlights, SiteAccessError } from '../services/page-agent.client';
 import { subscribeWebpageEvents } from '../services/webpage-events';
 import type { WebPage } from '../types/webpage.types';
+import { PanelFooter } from '../../../shared/components/PanelFooter';
 import { errorMessage } from '../../../shared/utils/guards';
 import { containsArabic } from '../../../shared/utils/text';
 import { canonicalUrl } from '../../../shared/utils/url';
@@ -912,10 +913,9 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
             <Send size={13}/>
           </button>
         </form>
-        <p className="chat-helper">Answers are grounded in this page’s content.</p>
       </div>}
     </section>}
-    {enabled && <footer className="footer webpage-footer"><span>{session ? 'Private to your account' : 'Sign in to save webpage data'}</span><span>{data?.extracted_text ? `${data.extracted_text.length.toLocaleString()} characters` : ''}</span></footer>}
+    {enabled && <PanelFooter/>}
     {exportRequest && exportData && <ExportDialog
       data={exportData}
       initialScope={exportRequest.scope}

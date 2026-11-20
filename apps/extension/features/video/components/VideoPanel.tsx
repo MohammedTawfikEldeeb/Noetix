@@ -33,11 +33,11 @@ import { clearPendingGuestResult, guestResultVideoId, readGuestVideo, saveGuestS
 import { normalizePanelAction, subscribePendingSources } from '../services/panel-actions';
 import { readCurrentVideoTime, readVideoPageContext, seekVideo } from '../services/youtube-player.client';
 import type { PanelTab } from '../types/video.types';
+import { PanelFooter } from '../../../shared/components/PanelFooter';
 import { errorMessage } from '../../../shared/utils/guards';
 import { containsArabic, formatTimestamp } from '../../../shared/utils/text';
 import { classifyPage, displayVideoTitle, youtubeVideoId } from '../../../shared/utils/url';
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
-import brandMark from '../../../../../assets/n_icon_withoutbackground.png';
 import videoPreview from '../../../../../assets/youtube-learning-thumbnail.png';
 
 type SavedVideo = { summary: string | null; transcript: Segment[] };
@@ -955,20 +955,10 @@ export function VideoPanel({ session }: { session: Session | null }) {
        : <div className="chat-stage">
           {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-icon"><MessageCircle size={22}/><Sparkles size={12}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} onSelect={(question) => void sendChatMessage(question)}/> : <div className="chat-suggestions-empty">{questionSuggestionsLoading ? <span className="button-spinner"/> : <Sparkles size={14}/>}<span>{questionSuggestionsLoading ? 'Finding specific questions from the video…' : questionSuggestionsError || (askedSuggestedQuestions.size ? 'You’ve explored all the suggested questions.' : 'No question suggestions are available right now.')}</span></div>}</div>}
           {!!chatMessages.length && <div className="chat-history chat-history-scroll" ref={chatHistoryRef}>{chatMessages.map((message, index) => <ChatMessageRow key={`${message.role}-${index}`} message={message} session={session} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/>)}{chatBusy && chatMessages[chatMessages.length - 1]?.role !== 'assistant' && <ChatThinkingRow />}{!!visibleChatQuestionSuggestions.length && <section className="chat-followups"><span>QUESTIONS FROM THIS VIDEO</span><ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="chat-followup-cards" onSelect={(question) => void sendChatMessage(question)}/></section>}</div>}
-          <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" dir="auto" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form><p className="chat-helper">Answers are grounded in this video’s transcript.</p>
+          <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" dir="auto" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form>
         </div>}
     </section>
-    <footer className="noetix-footer">
-      <div className="noetix-footer-brand">
-        <img src={brandMark} alt="" className="noetix-footer-logo" />
-        <span className="noetix-footer-name">Noetix</span>
-      </div>
-      <div className="noetix-footer-rights">
-        <span>© 2026 Noetix</span>
-        <span className="noetix-footer-dot">•</span>
-        <span>All rights reserved</span>
-      </div>
-    </footer>
+    <PanelFooter/>
     {exportRequest && exportData && <ExportDialog
       data={exportData}
       initialScope={exportRequest.scope}
