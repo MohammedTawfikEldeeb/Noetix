@@ -1,24 +1,28 @@
 import { useEffect, useState } from 'react';
-import { Check, ExternalLink, Languages, LogOut, RefreshCw, Settings2, X } from 'lucide-react';
-import { authenticatedFetch, supabase } from '../services/auth.service';
+import { Check, Download, ExternalLink, Languages, LogOut, Settings2, X } from 'lucide-react';
+import { supabase } from '../services/auth.service';
 import {
   getAuthMeProfile,
   getCachedProfileSync,
-  updateCachedNotionTarget,
   updatePreferences,
 } from '../../preferences/services/preferences.service';
 import { LanguageSelect } from '../../preferences/components/LanguageSelect';
 import { OUTPUT_LANGUAGES } from '../../preferences/services/preferences.storage';
 import type { OutputLanguage } from '../../preferences/types/preferences.types';
+import { EXPORT_DESTINATIONS, type ExportDestination } from '../../exports/services/markdown-export';
+
+const DESTINATION_LABELS: Record<ExportDestination, string> = {
+  notion: 'Notion',
+  obsidian: 'Obsidian',
+  markdown: 'Markdown',
+  txt: 'Text',
+};
 
 type NotionState = {
   connected: boolean;
   workspace_name?: string;
-  target_page_id?: string | null;
-  target_page_name?: string | null;
 };
 
-type NotionPage = { id: string; title: string; url?: string };
 const webAppUrl = ((import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || 'https://noetix.app').replace(/\/$/, '');
 
 async function readError(response: Response) {
@@ -45,15 +49,13 @@ export function AccountSettings({
   const [notion, setNotion] = useState<NotionState>(() => ({
     connected: Boolean(initialNotion?.connected),
     workspace_name: initialNotion?.workspace_name || undefined,
-    target_page_id: initialNotion?.target_page_id || null,
-    target_page_name: initialNotion?.target_page_name || null,
   }));
-  const [pages, setPages] = useState<NotionPage[]>(() => initialNotion?.pages || []);
-  const [loading, setLoading] = useState(false);
-  const [savingTarget, setSavingTarget] = useState(false);
-  const [targetId, setTargetId] = useState<string>(initialNotion?.target_page_id || '');
   const [outputLanguage, setOutputLanguage] = useState(initialOutputLanguage);
   const [languageSaving, setLanguageSaving] = useState(false);
+  const [exportFormat, setExportFormat] = useState<ExportDestination>(
+    () => (cachedProfile?.preferences?.default_export_format as ExportDestination) || 'markdown',
+  );
+  const [exportSaving, setExportSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -69,66 +71,16 @@ export function AccountSettings({
         setNotion({
           connected: Boolean(notionInfo.connected),
           workspace_name: notionInfo.workspace_name || undefined,
-          target_page_id: notionInfo.target_page_id || null,
-          target_page_name: notionInfo.target_page_name || null,
         });
-        if (notionInfo.pages) setPages(notionInfo.pages);
-        if (notionInfo.target_page_id) setTargetId(notionInfo.target_page_id);
       }
       if (profile.preferences?.language) {
         setOutputLanguage(profile.preferences.language);
       }
+      if (profile.preferences?.default_export_format) {
+        setExportFormat(profile.preferences.default_export_format as ExportDestination);
+      }
     }).catch(() => undefined);
   }, [apiBase, userId]);
-
-  async function handleRefreshPages() {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await authenticatedFetch(apiBase, '/integrations/notion/pages');
-      if (!response.ok) throw new Error(await readError(response));
-      const data = (await response.json()) as { pages: NotionPage[] };
-      setPages(data.pages);
-      setSavedMessage('Pages refreshed.');
-      setTimeout(() => setSavedMessage(null), 2500);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not refresh pages.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleSelectPage(pageId: string) {
-    setTargetId(pageId);
-    if (!pageId) return;
-    const selectedPage = pages.find((page) => page.id === pageId);
-    setSavingTarget(true);
-    setError(null);
-    try {
-      const response = await authenticatedFetch(apiBase, '/integrations/notion/target', {
-        method: 'PUT',
-        body: JSON.stringify({
-          target_page_id: pageId,
-          target_page_name: selectedPage?.title || null,
-        }),
-      });
-      if (!response.ok) throw new Error(await readError(response));
-      setNotion((prev) => ({
-        ...prev,
-        target_page_id: pageId,
-        target_page_name: selectedPage?.title || null,
-      }));
-      if (userId) {
-        await updateCachedNotionTarget(userId, pageId, selectedPage?.title || '');
-      }
-      setSavedMessage('Target page saved.');
-      setTimeout(() => setSavedMessage(null), 2500);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update target page.');
-    } finally {
-      setSavingTarget(false);
-    }
-  }
 
   async function handleLanguageSelect(code: string) {
     const previous = outputLanguage;
@@ -147,6 +99,23 @@ export function AccountSettings({
       setError(err instanceof Error ? err.message : 'Could not update language.');
     } finally {
       setLanguageSaving(false);
+    }
+  }
+
+  async function handleExportFormatChange(dest: ExportDestination) {
+    const previous = exportFormat;
+    setExportFormat(dest);
+    setExportSaving(true);
+    setError(null);
+    try {
+      if (userId) await updatePreferences(apiBase, userId, { default_export_format: dest });
+      setSavedMessage('Default export destination updated.');
+      setTimeout(() => setSavedMessage(null), 2500);
+    } catch (err) {
+      setExportFormat(previous);
+      setError(err instanceof Error ? err.message : 'Could not update export destination.');
+    } finally {
+      setExportSaving(false);
     }
   }
 
@@ -181,6 +150,29 @@ export function AccountSettings({
 
         <section className="settings-section">
           <div className="section-title-group">
+            <Download size={15} />
+            <h3>Default Export Destination</h3>
+          </div>
+          <p className="section-description">
+            Where exports go by default. You can always change this in the export dialog.
+          </p>
+          <div className="export-format-options">
+            {EXPORT_DESTINATIONS.map((dest) => (
+              <button
+                key={dest}
+                type="button"
+                className={`export-format-option${exportFormat === dest ? ' is-selected' : ''}`}
+                disabled={exportSaving}
+                onClick={() => void handleExportFormatChange(dest)}
+              >
+                {DESTINATION_LABELS[dest]}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <div className="section-title-group">
             <span className="notion-icon-glyph">N</span>
             <h3>Notion Integration</h3>
           </div>
@@ -198,38 +190,9 @@ export function AccountSettings({
                   <span className="workspace-name">{notion.workspace_name}</span>
                 )}
               </div>
-
-              <div className="target-page-group">
-                <label htmlFor="target-page-select" className="field-label">
-                  Default Target Page
-                </label>
-                <div className="select-with-refresh">
-                  <select
-                    id="target-page-select"
-                    className="settings-select"
-                    value={targetId}
-                    onChange={(e) => void handleSelectPage(e.target.value)}
-                    disabled={savingTarget || loading}
-                  >
-                    <option value="">Select a Notion page…</option>
-                    {pages.map((page) => (
-                      <option key={page.id} value={page.id}>
-                        {page.title}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="icon-action-button"
-                    onClick={() => void handleRefreshPages()}
-                    disabled={loading}
-                    title="Refresh Notion pages"
-                    aria-label="Refresh Notion pages"
-                  >
-                    <RefreshCw size={14} className={loading ? 'spinning' : ''} />
-                  </button>
-                </div>
-              </div>
+              <p className="section-description" style={{ marginTop: 4 }}>
+                Exports land in a "Noetix" page in your workspace, created automatically.
+              </p>
             </div>
           ) : (
             <div className="notion-connect-prompt">

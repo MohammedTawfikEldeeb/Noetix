@@ -248,6 +248,8 @@ async def get_webpage(
         conversations = list((await session.scalars(select(Conversation).where(Conversation.user_id == user.id, Conversation.content_id == content.id).order_by(desc(Conversation.updated_at)))).all())
         text_hash = body.text_sha256 if body else ""
         page_summary = next((row for row in summary_rows if row.scope == "page" and row.source_hash == text_hash), None)
+        if page_summary is None:
+            page_summary = next((row for row in summary_rows if row.scope == "page"), None)
         selection_summaries = [row for row in summary_rows if row.scope == "selection"]
         return {
             "id": str(content.id), "page_id": page_id, "url": content.source_url, "title": content.title,

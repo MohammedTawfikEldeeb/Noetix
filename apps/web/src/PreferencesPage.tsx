@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Download,
   Folder,
   HardDrive,
   Languages,
@@ -831,6 +832,31 @@ export function PreferencesPage({ session }: { session: Session }) {
             </div>
 
             <div className="pref-card">
+              {/* Default Export Destination */}
+              <div className="pref-row">
+                <div className="pref-row-left">
+                  <div className="pref-row-icon blue">
+                    <Download size={18} />
+                  </div>
+                  <div className="pref-row-text">
+                    <h3>Default Export Destination</h3>
+                    <p>Pre-selected destination when the export dialog opens.</p>
+                  </div>
+                </div>
+                <AnimatedSelect
+                  label="Default export destination"
+                  value={preferences.default_export_format}
+                  disabled={loading}
+                  options={[
+                    { value: 'notion', label: 'Notion', description: 'Pages in your workspace' },
+                    { value: 'obsidian', label: 'Obsidian', description: 'Notes in your vault' },
+                    { value: 'markdown', label: 'Markdown', description: '.md files' },
+                    { value: 'txt', label: 'Text', description: '.txt plain text' },
+                  ]}
+                  onChange={(v) => updatePreference('default_export_format', v)}
+                />
+              </div>
+
               {/* Obsidian Configuration */}
               <div className="pref-obsidian-subcard">
                 <div className="pref-row-left" style={{ marginBottom: 14 }}>

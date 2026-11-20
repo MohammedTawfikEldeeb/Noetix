@@ -396,3 +396,30 @@
 .lang-select-option.is-selected { background: #eef3ff; color: #004ac6; }
 .lang-select-option.is-selected .lang-select-hint { color: #5b78b8; }
 .lang-select-option svg { flex: none; color: #2563eb; }
+
+/* Export format segmented control */
+.export-format-options {
+  display: flex;
+  gap: 6px;
+}
+
+.export-format-option {
+  flex: 1;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  border: 1px solid #e0e4ec;
+  border-radius: 9px;
+  background: #fff;
+  color: #4a4b46;
+  font: 600 10.5px var(--font-ui);
+  cursor: pointer;
+  transition: border-color .15s, background .15s, color .15s;
+}
+
+.export-format-option:hover:not(:disabled) { border-color: #c3c6d7; color: #1c1c19; }
+.export-format-option.is-selected { border-color: #2563eb; background: #2563eb; color: #fff; }
+.export-format-option:disabled { opacity: .55; cursor: not-allowed; }
+.export-format-option:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }

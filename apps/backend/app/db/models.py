@@ -268,7 +268,7 @@ class Export(TimestampMixin, Base):
     __tablename__ = "exports"
     __table_args__ = (
         CheckConstraint("destination IN ('markdown', 'txt', 'obsidian', 'notion')", name="ck_exports_destination"),
-        CheckConstraint("content_type IN ('summary', 'transcript')", name="ck_exports_content_type"),
+        CheckConstraint("content_type IN ('summary', 'transcript', 'notes', 'highlights', 'all')", name="ck_exports_content_type"),
         CheckConstraint("status IN ('pending', 'succeeded', 'failed')", name="ck_exports_status"),
         ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_exports_content_owner"),
         Index("ix_exports_user_created", "user_id", "created_at"),

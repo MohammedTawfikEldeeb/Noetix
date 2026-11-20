@@ -9,6 +9,7 @@ import '../../styles/polish.css';
 import '../../styles/summary.css';
 import '../../styles/chat.css';
 import '../../styles/settings.css';
+import '../../styles/export.css';
 
 const rootElement = document.getElementById('root');
 

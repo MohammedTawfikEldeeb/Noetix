@@ -36,8 +36,10 @@ export function buildCachedSummary(
 
 /**
  * Returns a cached summary's text only if it still matches the request:
- * same type, language and scope (the key), same source version, and the
- * current generation version.
+ * same type, language and scope (the key), the current generation version,
+ * and — when `sourceVersion` is provided — the same source version.
+ * Pass `null` to skip the source-version check (e.g. for webpages where
+ * minor content changes should not hide a valid summary).
  */
 export function selectCachedSummary(
   artifacts: Pick<ContentArtifacts, 'summaries'> | null | undefined,
@@ -46,6 +48,6 @@ export function selectCachedSummary(
   const summary = artifacts?.summaries[summaryArtifactKey(request)];
   if (!summary || !summary.text) return null;
   if (summary.generationVersion !== SUMMARY_GENERATION_VERSION) return null;
-  if (summary.sourceVersion !== request.sourceVersion) return null;
+  if (request.sourceVersion !== null && summary.sourceVersion !== request.sourceVersion) return null;
   return summary.text;
 }

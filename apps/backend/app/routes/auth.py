@@ -1,19 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
 import httpx
-import phonenumbers
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user, session_hash, token_expiration
-from app.auth.rate_limit import limit_otp_requests
 from app.config.settings import settings
 from app.db.models import IntegrationConnection, Profile, RevokedAuthSession, UserPreference
 from app.db.session import get_user_session
@@ -22,15 +21,6 @@ from app.services.integrations.token_crypto import decrypt_token
 
 logger = logging.getLogger("noetix.auth")
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-
-class PhoneOtpRequest(BaseModel):
-    phone: str = Field(min_length=3, max_length=40)
-    captcha_token: str | None = Field(default=None, max_length=4096)
-
-
-class PhoneOtpVerifyRequest(PhoneOtpRequest):
-    token: str = Field(pattern=r"^\d{4,10}$")
 
 
 class DeleteAccountRequest(BaseModel):
@@ -51,116 +41,10 @@ class OutputLanguagePreference(BaseModel):
     telemetry_sharing: bool | None = None
 
 
-def normalize_phone(value: str) -> str:
-    try:
-        phone = phonenumbers.parse(value, None)
-    except phonenumbers.NumberParseException as error:
-        raise HTTPException(status_code=422, detail="Enter a valid phone number with its country code.") from error
-    if not phonenumbers.is_valid_number(phone):
-        raise HTTPException(status_code=422, detail="Enter a valid phone number with its country code.")
-    return phonenumbers.format_number(phone, phonenumbers.PhoneNumberFormat.E164)
-
-
 def _supabase_headers() -> dict[str, str]:
     if not settings.supabase_url or not settings.supabase_publishable_key:
         raise HTTPException(status_code=503, detail="Supabase Auth is not configured.")
     return {"apikey": settings.supabase_publishable_key, "Content-Type": "application/json"}
-
-
-async def _auth_request(
-    path: str,
-    payload: dict[str, object],
-    *,
-    method: str = "POST",
-    access_token: str | None = None,
-) -> dict[str, object]:
-    headers = _supabase_headers()
-    if access_token:
-        headers["Authorization"] = f"Bearer {access_token}"
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=3)) as client:
-            response = await client.request(method, f"{settings.supabase_url.rstrip('/')}/auth/v1/{path}", headers=headers, json=payload)
-        if response.is_error:
-            logger.warning("auth.provider_rejected", extra={"provider_status": response.status_code})
-            if response.status_code == 429:
-                raise HTTPException(status_code=429, detail="Too many sign-in attempts. Wait before trying again.")
-            raise HTTPException(status_code=400, detail="Phone verification could not be completed. Check the number or code and try again.")
-        return response.json() if response.content else {}
-    except httpx.HTTPError as error:
-        logger.warning("auth.provider_unavailable", extra={"auth_provider": "supabase"})
-        raise HTTPException(status_code=503, detail="Phone sign-in is temporarily unavailable.") from error
-
-
-@router.post("/phone/otp", status_code=status.HTTP_202_ACCEPTED)
-async def send_phone_otp(request: PhoneOtpRequest, http_request: Request) -> dict[str, str]:
-    phone = normalize_phone(request.phone)
-    if settings.supabase_captcha_required and not request.captcha_token:
-        raise HTTPException(status_code=422, detail="Complete the CAPTCHA challenge first.")
-    await limit_otp_requests(http_request, phone)
-    logger.info("auth.otp_requested", extra={"request_id": getattr(http_request.state, "request_id", None)})
-    payload: dict[str, object] = {
-        "phone": phone,
-        "create_user": True,
-    }
-    if request.captcha_token:
-        payload["gotrue_meta_security"] = {"captcha_token": request.captcha_token}
-    await _auth_request("otp", payload)
-    return {"status": "sent"}
-
-
-@router.post("/phone/verify")
-async def verify_phone_otp(request: PhoneOtpVerifyRequest, http_request: Request) -> dict[str, object]:
-    phone = normalize_phone(request.phone)
-    if settings.supabase_captcha_required and not request.captcha_token:
-        raise HTTPException(status_code=422, detail="Complete the CAPTCHA challenge first.")
-    await limit_otp_requests(http_request, phone, verification=True)
-    payload: dict[str, object] = {
-        "phone": phone,
-        "token": request.token,
-        "type": "sms",
-    }
-    if request.captcha_token:
-        payload["gotrue_meta_security"] = {"captcha_token": request.captcha_token}
-    payload = await _auth_request("verify", payload)
-    # Tokens are returned only to the caller and are never logged or persisted by this API.
-    logger.info("auth.login", extra={"auth_method": "phone"})
-    return payload
-
-
-@router.post("/phone/link", status_code=status.HTTP_202_ACCEPTED)
-async def send_phone_link_otp(
-    request: PhoneOtpRequest,
-    http_request: Request,
-    user: AuthenticatedUser = Depends(get_current_user),
-) -> dict[str, str]:
-    phone = normalize_phone(request.phone)
-    if settings.supabase_captcha_required and not request.captcha_token:
-        raise HTTPException(status_code=422, detail="Complete the CAPTCHA challenge first.")
-    await limit_otp_requests(http_request, phone)
-    payload: dict[str, object] = {"phone": phone}
-    if request.captcha_token:
-        payload["gotrue_meta_security"] = {"captcha_token": request.captcha_token}
-    await _auth_request("user", payload, method="PUT", access_token=user.access_token)
-    logger.info("auth.phone_link_requested", extra={"user_id": str(user.id)})
-    return {"status": "sent"}
-
-
-@router.post("/phone/link/verify")
-async def verify_phone_link_otp(
-    request: PhoneOtpVerifyRequest,
-    http_request: Request,
-    user: AuthenticatedUser = Depends(get_current_user),
-) -> dict[str, object]:
-    phone = normalize_phone(request.phone)
-    if settings.supabase_captcha_required and not request.captcha_token:
-        raise HTTPException(status_code=422, detail="Complete the CAPTCHA challenge first.")
-    await limit_otp_requests(http_request, phone, verification=True)
-    payload: dict[str, object] = {"phone": phone, "token": request.token, "type": "phone_change"}
-    if request.captcha_token:
-        payload["gotrue_meta_security"] = {"captcha_token": request.captcha_token}
-    result = await _auth_request("verify", payload, access_token=user.access_token)
-    logger.info("auth.phone_linked", extra={"user_id": str(user.id)})
-    return result
 
 
 @router.get("/me")

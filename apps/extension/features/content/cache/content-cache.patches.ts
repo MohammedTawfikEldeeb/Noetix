@@ -56,14 +56,8 @@ function applyArtifactPatch(current: ContentArtifacts, patch: ArtifactPatch): Co
     }
     case 'putSummary':
       return { ...current, summaries: { ...current.summaries, [summaryArtifactKey(patch.summary)]: patch.summary } };
-    case 'setWebpage': {
-      const changed = current.webpage !== null && current.webpage.contentHash !== patch.webpage.contentHash;
-      return {
-        ...current,
-        webpage: patch.webpage,
-        summaries: changed ? keepSummariesFor(current.summaries, patch.webpage.contentHash) : current.summaries,
-      };
-    }
+    case 'setWebpage':
+      return { ...current, webpage: patch.webpage };
     case 'setSelectionSummaries':
       return { ...current, selectionSummaries: { ...current.selectionSummaries, [patch.language]: patch.items } };
     case 'setSuggestions':
