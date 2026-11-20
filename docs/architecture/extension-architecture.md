@@ -70,9 +70,11 @@ All endpoints are under `/api/v1` and authenticated with `Authorization: Bearer 
 | Conversations | GET `/chat/conversations?content_id=` | — | `{items[{id,title,updated_at}]}` (≤50) | required | `chat.api.listConversations` |
 | Messages | GET `/chat/conversations/{id}` | — | `{id, title, messages[{id,role,body,created_at}]}` | required | `chat.api.getConversationMessages` |
 | | POST `/chat/{content_id}/messages` (SSE) | `{conversation_id?, body}` | `delta`, `done{conversation_id}`, `error` | required | `chat.api.sendChatMessage` |
-| Profile + preferences | GET `/auth/me` | — | `{id, display_name, avatar_url, created_at, preferences{…11 fields}, integrations{notion}}` | required | `preferences.service.getAuthMeProfile` |
-| | PUT `/auth/preferences` | any subset of the 11 preference fields | saved preferences | required | `preferences.service.updatePreferences` |
-| Notion | GET `/integrations/notion/pages`, PUT `/integrations/notion/target` | `{target_page_id, target_page_name}` | pages / ok | required | `AccountSettings` (unchanged) |
+| Profile | GET `/auth/me` | — | `{id, display_name, avatar_url, created_at}` — identity only | required | — |
+| Preferences | GET `/auth/preferences` | — | the 11 preference fields | required | `preferences.service.fetchPreferences` |
+| | PUT `/auth/preferences` | any subset of the 11 preference fields | saved preferences (same shape as GET) | required | `preferences.service.updatePreferences` |
+| Notion | GET `/integrations/notion` | — | `{connected, workspace_name, target_page_id, target_page_name}` | required | `preferences.service.fetchNotionConnection` |
+| | GET `/integrations/notion/pages`, PUT `/integrations/notion/target` | `{target_page_id, target_page_name}` | pages / ok | required | `AccountSettings`, web preferences page |
 | Exports | POST `/exports/notion` | `{content_id, content_type}` | `{page_url}` | required | `export.service.exportToNotion` |
 | Auth | Supabase Auth (Google OAuth PKCE via `chrome.identity`); POST `/auth/session`, `/auth/logout`, phone OTP routes | | | | `auth.service` (session), web app (logout/phone) |
 

@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, useCallback, type ReactNode } from 'react';
 import { ExternalLink, FileText, FileType2, FolderOpen, Layers, X } from 'lucide-react';
 import { errorMessage } from '../../../shared/utils/guards';
-import { getAuthMeProfile } from '../../preferences/services/preferences.service';
+import { fetchNotionConnection } from '../../preferences/services/preferences.service';
 import {
   availableKinds,
   buildExportPlan,
@@ -42,12 +42,10 @@ const isDestination = (value: string | undefined): value is ExportDestination =>
  * Export dialog: pick a destination, what to export and the item name. Every
  * export lands in `Noetix/<YouTube | Web Pages>/<name>/…`.
  */
-export function ExportDialog({ data, initialScope, initialDestination, defaultDestination, initialName, apiBase, contentId, userId, onClose, onExported, onSignInRequired }: {
+export function ExportDialog({ data, initialScope, initialDestination, initialName, apiBase, contentId, userId, onClose, onExported, onSignInRequired }: {
   data: ExportData;
   initialScope: ExportScope;
   initialDestination?: ExportDestination;
-  /** The user's `default_export_format` preference. */
-  defaultDestination?: string;
   initialName?: string;
   apiBase: string;
   contentId: string | null;
@@ -59,9 +57,9 @@ export function ExportDialog({ data, initialScope, initialDestination, defaultDe
 }) {
   const kinds = availableKinds(data.source);
   const firstAvailable = (['all', ...kinds] as ExportScope[]).find((scope) => scope === 'all' ? kinds.some((kind) => hasContent(data, kind)) : hasContent(data, scope));
-  const [destination, setDestination] = useState<ExportDestination>(
-    initialDestination ?? (isDestination(defaultDestination) ? defaultDestination : 'markdown'),
-  );
+  // The destination is a per-export choice made right here, so there is no
+  // stored default to honour.
+  const [destination, setDestination] = useState<ExportDestination>(initialDestination ?? 'markdown');
   const [scope, setScope] = useState<ExportScope>(() => {
     const allowed = initialScope === 'all' ? kinds.some((kind) => hasContent(data, kind)) : kinds.includes(initialScope) && hasContent(data, initialScope);
     return allowed ? initialScope : firstAvailable ?? initialScope;
@@ -84,11 +82,10 @@ export function ExportDialog({ data, initialScope, initialDestination, defaultDe
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [busy, onClose]);
 
-  const checkNotionStatus = useCallback(() => {
+  const checkNotionStatus = useCallback((force = false) => {
     if (!userId) return;
-    void getAuthMeProfile(apiBase, userId).then((profile) => {
-      const notion = profile.integrations?.notion;
-      setNotionStatus(!notion?.connected ? 'not_connected' : 'ready');
+    void fetchNotionConnection(apiBase, userId, force).then((notion) => {
+      setNotionStatus(!notion.connected ? 'not_connected' : 'ready');
     }).catch(() => undefined);
   }, [apiBase, userId]);
 
@@ -98,10 +95,12 @@ export function ExportDialog({ data, initialScope, initialDestination, defaultDe
     checkNotionStatus();
   }, [destination, userId, checkNotionStatus]);
 
-  // Poll for Notion connection while the user is on the settings page.
+  // Poll for Notion connection while the user is on the settings page. The
+  // connection is made in another context, so this must bypass the cached
+  // profile or it would keep reading the pre-connection copy.
   useEffect(() => {
     if (!waitingForNotion) return;
-    const interval = setInterval(checkNotionStatus, 3000);
+    const interval = setInterval(() => checkNotionStatus(true), 3000);
     return () => clearInterval(interval);
   }, [waitingForNotion, checkNotionStatus]);
 

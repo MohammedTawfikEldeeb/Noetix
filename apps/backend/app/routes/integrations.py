@@ -4,7 +4,7 @@ import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
@@ -13,9 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
 from app.db.models import IntegrationConnection, OAuthState
 from app.db.session import get_system_session, get_user_session
-from app.schemas.library import NotionTargetUpdate
-from app.services.integrations.notion_oauth import build_authorize_url, exchange_code, notion_request, page_title
-from app.services.integrations.token_crypto import decrypt_token, encrypt_token
+from app.services.integrations.notion_oauth import build_authorize_url, exchange_code
+from app.services.integrations.token_crypto import encrypt_token
 
 router = APIRouter(prefix="/integrations/notion", tags=["integrations"])
 
@@ -135,57 +134,12 @@ async def get_notion_connection(
     ))
     if connection is None:
         return {"connected": False}
-    return {
-        "connected": True,
-        "workspace_name": connection.workspace_name,
-        "target_page_id": connection.target_page_id,
-        "target_page_name": connection.target_page_name,
-    }
+    return {"connected": True, "workspace_name": connection.workspace_name}
 
 
-@router.get("/pages")
-async def search_notion_pages(
-    query: str = Query(default="", max_length=100),
-    user: AuthenticatedUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_authenticated_db),
-) -> dict[str, object]:
-    connection = await db.scalar(select(IntegrationConnection).where(
-        IntegrationConnection.user_id == user.id,
-        IntegrationConnection.provider == "notion",
-        IntegrationConnection.status == "active",
-    ))
-    if connection is None:
-        raise HTTPException(status_code=409, detail="Connect your Notion account first.")
-    payload: dict[str, object] = {"filter": {"property": "object", "value": "page"}, "page_size": 100}
-    if query.strip():
-        payload["query"] = query.strip()
-    result = await notion_request(decrypt_token(connection.encrypted_access_token), "POST", "search", payload=payload)
-    return {"items": [
-        {"id": str(page["id"]), "title": page_title(page), "url": str(page.get("url", ""))}
-        for page in result.get("results", [])
-        if isinstance(page, dict) and page.get("id")
-    ]}
-
-
-@router.put("/target")
-async def set_notion_target(
-    request: NotionTargetUpdate,
-    user: AuthenticatedUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_authenticated_db),
-) -> dict[str, object]:
-    connection = await db.scalar(select(IntegrationConnection).where(
-        IntegrationConnection.user_id == user.id,
-        IntegrationConnection.provider == "notion",
-        IntegrationConnection.status == "active",
-    ))
-    if connection is None:
-        raise HTTPException(status_code=409, detail="Connect your Notion account first.")
-    page = await notion_request(decrypt_token(connection.encrypted_access_token), "GET", f"pages/{request.page_id}")
-    if page.get("object") != "page":
-        raise HTTPException(status_code=422, detail="Choose an accessible Notion page.")
-    connection.target_page_id = str(page["id"])
-    connection.target_page_name = page_title(page)[:255]
-    return {"target_page_id": connection.target_page_id, "target_page_name": connection.target_page_name}
+# GET /pages and PUT /target were removed, along with the target page in this
+# response: exports build their own Noetix/<section>/<name>/ chain and ignore
+# target_page_id, so the destination picker only ever set a value nothing read.
 
 
 @router.delete("")

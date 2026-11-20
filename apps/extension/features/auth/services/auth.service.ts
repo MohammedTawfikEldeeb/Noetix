@@ -4,7 +4,7 @@ import type { OAuthOptions } from '../types/auth.types';
 export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
 export const supabaseConfigured = Boolean(supabaseUrl && supabasePublishableKey);
-export const configuredApiBase = (import.meta.env.VITE_NOETIX_API_BASE as string | undefined) || 'http://127.0.0.1:8000/api/v1';
+export const configuredApiBase = ((import.meta.env.VITE_NOETIX_API_BASE as string | undefined) || 'http://127.0.0.1:8000/api/v1').replace(/\/$/, '');
 
 const storageAccess = chrome.storage?.local?.setAccessLevel
   ? chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => undefined)

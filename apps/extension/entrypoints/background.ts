@@ -5,10 +5,11 @@ import { isHighlightColor, normalizeAnchor } from '../features/highlights/utils/
 import {
   DEFAULT_PREFERENCES,
   normalizePreferences,
-  profileStorageKey,
   readPreferencesSnapshot,
+  writeNotionSnapshot,
   writePreferencesSnapshot,
 } from '../features/preferences/services/preferences.storage';
+import type { NotionConnectionInfo } from '../features/preferences/types/preferences.types';
 import { GuestPageStore } from '../features/webpage/guest/guest-page.store';
 import { createRuntimeRouter } from '../infrastructure/messaging/runtime-messaging';
 import { isRecord } from '../shared/utils/guards';
@@ -77,16 +78,9 @@ export default defineBackground(() => {
 
     if (message.type === 'NOETIX_NOTION_STATUS_CHANGED') {
       const userId = message.userId;
-      if (typeof userId !== 'string') return false;
-      const key = profileStorageKey(userId);
-      void chrome.storage.local.get(key).then((stored) => {
-        const profile = stored[key];
-        if (isRecord(profile)) {
-          const integrations = isRecord(profile.integrations) ? profile.integrations : {};
-          return chrome.storage.local.set({ [key]: { ...profile, integrations: { ...integrations, notion: message.notion }, cachedAt: Date.now() } });
-        }
-        return chrome.storage.local.remove(key);
-      }).then(() => {
+      if (typeof userId !== 'string' || !USER_ID.test(userId) || !isRecord(message.notion)) return false;
+      // The website has already saved this to the backend; mirror it locally.
+      void writeNotionSnapshot(userId, message.notion as unknown as NotionConnectionInfo).then(() => {
         void chrome.runtime.sendMessage({ type: 'NOETIX_NOTION_STATUS_CHANGED', userId, notion: message.notion }).catch(() => undefined);
         sendResponse({ ok: true });
       }).catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }));

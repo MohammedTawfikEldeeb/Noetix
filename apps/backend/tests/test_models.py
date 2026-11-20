@@ -1,10 +1,7 @@
-import pytest
-from pydantic import ValidationError
 from sqlalchemy import CheckConstraint, ForeignKeyConstraint, UniqueConstraint
 
 from app.db.base import Base
 from app.db.models import ContentItem, Highlight, IntegrationConnection, RevokedAuthSession, TranscriptSegment, UserPreference
-from app.schemas.library import NotionTargetUpdate
 
 
 def test_application_data_tables_have_explicit_primary_keys():
@@ -44,16 +41,20 @@ def test_revoked_sessions_are_removed_when_account_is_deleted():
     assert user_fk.ondelete == "CASCADE"
 
 
-def test_notion_page_identifier_cannot_change_api_path():
-    assert NotionTargetUpdate(page_id="0123456789abcdef0123456789abcdef").page_id
-    with pytest.raises(ValidationError):
-        NotionTargetUpdate(page_id="../../v1/users/12345678901234567890123456789012")
-
-
 def test_domain_checks_are_present():
     content_checks = {constraint.name for constraint in ContentItem.__table__.constraints if isinstance(constraint, CheckConstraint)}
     assert "ck_content_items_processing_status" in content_checks
     assert "ck_content_items_duration_nonnegative" in content_checks
     pref_checks = {constraint.name for constraint in UserPreference.__table__.constraints if isinstance(constraint, CheckConstraint)}
     assert "ck_user_preferences_default_tab" in pref_checks
-    assert "ck_user_preferences_obsidian_tag_style" in pref_checks
+    assert "ck_user_preferences_video_summary_type" in pref_checks
+    assert "ck_user_preferences_webpage_summary_type" in pref_checks
+
+
+def test_webpage_summary_style_excludes_the_timestamp_breakdown():
+    """A webpage has no timestamps, so "transcript" must not be selectable."""
+    check = next(
+        constraint for constraint in UserPreference.__table__.constraints
+        if isinstance(constraint, CheckConstraint) and constraint.name == "ck_user_preferences_webpage_summary_type"
+    )
+    assert "transcript" not in str(check.sqltext)

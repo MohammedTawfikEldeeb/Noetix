@@ -2,12 +2,13 @@ import { chromeStorage } from '../../../infrastructure/storage/chrome-storage';
 import { isRecord } from '../../../shared/utils/guards';
 import type {
   DefaultTab,
-  ExportFormat,
-  ObsidianTagStyle,
+  NotionConnectionInfo,
+  NotionSnapshot,
   OutputLanguage,
   PreferencesSnapshot,
-  SummaryType,
   UserPreferences,
+  VideoSummaryType,
+  WebpageSummaryType,
 } from '../types/preferences.types';
 
 /**
@@ -16,22 +17,17 @@ import type {
  */
 
 export const OUTPUT_LANGUAGES: readonly OutputLanguage[] = ['auto', 'en', 'ar', 'ar-SA', 'ar-EG', 'es', 'fr', 'de', 'pt', 'hi', 'ja', 'ko', 'zh'];
-const SUMMARY_TYPES: readonly SummaryType[] = ['quick', 'detailed', 'transcript'];
-const EXPORT_FORMATS: readonly ExportFormat[] = ['markdown', 'txt', 'obsidian', 'notion'];
+export const VIDEO_SUMMARY_TYPES: readonly VideoSummaryType[] = ['quick', 'detailed', 'transcript'];
+export const WEBPAGE_SUMMARY_TYPES: readonly WebpageSummaryType[] = ['quick', 'detailed'];
 const DEFAULT_TABS: readonly DefaultTab[] = ['summary', 'transcript', 'notes', 'chat'];
-const TAG_STYLES: readonly ObsidianTagStyle[] = ['camelCase', 'hyphenated', 'spaced'];
 
 /** Same defaults the backend applies when no `user_preferences` row exists. */
 export const DEFAULT_PREFERENCES: UserPreferences = {
   language: 'auto',
-  default_summary_type: 'detailed',
-  default_export_format: 'markdown',
+  video_summary_type: 'detailed',
+  webpage_summary_type: 'detailed',
   auto_open_youtube: true,
   default_tab: 'summary',
-  obsidian_vault_path: 'Knowledge/Noetix-Sync',
-  obsidian_timestamps: true,
-  obsidian_metadata: true,
-  obsidian_tag_style: 'hyphenated',
   ai_training_opt_out: true,
   telemetry_sharing: false,
 };
@@ -46,27 +42,24 @@ export function normalizePreferences(raw: unknown, base: UserPreferences = DEFAU
   return {
     // The backend stores "auto" as NULL and returns null.
     language: value.language === null ? 'auto' : pick(value.language, OUTPUT_LANGUAGES, base.language),
-    default_summary_type: pick(value.default_summary_type, SUMMARY_TYPES, base.default_summary_type),
-    default_export_format: pick(value.default_export_format, EXPORT_FORMATS, base.default_export_format),
+    video_summary_type: pick(value.video_summary_type, VIDEO_SUMMARY_TYPES, base.video_summary_type),
+    webpage_summary_type: pick(value.webpage_summary_type, WEBPAGE_SUMMARY_TYPES, base.webpage_summary_type),
     auto_open_youtube: bool(value.auto_open_youtube, base.auto_open_youtube),
     default_tab: pick(value.default_tab, DEFAULT_TABS, base.default_tab),
-    obsidian_vault_path: typeof value.obsidian_vault_path === 'string' && value.obsidian_vault_path.trim()
-      ? value.obsidian_vault_path : base.obsidian_vault_path,
-    obsidian_timestamps: bool(value.obsidian_timestamps, base.obsidian_timestamps),
-    obsidian_metadata: bool(value.obsidian_metadata, base.obsidian_metadata),
-    obsidian_tag_style: pick(value.obsidian_tag_style, TAG_STYLES, base.obsidian_tag_style),
     ai_training_opt_out: bool(value.ai_training_opt_out, base.ai_training_opt_out),
     telemetry_sharing: bool(value.telemetry_sharing, base.telemetry_sharing),
   };
 }
 
 export const preferencesStorageKey = (userId: string) => `noetix.preferences.v2.${encodeURIComponent(userId)}`;
-export const profileStorageKey = (userId: string) => `noetix.authMeProfile.v1.${encodeURIComponent(userId)}`;
+export const notionStorageKey = (userId: string) => `noetix.notionConnection.v1.${encodeURIComponent(userId)}`;
 
 /** Snapshot keys from earlier releases. They only mirrored backend data, so removing them is lossless. */
 const legacyPreferenceKeys = (userId: string) => [
   `noetix.outputLanguage.v1.${encodeURIComponent(userId)}`,
   `noetix.preferences.v1.${encodeURIComponent(userId)}`,
+  // Superseded by the separate preference and Notion snapshots below.
+  `noetix.authMeProfile.v1.${encodeURIComponent(userId)}`,
 ];
 
 export async function readPreferencesSnapshot(userId: string): Promise<PreferencesSnapshot | null> {
@@ -81,6 +74,18 @@ export async function writePreferencesSnapshot(userId: string, preferences: User
   await chromeStorage.set({ [preferencesStorageKey(userId)]: { preferences, syncedAt } satisfies PreferencesSnapshot });
 }
 
+export async function readNotionSnapshot(userId: string): Promise<NotionSnapshot | null> {
+  const key = notionStorageKey(userId);
+  const stored = await chromeStorage.get<Record<string, unknown>>(key);
+  const raw = stored[key];
+  if (!isRecord(raw) || typeof raw.cachedAt !== 'number' || !isRecord(raw.value)) return null;
+  return { value: raw.value as unknown as NotionConnectionInfo, cachedAt: raw.cachedAt };
+}
+
+export async function writeNotionSnapshot(userId: string, value: NotionConnectionInfo, cachedAt = Date.now()): Promise<void> {
+  await chromeStorage.set({ [notionStorageKey(userId)]: { value, cachedAt } satisfies NotionSnapshot });
+}
+
 export async function clearPreferenceSnapshots(userId: string): Promise<void> {
-  await chromeStorage.remove([preferencesStorageKey(userId), profileStorageKey(userId), ...legacyPreferenceKeys(userId)]);
+  await chromeStorage.remove([preferencesStorageKey(userId), notionStorageKey(userId), ...legacyPreferenceKeys(userId)]);
 }

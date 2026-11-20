@@ -1,22 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Check, Download, ExternalLink, Languages, LogOut, Settings2, X } from 'lucide-react';
+import { Check, ExternalLink, Languages, LogOut, Settings2, X } from 'lucide-react';
 import { supabase } from '../services/auth.service';
 import {
-  getAuthMeProfile,
-  getCachedProfileSync,
+  fetchNotionConnection,
+  fetchPreferences,
+  getCachedNotionSync,
   updatePreferences,
 } from '../../preferences/services/preferences.service';
 import { LanguageSelect } from '../../preferences/components/LanguageSelect';
 import { OUTPUT_LANGUAGES } from '../../preferences/services/preferences.storage';
 import type { OutputLanguage } from '../../preferences/types/preferences.types';
-import { EXPORT_DESTINATIONS, type ExportDestination } from '../../exports/services/markdown-export';
-
-const DESTINATION_LABELS: Record<ExportDestination, string> = {
-  notion: 'Notion',
-  obsidian: 'Obsidian',
-  markdown: 'Markdown',
-  txt: 'Text',
-};
 
 type NotionState = {
   connected: boolean;
@@ -43,8 +36,7 @@ export function AccountSettings({
   onClose: () => void;
   onOutputLanguageChange: (language: string) => void;
 }) {
-  const cachedProfile = userId ? getCachedProfileSync(userId) : null;
-  const initialNotion = cachedProfile?.integrations?.notion;
+  const initialNotion = userId ? getCachedNotionSync(userId) : null;
 
   const [notion, setNotion] = useState<NotionState>(() => ({
     connected: Boolean(initialNotion?.connected),
@@ -52,10 +44,6 @@ export function AccountSettings({
   }));
   const [outputLanguage, setOutputLanguage] = useState(initialOutputLanguage);
   const [languageSaving, setLanguageSaving] = useState(false);
-  const [exportFormat, setExportFormat] = useState<ExportDestination>(
-    () => (cachedProfile?.preferences?.default_export_format as ExportDestination) || 'markdown',
-  );
-  const [exportSaving, setExportSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,20 +53,11 @@ export function AccountSettings({
 
   useEffect(() => {
     if (!userId) return;
-    void getAuthMeProfile(apiBase, userId).then((profile) => {
-      const notionInfo = profile.integrations?.notion;
-      if (notionInfo) {
-        setNotion({
-          connected: Boolean(notionInfo.connected),
-          workspace_name: notionInfo.workspace_name || undefined,
-        });
-      }
-      if (profile.preferences?.language) {
-        setOutputLanguage(profile.preferences.language);
-      }
-      if (profile.preferences?.default_export_format) {
-        setExportFormat(profile.preferences.default_export_format as ExportDestination);
-      }
+    void fetchPreferences(apiBase, userId).then((preferences) => {
+      if (preferences.language) setOutputLanguage(preferences.language);
+    }).catch(() => undefined);
+    void fetchNotionConnection(apiBase, userId).then((notionInfo) => {
+      setNotion({ connected: Boolean(notionInfo.connected), workspace_name: notionInfo.workspace_name || undefined });
     }).catch(() => undefined);
   }, [apiBase, userId]);
 
@@ -102,22 +81,6 @@ export function AccountSettings({
     }
   }
 
-  async function handleExportFormatChange(dest: ExportDestination) {
-    const previous = exportFormat;
-    setExportFormat(dest);
-    setExportSaving(true);
-    setError(null);
-    try {
-      if (userId) await updatePreferences(apiBase, userId, { default_export_format: dest });
-      setSavedMessage('Default export destination updated.');
-      setTimeout(() => setSavedMessage(null), 2500);
-    } catch (err) {
-      setExportFormat(previous);
-      setError(err instanceof Error ? err.message : 'Could not update export destination.');
-    } finally {
-      setExportSaving(false);
-    }
-  }
 
   return (
     <div className="account-settings-drawer" role="dialog" aria-modal="true" aria-label="Account Settings">
@@ -145,29 +108,6 @@ export function AccountSettings({
           </p>
           <div className="language-selector-wrap">
             <LanguageSelect value={outputLanguage} disabled={languageSaving} onChange={(code) => void handleLanguageSelect(code)} />
-          </div>
-        </section>
-
-        <section className="settings-section">
-          <div className="section-title-group">
-            <Download size={15} />
-            <h3>Default Export Destination</h3>
-          </div>
-          <p className="section-description">
-            Where exports go by default. You can always change this in the export dialog.
-          </p>
-          <div className="export-format-options">
-            {EXPORT_DESTINATIONS.map((dest) => (
-              <button
-                key={dest}
-                type="button"
-                className={`export-format-option${exportFormat === dest ? ' is-selected' : ''}`}
-                disabled={exportSaving}
-                onClick={() => void handleExportFormatChange(dest)}
-              >
-                {DESTINATION_LABELS[dest]}
-              </button>
-            ))}
           </div>
         </section>
 

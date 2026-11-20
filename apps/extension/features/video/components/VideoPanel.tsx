@@ -104,7 +104,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const [cacheStale, setCacheStale] = useState(false);
   const [cacheHydratedKey, setCacheHydratedKey] = useState('');
   const [exportRequest, setExportRequest] = useState<{ scope: ExportScope; destination?: ExportDestination; name?: string } | null>(null);
-  const [defaultExportFormat, setDefaultExportFormat] = useState('markdown');
+  // Handed to the webpage panel: a page cannot use the video transcript style.
+  const [webpageSummaryType, setWebpageSummaryType] = useState('detailed');
   const [exportNotice, setExportNotice] = useState<{ message: string; url?: string } | null>(null);
   const [guestLocked, setGuestLocked] = useState(false);
   const [importingGuest, setImportingGuest] = useState(false);
@@ -167,8 +168,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
     void loadPreferences(apiBase, session.user.id).then(({ preferences }) => {
       if (cancelled) return;
       setOutputLanguage(preferences.language);
-      setDefaultSummaryType(preferences.default_summary_type);
-      setDefaultExportFormat(preferences.default_export_format);
+      setDefaultSummaryType(preferences.video_summary_type);
+      setWebpageSummaryType(preferences.webpage_summary_type);
     }).finally(() => {
       if (!cancelled) setOutputLanguageReady(true);
     });
@@ -180,11 +181,11 @@ export function VideoPanel({ session }: { session: Session | null }) {
   useEffect(() => {
     if (!session) return;
     return subscribeToPreferences(session.user.id, (preferences) => {
-      setDefaultExportFormat(preferences.default_export_format);
+      setWebpageSummaryType(preferences.webpage_summary_type);
       const changedLanguage = preferences.language !== languageRef.current;
-      const changedSummaryType = preferences.default_summary_type !== summaryTypeRef.current;
+      const changedSummaryType = preferences.video_summary_type !== summaryTypeRef.current;
       if (changedLanguage) setOutputLanguage(preferences.language);
-      if (changedSummaryType) setDefaultSummaryType(preferences.default_summary_type);
+      if (changedSummaryType) setDefaultSummaryType(preferences.video_summary_type);
       if (changedLanguage || changedSummaryType) {
         setSummary('');
         setSummaryError('');
@@ -901,7 +902,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
     ? `https://i.ytimg.com/vi/${currentVideoId}/${thumbnailVariant === 0 ? 'maxresdefault' : 'hqdefault'}.jpg`
     : videoPreview;
   const showStatusCard = cacheStale || apiPermissionRequired || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status));
-  if (page?.type === 'webpage') return <WebPagePanel key={page.url} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={defaultSummaryType} defaultExportFormat={defaultExportFormat}/>;
+  if (page?.type === 'webpage') return <WebPagePanel key={page.url} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={webpageSummaryType}/>;
   if (page?.type === 'unsupported') return <main className="shell webpage-shell"><header className="topbar"><strong>Noetix</strong></header><section className="webpage-heading"><span className="webpage-domain">PAGE ACCESS UNAVAILABLE</span><h1>This page can’t be opened in Noetix</h1><p>Noetix works on readable public webpages and YouTube. Browser settings pages, extension stores, and protected pages are restricted by Chrome.</p></section></main>;
   return <main className="shell">
     <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span><span className="topbar-context">{activeTab}</span></div><div className="topbar-tools"><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
@@ -964,7 +965,6 @@ export function VideoPanel({ session }: { session: Session | null }) {
       initialScope={exportRequest.scope}
       initialDestination={exportRequest.destination}
       initialName={exportRequest.name}
-      defaultDestination={defaultExportFormat}
       apiBase={apiBase}
       contentId={contentId}
       userId={session?.user.id ?? null}

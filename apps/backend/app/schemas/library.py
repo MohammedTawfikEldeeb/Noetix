@@ -38,7 +38,9 @@ class WebPageCreate(BaseModel):
 class WebPageSummaryCreate(BaseModel):
     content_id: UUID
     selection_text: str | None = Field(default=None, min_length=1, max_length=20_000)
-    summary_type: Literal["quick", "detailed", "transcript"] | None = None
+    # No "transcript": that style breaks a summary into timestamped segments,
+    # which a webpage does not have.
+    summary_type: Literal["quick", "detailed"] | None = None
     force_regenerate: bool = False
 
 
@@ -51,18 +53,6 @@ class WebPageNoteDraftCreate(BaseModel):
 class ChatMessageCreate(BaseModel):
     conversation_id: UUID | None = None
     body: str = Field(min_length=1, max_length=12_000)
-
-
-class NotionTargetUpdate(BaseModel):
-    page_id: str = Field(
-        min_length=32,
-        max_length=36,
-        pattern=r"^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
-    )
-
-
-class NotionPageSearch(BaseModel):
-    query: str = Field(default="", max_length=100)
 
 
 class ContentSummary(BaseModel):

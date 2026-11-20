@@ -34,7 +34,7 @@ async def create_webpage_summary_stream(
             raise HTTPException(status_code=409, detail="Reload the webpage text before summarizing it.")
         preference = await session.get(UserPreference, user.id)
         output_language = preference.language if preference else None
-        summary_type = request.summary_type or (preference.default_summary_type if preference else "detailed")
+        summary_type = request.summary_type or (preference.webpage_summary_type if preference else "detailed")
         scope = "selection" if request.selection_text else "page"
         selected_text = request.selection_text.strip() if request.selection_text else None
         query = select(Summary).where(

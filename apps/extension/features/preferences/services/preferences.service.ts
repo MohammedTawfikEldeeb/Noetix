@@ -1,72 +1,106 @@
 import { readJson } from '../../../infrastructure/api/api-errors';
-import { chromeStorage } from '../../../infrastructure/storage/chrome-storage';
 import { createSerialQueue } from '../../../shared/utils/serial-queue';
 import { authenticatedFetch } from '../../auth/services/auth.service';
-import type { UserMeProfile, UserPreferences } from '../types/preferences.types';
+import type { NotionConnectionInfo, UserPreferences } from '../types/preferences.types';
 import {
   clearPreferenceSnapshots,
   DEFAULT_PREFERENCES,
   normalizePreferences,
   preferencesStorageKey,
-  profileStorageKey,
+  readNotionSnapshot,
   readPreferencesSnapshot,
+  writeNotionSnapshot,
   writePreferencesSnapshot,
 } from './preferences.storage';
 
 /**
- * User profile and preferences. The backend (`/auth/me`, `/auth/preferences`)
- * is authoritative; the local snapshot gives instant startup and offline
- * restoration.
+ * Preferences and the Notion connection, each read from its own backend
+ * resource: `/auth/preferences` and `/integrations/notion`. Keeping them apart
+ * means a panel that only needs the output language never waits on an
+ * integration, and `/auth/me` stays an identity endpoint.
+ *
+ * The backend is authoritative; the local snapshots give instant startup and
+ * offline restoration.
  */
 
-const PROFILE_TTL = 15 * 60 * 1000;
-const pendingProfiles = new Map<string, Promise<UserMeProfile>>();
-const memoryProfiles = new Map<string, UserMeProfile>();
+const CACHE_TTL = 15 * 60 * 1000;
 const serializeUpdates = createSerialQueue();
 
-const isFresh = (cachedAt: unknown) => typeof cachedAt === 'number' && Date.now() - cachedAt < PROFILE_TTL;
+const isFresh = (cachedAt: unknown) => typeof cachedAt === 'number' && Date.now() - cachedAt < CACHE_TTL;
+const origin = (apiBase: string) => apiBase.trim().replace(/\/+$/, '');
 
-export function getCachedProfileSync(userId: string): UserMeProfile | null {
-  const profile = memoryProfiles.get(userId);
-  return profile && isFresh(profile.cachedAt) ? profile : null;
+type Cached<T> = { value: T; cachedAt: number };
+
+const memoryPreferences = new Map<string, Cached<UserPreferences>>();
+const pendingPreferences = new Map<string, Promise<UserPreferences>>();
+const memoryNotion = new Map<string, Cached<NotionConnectionInfo>>();
+const pendingNotion = new Map<string, Promise<NotionConnectionInfo>>();
+
+/** Last known preferences, for a first paint with no await. */
+export function getCachedPreferencesSync(userId: string): UserPreferences | null {
+  const entry = memoryPreferences.get(userId);
+  return entry && isFresh(entry.cachedAt) ? entry.value : null;
 }
 
-/** GET /auth/me with memory + storage caching (15 min) and request de-duplication. */
-export async function getAuthMeProfile(apiBase: string, userId: string, force = false): Promise<UserMeProfile> {
-  const memory = memoryProfiles.get(userId);
-  if (!force && memory && isFresh(memory.cachedAt)) return memory;
+/** Last known Notion connection, for a first paint with no await. */
+export function getCachedNotionSync(userId: string): NotionConnectionInfo | null {
+  const entry = memoryNotion.get(userId);
+  return entry && isFresh(entry.cachedAt) ? entry.value : null;
+}
 
-  const storageKey = profileStorageKey(userId);
-  if (!force && !memory) {
-    const stored = (await chromeStorage.get<Record<string, unknown>>(storageKey))[storageKey] as UserMeProfile | undefined;
-    if (stored && isFresh(stored.cachedAt)) {
-      memoryProfiles.set(userId, stored);
-      return stored;
+/**
+ * GET /auth/preferences, cached in memory and in the local snapshot for 15
+ * minutes. `force` skips the freshness check — for callers watching for a
+ * change made elsewhere — but still joins an in-flight request rather than
+ * starting a second one.
+ */
+export async function fetchPreferences(apiBase: string, userId: string, force = false): Promise<UserPreferences> {
+  if (!force) {
+    const memory = memoryPreferences.get(userId);
+    if (memory && isFresh(memory.cachedAt)) return memory.value;
+    const snapshot = await readPreferencesSnapshot(userId).catch(() => null);
+    if (snapshot && isFresh(snapshot.syncedAt)) {
+      memoryPreferences.set(userId, { value: snapshot.preferences, cachedAt: snapshot.syncedAt });
+      return snapshot.preferences;
     }
   }
-
-  let request = force ? undefined : pendingProfiles.get(userId);
+  let request = pendingPreferences.get(userId);
   if (!request) {
     request = (async () => {
-      const response = await authenticatedFetch(apiBase.trim().replace(/\/+$/, ''), '/auth/me');
-      const data = await readJson<UserMeProfile>(response, 'Could not load profile');
-      const loaded: UserMeProfile = { ...data, preferences: normalizePreferences(data.preferences), cachedAt: Date.now() };
-      memoryProfiles.set(userId, loaded);
-      await chromeStorage.set({ [storageKey]: loaded });
-      await writePreferencesSnapshot(userId, loaded.preferences);
-      return loaded;
-    })().finally(() => pendingProfiles.delete(userId));
-    pendingProfiles.set(userId, request);
+      const response = await authenticatedFetch(origin(apiBase), '/auth/preferences');
+      const preferences = normalizePreferences(await readJson<unknown>(response, 'Could not load preferences'));
+      memoryPreferences.set(userId, { value: preferences, cachedAt: Date.now() });
+      await writePreferencesSnapshot(userId, preferences);
+      return preferences;
+    })().finally(() => pendingPreferences.delete(userId));
+    pendingPreferences.set(userId, request);
   }
   return request;
 }
 
-export async function updateCachedNotionTarget(userId: string, targetPageId: string, targetPageName: string): Promise<void> {
-  const profile = memoryProfiles.get(userId);
-  if (!profile?.integrations?.notion) return;
-  profile.integrations.notion = { ...profile.integrations.notion, connected: true, target_page_id: targetPageId, target_page_name: targetPageName };
-  profile.cachedAt = Date.now();
-  await chromeStorage.set({ [profileStorageKey(userId)]: profile });
+/** GET /integrations/notion, with the same caching and `force` semantics. */
+export async function fetchNotionConnection(apiBase: string, userId: string, force = false): Promise<NotionConnectionInfo> {
+  if (!force) {
+    const memory = memoryNotion.get(userId);
+    if (memory && isFresh(memory.cachedAt)) return memory.value;
+    const snapshot = await readNotionSnapshot(userId).catch(() => null);
+    if (snapshot && isFresh(snapshot.cachedAt)) {
+      memoryNotion.set(userId, snapshot);
+      return snapshot.value;
+    }
+  }
+  let request = pendingNotion.get(userId);
+  if (!request) {
+    request = (async () => {
+      const response = await authenticatedFetch(origin(apiBase), '/integrations/notion');
+      const notion = await readJson<NotionConnectionInfo>(response, 'Could not load the Notion connection');
+      memoryNotion.set(userId, { value: notion, cachedAt: Date.now() });
+      await writeNotionSnapshot(userId, notion);
+      return notion;
+    })().finally(() => pendingNotion.delete(userId));
+    pendingNotion.set(userId, request);
+  }
+  return request;
 }
 
 export type LoadedPreferences = { preferences: UserPreferences; source: 'snapshot' | 'backend' | 'defaults' };
@@ -79,8 +113,7 @@ export async function loadPreferences(apiBase: string, userId: string): Promise<
   const snapshot = await readPreferencesSnapshot(userId).catch(() => null);
   if (snapshot && isFresh(snapshot.syncedAt)) return { preferences: snapshot.preferences, source: 'snapshot' };
   try {
-    const profile = await getAuthMeProfile(apiBase, userId, Boolean(snapshot));
-    return { preferences: profile.preferences, source: 'backend' };
+    return { preferences: await fetchPreferences(apiBase, userId), source: 'backend' };
   } catch (error) {
     console.warn('[Noetix] Could not refresh preferences:', error instanceof Error ? error.message : error);
     return snapshot ? { preferences: snapshot.preferences, source: 'snapshot' } : { preferences: DEFAULT_PREFERENCES, source: 'defaults' };
@@ -101,7 +134,7 @@ export async function loadPreferences(apiBase: string, userId: string): Promise<
 export function updatePreferences(apiBase: string, userId: string, patch: Partial<UserPreferences>): Promise<UserPreferences> {
   return serializeUpdates(async () => {
     const snapshot = await readPreferencesSnapshot(userId);
-    const current = snapshot?.preferences ?? getCachedProfileSync(userId)?.preferences ?? DEFAULT_PREFERENCES;
+    const current = snapshot?.preferences ?? getCachedPreferencesSync(userId) ?? DEFAULT_PREFERENCES;
     const changes = Object.fromEntries(
       (Object.entries(patch) as Array<[keyof UserPreferences, unknown]>).filter(([key, value]) => value !== undefined && current[key] !== value),
     ) as Partial<UserPreferences>;
@@ -109,12 +142,8 @@ export function updatePreferences(apiBase: string, userId: string, patch: Partia
 
     const response = await authenticatedFetch(apiBase, '/auth/preferences', { method: 'PUT', body: JSON.stringify(changes) });
     const saved = normalizePreferences(await readJson<unknown>(response, 'Could not save preferences'), { ...current, ...changes });
+    memoryPreferences.set(userId, { value: saved, cachedAt: Date.now() });
     await writePreferencesSnapshot(userId, saved);
-    const profile = memoryProfiles.get(userId);
-    if (profile) {
-      profile.preferences = saved;
-      await chromeStorage.set({ [profileStorageKey(userId)]: profile });
-    }
     return saved;
   });
 }
@@ -125,15 +154,19 @@ export function subscribeToPreferences(userId: string, onChange: (preferences: U
   const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     if (area !== 'local' || !changes[key]?.newValue) return;
     const value = changes[key].newValue as { preferences?: unknown };
-    onChange(normalizePreferences(value.preferences));
+    const preferences = normalizePreferences(value.preferences);
+    memoryPreferences.set(userId, { value: preferences, cachedAt: Date.now() });
+    onChange(preferences);
   };
   chrome.storage.onChanged.addListener(listener);
   return () => chrome.storage.onChanged.removeListener(listener);
 }
 
-/** Sign-out cleanup of local profile/preference snapshots. */
+/** Sign-out cleanup of local preference and integration snapshots. */
 export async function clearPreferences(userId: string): Promise<void> {
-  memoryProfiles.delete(userId);
-  pendingProfiles.delete(userId);
+  memoryPreferences.delete(userId);
+  pendingPreferences.delete(userId);
+  memoryNotion.delete(userId);
+  pendingNotion.delete(userId);
   await clearPreferenceSnapshots(userId);
 }

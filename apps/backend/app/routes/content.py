@@ -227,7 +227,7 @@ async def get_webpage(
         body = await session.scalar(select(WebPageContent).where(WebPageContent.content_id == content.id, WebPageContent.user_id == user.id))
         preference = await session.get(UserPreference, user.id)
         language = preference.language if preference else None
-        summary_type = preference.default_summary_type if preference else "detailed"
+        summary_type = preference.webpage_summary_type if preference else "detailed"
         summary_rows = list((await session.scalars(select(Summary).where(
             Summary.user_id == user.id, Summary.content_id == content.id,
             Summary.summary_type == summary_type,
@@ -279,7 +279,7 @@ async def get_youtube_content(
     transcript, stored_segments = await transcript_for_content(db, item.id, user.id)
     preference = await db.get(UserPreference, user.id)
     output_language = preference.language if preference else None
-    summary_type = preference.default_summary_type if preference else "detailed"
+    summary_type = preference.video_summary_type if preference else "detailed"
     latest_summary = await db.scalar(
         select(Summary).where(
             Summary.user_id == user.id,

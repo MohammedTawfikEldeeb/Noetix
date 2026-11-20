@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Literal
@@ -9,15 +8,12 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user, session_hash, token_expiration
 from app.config.settings import settings
-from app.db.models import IntegrationConnection, Profile, RevokedAuthSession, UserPreference
+from app.db.models import Profile, RevokedAuthSession, UserPreference
 from app.db.session import get_user_session
-from app.services.integrations.notion_oauth import notion_request, page_title
-from app.services.integrations.token_crypto import decrypt_token
 
 logger = logging.getLogger("noetix.auth")
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -29,16 +25,42 @@ class DeleteAccountRequest(BaseModel):
 
 class OutputLanguagePreference(BaseModel):
     language: Literal["auto", "en", "ar", "ar-SA", "ar-EG", "es", "fr", "de", "pt", "hi", "ja", "ko", "zh"] | None = None
-    default_summary_type: Literal["quick", "detailed", "transcript"] | None = None
-    default_export_format: Literal["markdown", "txt", "obsidian", "notion"] | None = None
+    # "transcript" is a timestamp-by-timestamp breakdown, so it is video-only.
+    video_summary_type: Literal["quick", "detailed", "transcript"] | None = None
+    webpage_summary_type: Literal["quick", "detailed"] | None = None
     auto_open_youtube: bool | None = None
     default_tab: Literal["summary", "transcript", "notes", "chat"] | None = None
-    obsidian_vault_path: str | None = None
-    obsidian_timestamps: bool | None = None
-    obsidian_metadata: bool | None = None
-    obsidian_tag_style: Literal["camelCase", "hyphenated", "spaced"] | None = None
     ai_training_opt_out: bool | None = None
     telemetry_sharing: bool | None = None
+
+
+DEFAULT_PREFERENCES: dict[str, object] = {
+    "language": "auto",
+    "video_summary_type": "detailed",
+    "webpage_summary_type": "detailed",
+    "auto_open_youtube": True,
+    "default_tab": "summary",
+    "ai_training_opt_out": True,
+    "telemetry_sharing": False,
+}
+
+
+def _preferences_payload(preference: UserPreference | None) -> dict[str, object]:
+    """The preferences resource, shaped identically by GET and PUT."""
+    if preference is None:
+        return dict(DEFAULT_PREFERENCES)
+    # "auto" is stored as NULL, and columns added by later migrations are NULL
+    # on existing rows, so every unset value falls back to its default.
+    stored: dict[str, object | None] = {
+        "language": preference.language or "auto",
+        "video_summary_type": preference.video_summary_type,
+        "webpage_summary_type": preference.webpage_summary_type,
+        "auto_open_youtube": preference.auto_open_youtube,
+        "default_tab": preference.default_tab,
+        "ai_training_opt_out": preference.ai_training_opt_out,
+        "telemetry_sharing": preference.telemetry_sharing,
+    }
+    return {key: default if stored[key] is None else stored[key] for key, default in DEFAULT_PREFERENCES.items()}
 
 
 def _supabase_headers() -> dict[str, str]:
@@ -55,56 +77,20 @@ async def get_me(
     profile = await db.get(Profile, user.id)
     if profile is None:
         raise HTTPException(status_code=401, detail="Account profile is not available.")
-    preference = await db.get(UserPreference, user.id)
-    notion_connection = await db.scalar(select(IntegrationConnection).where(
-        IntegrationConnection.user_id == user.id,
-        IntegrationConnection.provider == "notion",
-        IntegrationConnection.status == "active",
-    ))
-    notion_data: dict[str, object] = {
-        "connected": notion_connection is not None,
-        "workspace_name": notion_connection.workspace_name if notion_connection else None,
-        "target_page_id": notion_connection.target_page_id if notion_connection else None,
-        "target_page_name": notion_connection.target_page_name if notion_connection else None,
-        "pages": [],
-    }
-    if notion_connection is not None:
-        try:
-            payload: dict[str, object] = {"filter": {"property": "object", "value": "page"}, "page_size": 100}
-            result = await asyncio.wait_for(
-                notion_request(decrypt_token(notion_connection.encrypted_access_token), "POST", "search", payload=payload),
-                timeout=4.0,
-            )
-            notion_data["pages"] = [
-                {"id": str(page["id"]), "title": page_title(page), "url": str(page.get("url", ""))}
-                for page in result.get("results", [])
-                if isinstance(page, dict) and page.get("id")
-            ]
-        except Exception as e:
-            logger.warning("auth.me_notion_pages_failed", extra={"error": str(e)})
-
     return {
         "id": str(user.id),
         "display_name": profile.display_name,
         "avatar_url": profile.avatar_url,
         "created_at": profile.created_at.isoformat(),
-        "preferences": {
-            "default_summary_type": preference.default_summary_type if preference else "detailed",
-            "default_export_format": preference.default_export_format if preference else "markdown",
-            "language": preference.language if preference else None,
-            "auto_open_youtube": preference.auto_open_youtube if preference and preference.auto_open_youtube is not None else True,
-            "default_tab": preference.default_tab if preference else "summary",
-            "obsidian_vault_path": preference.obsidian_vault_path if preference else "Knowledge/Noetix-Sync",
-            "obsidian_timestamps": preference.obsidian_timestamps if preference and preference.obsidian_timestamps is not None else True,
-            "obsidian_metadata": preference.obsidian_metadata if preference and preference.obsidian_metadata is not None else True,
-            "obsidian_tag_style": preference.obsidian_tag_style if preference else "hyphenated",
-            "ai_training_opt_out": preference.ai_training_opt_out if preference and preference.ai_training_opt_out is not None else True,
-            "telemetry_sharing": preference.telemetry_sharing if preference and preference.telemetry_sharing is not None else False,
-        },
-        "integrations": {
-            "notion": notion_data,
-        },
     }
+
+
+@router.get("/preferences")
+async def get_preferences(
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> dict[str, object]:
+    return _preferences_payload(await db.get(UserPreference, user.id))
 
 
 @router.put("/preferences")
@@ -119,40 +105,20 @@ async def update_preferences(
         db.add(preference)
     if request.language is not None:
         preference.language = None if request.language == "auto" else request.language
-    if request.default_summary_type is not None:
-        preference.default_summary_type = request.default_summary_type
-    if request.default_export_format is not None:
-        preference.default_export_format = request.default_export_format
+    if request.video_summary_type is not None:
+        preference.video_summary_type = request.video_summary_type
+    if request.webpage_summary_type is not None:
+        preference.webpage_summary_type = request.webpage_summary_type
     if request.auto_open_youtube is not None:
         preference.auto_open_youtube = request.auto_open_youtube
     if request.default_tab is not None:
         preference.default_tab = request.default_tab
-    if request.obsidian_vault_path is not None:
-        preference.obsidian_vault_path = request.obsidian_vault_path.strip() or "Knowledge/Noetix-Sync"
-    if request.obsidian_timestamps is not None:
-        preference.obsidian_timestamps = request.obsidian_timestamps
-    if request.obsidian_metadata is not None:
-        preference.obsidian_metadata = request.obsidian_metadata
-    if request.obsidian_tag_style is not None:
-        preference.obsidian_tag_style = request.obsidian_tag_style
     if request.ai_training_opt_out is not None:
         preference.ai_training_opt_out = request.ai_training_opt_out
     if request.telemetry_sharing is not None:
         preference.telemetry_sharing = request.telemetry_sharing
     await db.flush()
-    return {
-        "language": request.language or (preference.language or "auto"),
-        "default_summary_type": preference.default_summary_type,
-        "default_export_format": preference.default_export_format,
-        "auto_open_youtube": preference.auto_open_youtube,
-        "default_tab": preference.default_tab,
-        "obsidian_vault_path": preference.obsidian_vault_path,
-        "obsidian_timestamps": preference.obsidian_timestamps,
-        "obsidian_metadata": preference.obsidian_metadata,
-        "obsidian_tag_style": preference.obsidian_tag_style,
-        "ai_training_opt_out": preference.ai_training_opt_out,
-        "telemetry_sharing": preference.telemetry_sharing,
-    }
+    return _preferences_payload(preference)
 
 
 @router.post("/session")

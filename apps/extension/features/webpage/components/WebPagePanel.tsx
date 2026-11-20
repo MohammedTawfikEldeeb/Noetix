@@ -151,7 +151,7 @@ function WebPageNoteCard({
   );
 }
 
-export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryType, defaultExportFormat }: { page: Pick<WebPage, 'url' | 'title'>; session: Session | null; apiBase: string; outputLanguage: string; summaryType: string; defaultExportFormat?: string }) {
+export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryType }: { page: Pick<WebPage, 'url' | 'title'>; session: Session | null; apiBase: string; outputLanguage: string; summaryType: string }) {
   const [exportRequest, setExportRequest] = useState<{ scope: ExportScope; destination?: ExportDestination; name?: string } | null>(null);
   const [exportNotice, setExportNotice] = useState<ExportResult | null>(null);
   const [tab, setTab] = useState<Tab>('Summary');
@@ -229,6 +229,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     }
 
     const execute = async () => {
+      let loadedFromCache = false;
       setBusy(true); setStatus('Requesting access to this site…'); setPermissionDenied(false);
       try {
         const { tabId, page: extracted } = await extractActivePage(page.url);
@@ -256,6 +257,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         const userData = cache?.userData?.value;
         const pageCurrent = isCachedPageCurrent(artifacts, contentHash);
         if (artifacts?.webpage || userData) {
+          loadedFromCache = true;
           const cachedHighlights = userData?.highlights ?? [];
           const cachedSummary = cachedPageSummary(artifacts, { summaryType, language: outputLanguage });
           const cachedSelections = cachedSelectionSummaries(artifacts, outputLanguage);
@@ -290,7 +292,8 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         setStatus('');
       } catch (error) {
         if (error instanceof SiteAccessError) setPermissionDenied(true);
-        setStatus(errorMessage(error, 'Could not read this webpage.'));
+        if (!loadedFromCache) setStatus(errorMessage(error, 'Could not read this webpage.'));
+        else setStatus('');
       }
       finally { setBusy(false); }
     };
@@ -921,7 +924,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       initialScope={exportRequest.scope}
       initialDestination={exportRequest.destination}
       initialName={exportRequest.name}
-      defaultDestination={defaultExportFormat}
       apiBase={apiBase}
       contentId={data?.id || null}
       userId={session?.user.id ?? null}
