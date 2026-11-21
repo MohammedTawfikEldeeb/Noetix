@@ -155,3 +155,28 @@
 }
 
 .billing-current .billing-credits{margin-top:10px;color:#4a4b46}.billing-current .billing-credits strong{color:#1c1c19;font-weight:650}
+
+/* ---- Redesign: responsive nav, footer, shared page headings ---- */
+.nav-toggle{display:none;width:40px;height:40px;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--ink);align-items:center;justify-content:center}
+.nav-panel{display:flex;align-items:center;justify-content:space-between;flex:1;gap:24px;margin-left:40px}
+.nav-panel nav{display:flex;align-items:center;gap:26px}
+.nav-panel nav a.active{color:var(--ink);font-weight:600}
+@media(max-width:900px){
+  .site-header{height:auto;min-height:62px}
+  .nav{min-height:62px;flex-wrap:wrap}
+  .nav-toggle{display:inline-flex}
+  .nav-panel{display:none;flex-basis:100%;flex-direction:column;align-items:stretch;gap:14px;margin:0;padding:8px 0 18px}
+  .nav-open .nav-panel{display:flex}
+  .nav-panel nav{flex-direction:column;align-items:stretch;gap:0}
+  .nav-panel nav a{padding:13px 2px;border-bottom:1px solid var(--line);font-size:15px}
+  .nav-actions{flex-wrap:wrap;gap:12px}
+  .nav-cta{min-height:42px;padding:0 18px;font-size:13px}
+  .nav-signin{font-size:14px}
+}
+.site-footer .footer-content{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap;padding-block:34px}
+.footer-brand{display:flex;align-items:center;gap:18px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.footer-links{display:flex;gap:22px;flex-wrap:wrap}
+.footer-links a{font-size:13px;color:var(--muted)}.footer-links a:hover{color:var(--ink)}
+.account-page{padding-top:56px;padding-bottom:72px}
+.account-page h1,.pricing-route-heading h1{letter-spacing:-.035em}
+.auth-card{box-shadow:0 24px 60px -30px #1c1c1940}

@@ -1,0 +1,237 @@
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import {
+  ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, Download, FileText, Globe, Highlighter,
+  Languages, ListVideo, Loader2, MessageCircle, Play, Puzzle, Search, Sparkles, Zap,
+} from 'lucide-react';
+import { ChromeIcon, sendSessionToExtension, storeUrl } from '../shared';
+import { ExportDemo, ModelDemo, WebDemo, YouTubeDemo } from './mockups';
+import { CountUp, useAutoStep, useReveal, useSpotlight } from './motion';
+import appIcon from '../../../../assets/n_icon_withoutbackground.png';
+import '../landing.css';
+
+const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
+
+function Tile({ icon, title, children, art, wide, i = 0 }: { icon: ReactNode; title: string; children: ReactNode; art?: ReactNode; wide?: boolean; i?: number }) {
+  return <article className={`lp-tile spot${wide ? ' wide' : ''}`} data-reveal style={stagger(i)}>
+    {art && <div className="lp-art" aria-hidden="true">{art}</div>}
+    <div className="lp-tile-copy"><span className="lp-tile-i">{icon}</span><h3>{title}</h3><p>{children}</p></div>
+  </article>;
+}
+
+function SectionHead({ kicker, title, lead, center }: { kicker: string; title: ReactNode; lead: string; center?: boolean }) {
+  return <header className={`lp-head${center ? ' center' : ''}`} data-reveal><div className="section-kicker">{kicker}</div><h2>{title}</h2><p>{lead}</p></header>;
+}
+
+/* ---- little animated illustrations used inside cards ---- */
+const ArtTyping = () => <div className="art-typing"><span className="b"/><i style={stagger(0)}/><i style={stagger(1)}/><i style={stagger(2)}/><div className="art-takes"><em style={stagger(0)}>1</em><em style={stagger(1)}>2</em><em style={stagger(2)}>3</em></div></div>;
+const ArtHighlight = () => <div className="art-hl"><p><mark>Highlight the line</mark> that matters, keep the rest.</p><div className="art-hl-dots"><i className="blue"/><i className="yellow"/><i className="green"/><i className="pink"/></div></div>;
+const ArtNote = () => <div className="art-note"><div className="art-note-card"><i/><i/><i className="s"/></div><span className="art-saved"><Check size={11}/> Saved</span></div>;
+const ArtChat = () => <div className="art-chat"><span className="q">Why 75%?</span><span className="a"><i/><i/><i/></span><span className="a2">Output counts too, so keep a buffer. <b>[03:55]</b></span></div>;
+const ArtShrink = () => <div className="art-shrink"><i/><i/><i/><i/><b/></div>;
+
+const SCENES = [
+  { icon: <Download size={18}/>, title: 'Add Noetix to Chrome', text: 'Pin it to the toolbar and click it on any page. The side panel opens next to what you are reading.' },
+  { icon: <Sparkles size={18}/>, title: 'Get the summary', text: 'Noetix reads the article or the video transcript and streams an overview with numbered takeaways.' },
+  { icon: <Highlighter size={18}/>, title: 'Highlight, note, ask', text: 'Select text for the toolbar, or use the menu on the YouTube player. Everything lands in the right tab.' },
+  { icon: <FileText size={18}/>, title: 'Export it anywhere', text: 'One click sends summaries, transcripts and notes to Notion, Obsidian, Markdown or plain text.' },
+];
+
+function Scene({ step }: { step: number }) {
+  return <div className="lp-scene" aria-hidden="true">
+    <div className="sc-bar"><i/><i/><i/><span>example.com/article</span><b className={`sc-pin${step === 0 ? ' glow' : ''}`}><img src={appIcon} alt=""/></b><Puzzle size={13}/></div>
+    <div className="sc-body">
+      <div className="sc-page">
+        <i className="w9"/><i className="w7"/>
+        <p className={`sc-line${step === 2 ? ' hl' : ''}`}><span/></p>
+        {step === 2 && <div className="sc-tool"><b>Highlight</b><em className="y"/><em className="g"/><em className="p"/><span>Note</span><span>Ask</span></div>}
+        <i className="w8"/><i className="w6"/><i className="w9"/><i className="w5"/>
+      </div>
+      <div className={`sc-panel${step >= 0 ? ' in' : ''}`} key={step}>
+        <div className="sc-tabs"><span className={step === 2 ? '' : 'on'}>Summary</span><span className={step === 2 ? 'on' : ''}>Highlights</span><span>Notes</span></div>
+        {step === 0 && <div className="sc-empty"><img src={appIcon} alt=""/><b>Ready on this page</b><span>Summarize page</span></div>}
+        {step === 1 && <div className="sc-sum"><em className="sc-badge">Page Summary</em><i style={stagger(0)}/><i style={stagger(1)}/><i style={stagger(2)} className="s"/>{[0, 1, 2].map((n) => <div key={n} className="sc-take" style={stagger(n + 3)}><b>{n + 1}</b><i/></div>)}</div>}
+        {step === 2 && <div className="sc-sum"><div className="sc-saved"><i/><i className="s"/></div></div>}
+        {step === 3 && <div className="sc-export"><div className="sc-doc"><FileText size={16}/></div><div className="sc-dests"><span>N</span><span className="on">◈</span><span>M↓</span><span>Aa</span></div><em>Exported to Obsidian</em></div>}
+      </div>
+    </div>
+  </div>;
+}
+
+const MARQUEE = [
+  [<Sparkles size={14}/>, 'Page and video summaries'], [<Highlighter size={14}/>, 'Highlights in 4 colours'], [<FileText size={14}/>, 'Timestamped notes'],
+  [<MessageCircle size={14}/>, 'Chat with citations'], [<Search size={14}/>, 'Searchable transcripts'], [<Download size={14}/>, 'Notion · Obsidian · Markdown'],
+  [<Languages size={14}/>, 'Arabic and 10+ languages'], [<Zap size={14}/>, '30+ AI models'],
+] as const;
+
+const PLANS = [
+  { name: 'Free', credits: '20', line: 'Try it on everyday reading' },
+  { name: 'Starter', credits: '800', line: 'Adds Obsidian export' },
+  { name: 'Pro', credits: '1,800', line: 'Adds Notion and top models', hot: true },
+  { name: 'Max', credits: '4,000', line: 'For daily heavy use' },
+  { name: 'Ultimate', credits: '5,500', line: 'Every model, no limits on notes' },
+];
+
+const STYLES = [
+  { icon: <Zap size={16}/>, title: 'Concise', badge: 'Quick read', text: 'The core idea and a handful of takeaways.' },
+  { icon: <Sparkles size={16}/>, title: 'Deep dive', badge: 'Balanced', text: 'Full breakdown with evidence and nuance.' },
+  { icon: <ListVideo size={16}/>, title: 'Timestamp walkthrough', badge: 'Most detail', text: 'Every section in order, following the transcript.' },
+];
+const LANGS = ['English', 'العربية', 'Español', 'Français', 'Deutsch', 'Português', 'हिन्दी', '日本語', '한국어', '中文'];
+
+const FAQ = [
+  ['Does it work on every website?', 'Noetix works on web pages with readable text, and on YouTube videos that have a transcript. Some browser pages, like the Chrome Web Store, can’t be opened by extensions.'],
+  ['Where does my saved content go?', 'Highlights, notes and summaries are saved to your Noetix account after you sign in. Exports go where you choose; Notion and Obsidian need to be connected first.'],
+  ['What happens if I export twice?', 'Exporting again with the same name replaces the previous export, so you never end up with duplicates.'],
+  ['What are credits?', 'AI actions use credits based on the model and the length of the text. Lighter models use very few. Credits refresh monthly; see the pricing page for each plan.'],
+  ['Do you store my browsing or YouTube history?', 'No. Noetix only processes the page or video you open it on. It does not scan your browsing or YouTube history.'],
+];
+
+export function HomePage({ session }: { session: Session | null }) {
+  const [connectionMessage, setConnectionMessage] = useState('');
+  const [connecting, setConnecting] = useState(false);
+  const [style, setStyle] = useState(1);
+  const root = useRef<HTMLElement | null>(null);
+  const [step, setStep, stepsRef] = useAutoStep(SCENES.length);
+  useReveal(root);
+  useSpotlight(root);
+
+  async function handleInstallOrConnect() {
+    if (storeUrl) { window.open(storeUrl, '_blank', 'noopener,noreferrer'); return; }
+    if (!session) { window.location.assign('/login'); return; }
+    setConnecting(true); setConnectionMessage('');
+    try { await sendSessionToExtension(session); setConnectionMessage('Connected. Return to the Noetix extension to continue.'); }
+    catch (cause) { setConnectionMessage(cause instanceof Error ? cause.message : 'Could not connect to the extension.'); }
+    finally { setConnecting(false); }
+  }
+  const ok = connectionMessage.startsWith('Connected');
+  const installButton = storeUrl
+    ? <a className="button button-primary hero-btn-primary" href={storeUrl} target="_blank" rel="noopener noreferrer"><ChromeIcon size={19}/><span>Add to Chrome</span></a>
+    : <button className="button button-primary hero-btn-primary" onClick={() => void handleInstallOrConnect()} disabled={connecting}>{connecting ? <Loader2 size={18} className="button-spinner"/> : <ChromeIcon size={19}/>}<span>{connecting ? 'Connecting…' : 'Add to Chrome'}</span></button>;
+
+  return <main className="lp" ref={root}>
+    {/* ---------------- HERO ---------------- */}
+    <section className="lp-hero">
+      <div className="lp-blobs" aria-hidden="true"><i/><i/><i/></div>
+      <div className="lp-grid-bg" aria-hidden="true"/>
+      <div className="wrap lp-hero-inner">
+        <div className="announcement lp-rise" style={stagger(0)}><Sparkles size={14}/> Your reading and video companion</div>
+        <h1 className="lp-rise" style={stagger(1)}>Read it. Watch it.<br/><span className="lp-shine">Actually keep it.</span></h1>
+        <p className="lp-rise" style={stagger(2)}>Noetix lives in Chrome’s side panel. It summarises any article or YouTube video, lets you highlight, take notes and ask questions, then sends it all to Notion, Obsidian or Markdown.</p>
+        <div className="hero-actions lp-rise" style={stagger(3)}>{installButton}<a className="button button-light hero-btn-secondary" href="#how-it-works"><span>See how it works</span><ArrowRight size={16}/></a></div>
+        {connectionMessage && <div className={`connection-message ${ok ? 'success' : 'error'}`} role="status">{ok && <CheckCircle2 size={15}/>}<span>{connectionMessage}</span></div>}
+        <div className="lp-stage lp-stage-hero lp-rise" style={stagger(4)}>
+          <div className="lp-float f1"><CheckCircle2 size={14}/> Summary ready · 2 min read</div>
+          <div className="lp-float f2"><i className="dot y"/> Highlight saved</div>
+          <div className="lp-float f3"><b>N</b> Exported to Notion</div>
+          <div className="lp-float f4"><MessageCircle size={14}/> Answer cites <code>[03:55]</code></div>
+          <div className="lp-stage-label">Live demo · the real layout, try it</div>
+          <WebDemo/>
+        </div>
+      </div>
+    </section>
+
+    <div className="lp-marquee" aria-label="What Noetix does"><div className="lp-marquee-track">{[...MARQUEE, ...MARQUEE].map(([icon, label], n) => <span key={n} aria-hidden={n >= MARQUEE.length || undefined}>{icon}{label}</span>)}</div></div>
+
+    {/* ---------------- HOW IT WORKS ---------------- */}
+    <section className="lp-section wrap" id="how-it-works">
+      <div className="lp-how">
+        <div>
+          <SectionHead kicker="HOW IT WORKS" title="From open tab to organised notes in four steps." lead="No setup and no copy-pasting. Click a step, or watch them play."/>
+          <ol className="lp-timeline" ref={stepsRef}>{SCENES.map((s, n) => <li key={s.title} className={n === step ? 'on' : n < step ? 'done' : ''} data-reveal style={stagger(n)}>
+            <button type="button" onClick={() => setStep(n)} aria-current={n === step || undefined}>
+              <span className="lp-tl-i">{n < step ? <Check size={16}/> : s.icon}</span>
+              <span className="lp-tl-copy"><b><em>0{n + 1}</em>{s.title}</b><small>{s.text}</small></span>
+            </button>
+            {n === step && <span className="lp-tl-progress" key={step}/>}
+          </li>)}</ol>
+        </div>
+        <div className="lp-how-visual" data-reveal><Scene step={step}/></div>
+      </div>
+    </section>
+
+    {/* ---------------- WEB PAGES ---------------- */}
+    <section className="lp-section lp-alt" id="web-pages"><div className="wrap">
+      <SectionHead kicker="ON ANY WEB PAGE" title={<>Summarise the page, then <span className="lp-u">keep what matters.</span></>} lead="Four tabs keep everything about a page in one place. Select any text and a small toolbar appears, just like in the demo above."/>
+      <div className="lp-bento">
+        <Tile i={0} wide icon={<Sparkles size={20}/>} title="Page summary" art={<ArtTyping/>}>A short overview and numbered key takeaways with an estimated reading time. Regenerate it, copy it, and choose how detailed it should be.</Tile>
+        <Tile i={1} icon={<Highlighter size={20}/>} title="Highlights in four colours" art={<ArtHighlight/>}>Blue, yellow, green or pink. Every passage is saved in the Highlights tab with its colour.</Tile>
+        <Tile i={2} icon={<FileText size={20}/>} title="Notes from a selection" art={<ArtNote/>}>Draft a note with AI or write it yourself. Notes save automatically and stay editable.</Tile>
+        <Tile i={3} icon={<Search size={20}/>} title="Summarize a selection" art={<ArtShrink/>}>Not the whole page? Summarise just the paragraph you selected.</Tile>
+        <Tile i={4} icon={<MessageCircle size={20}/>} title="Ask about this page" art={<ArtChat/>}>Press Ask and the passage is quoted into chat, so answers stay tied to what you read.</Tile>
+      </div>
+    </div></section>
+
+    {/* ---------------- YOUTUBE ---------------- */}
+    <section className="lp-section wrap" id="youtube">
+      <SectionHead center kicker="ON YOUTUBE" title={<>Find the part of the video <span className="lp-u">that matters.</span></>} lead="A small Noetix button sits on the video. Open it to jump to the summary, the transcript, chat, or capture a note at the exact moment."/>
+      <div className="lp-stage" data-reveal><div className="lp-stage-label">Live demo · hover the button on the video</div><YouTubeDemo/></div>
+      <div className="lp-bento lp-bento-4">
+        <Tile i={0} icon={<Play size={20}/>} title="On-video menu">Summary, Transcript, Chat and Create note, one click from the player.</Tile>
+        <Tile i={1} icon={<Search size={20}/>} title="Searchable transcript">Timestamped sections you can search and filter by chapter. Click a time to jump.</Tile>
+        <Tile i={2} icon={<FileText size={20}/>} title="Timestamped notes">Draft from the nearby transcript with AI, or write your own. Saved with the time.</Tile>
+        <Tile i={3} icon={<BookOpen size={20}/>} title="Chat with citations">Answers cite timestamps you can click to check the exact moment.</Tile>
+      </div>
+    </section>
+
+    {/* ---------------- STATS ---------------- */}
+    <section className="wrap"><div className="lp-stats" data-reveal>
+      <div><strong><CountUp to={4}/></strong><span>highlight colours</span></div>
+      <div><strong><CountUp to={4}/></strong><span>export destinations</span></div>
+      <div><strong><CountUp to={30} suffix="+"/></strong><span>AI models to choose from</span></div>
+      <div><strong><CountUp to={10} suffix="+"/></strong><span>output languages</span></div>
+    </div></section>
+
+    {/* ---------------- EXPORT ---------------- */}
+    <section className="lp-section" id="export"><div className="wrap">
+      <div className="lp-export-top">
+        <SectionHead kicker="EXPORT" title="Send it to the tools you already use." lead="Choose a destination and what to include. Noetix keeps a tidy folder structure and never duplicates an export."/>
+        <div className="lp-flow" data-reveal aria-hidden="true">
+          <div className="lp-flow-col">{['Summary', 'Transcript', 'Notes'].map((s, n) => <span key={s} className="lp-flow-src" style={stagger(n)}><FileText size={13}/>{s}</span>)}</div>
+          <div className="lp-flow-wire l"><i/><i/><i/></div>
+          <div className="lp-flow-hub"><img src={appIcon} alt=""/></div>
+          <div className="lp-flow-wire r"><i/><i/><i/><i/></div>
+          <div className="lp-flow-col">{[['N', 'Notion', 'notion'], ['◈', 'Obsidian', 'obsidian'], ['M↓', 'Markdown', 'markdown'], ['Aa', 'Text', 'text']].map(([g, l, c], n) => <span key={l} className="lp-flow-dst" style={stagger(n)}><b className={`mk-dest-i ${c}`}>{g}</b>{l}</span>)}</div>
+        </div>
+      </div>
+      <div className="lp-stage" data-reveal><div className="lp-stage-label">Live demo · switch destination and contents</div><ExportDemo/></div>
+      <ul className="lp-checks">
+        {['Notion, Obsidian, Markdown (.md) and plain text (.txt)', 'Summary, Transcript, Notes, or Everything at once', 'Organised as Noetix › YouTube › video, or Noetix › Web Pages › page', 'Obsidian notes get properties: title, tags, content_type, source_url', 'Notion gets a page per item with Highlights, Notes and Summary sub-pages', 'Exporting again with the same name replaces the previous export'].map((t, n) => <li key={t} data-reveal style={stagger(n)}><Check size={15}/>{t}</li>)}
+      </ul>
+    </div></section>
+
+    {/* ---------------- PERSONALISE + CREDITS ---------------- */}
+    <section className="lp-section lp-alt" id="personalise"><div className="wrap">
+      <SectionHead kicker="MAKE IT YOURS" title="Your style, your language, your model." lead="Set how detailed summaries are, which language they are written in, and which AI model answers. Change it any time."/>
+      <div className="lp-pers">
+        <div className="lp-card-col spot" data-reveal style={stagger(0)}><span className="mk-label">Summary style</span>
+          <div className="lp-styles">{STYLES.map((s, n) => <button key={s.title} type="button" className={n === style ? 'on' : ''} onClick={() => setStyle(n)}><span className="lp-style-i">{s.icon}</span><span><b>{s.title}</b><small>{s.text}</small></span><em>{s.badge}</em></button>)}</div></div>
+        <div className="lp-card-col spot" data-reveal style={stagger(1)}><span className="mk-label">Output language</span>
+          <div className="lp-langs">{LANGS.map((l, n) => <span key={l} style={stagger(n)}>{l}</span>)}</div><small className="lp-muted">Plus Auto-detect, so Noetix answers in the language of the page.</small></div>
+        <div className="lp-card-col lp-model-col spot" data-reveal style={stagger(2)}><span className="mk-label">AI model and credits</span><ModelDemo/></div>
+      </div>
+    </div></section>
+
+    {/* ---------------- PLANS ---------------- */}
+    <section className="lp-section wrap" id="plans">
+      <SectionHead center kicker="PLANS & CREDITS" title="Start free. Upgrade when you need more." lead="Every summary, chat reply and note uses a few credits, refreshed monthly. Higher plans add credits, stronger models and more export destinations."/>
+      <ul className="lp-plans">{PLANS.map((p, n) => <li key={p.name} className={`spot${p.hot ? ' hot' : ''}`} data-reveal style={stagger(n)}>{p.hot && <em>Popular</em>}<b>{p.name}</b><strong><CountUp to={Number(p.credits.replace(',', ''))}/></strong><small>credits / month</small><span>{p.line}</span></li>)}</ul>
+      <div className="lp-center" data-reveal><a className="button button-primary" href="/pricing">Compare plans and prices<ArrowRight size={15}/></a></div>
+    </section>
+
+    {/* ---------------- FAQ ---------------- */}
+    <section className="lp-section lp-alt" id="faq"><div className="wrap lp-faq">
+      <SectionHead kicker="FAQ" title="Questions, answered." lead="Everything you need to know before you start. Still unsure? Install it and try one page."/>
+      <div className="faq-list" data-reveal>{FAQ.map(([q, a]) => <details key={q}><summary>{q}<ChevronDown/></summary><p>{a}</p></details>)}</div>
+    </div></section>
+
+    <section className="wrap"><div className="lp-cta" data-reveal>
+      <div className="lp-blobs" aria-hidden="true"><i/><i/></div>
+      <span className="section-kicker">UNDERSTAND MORE. REMEMBER BETTER.</span>
+      <h2>Keep the ideas that matter.</h2>
+      <p>Open any article or video and see what you can take away.</p>
+      <div className="hero-actions">{installButton}<a className="button button-light hero-btn-secondary" href="/pricing"><span>See pricing</span><ArrowRight size={16}/></a></div>
+      <div className="lp-cta-pills"><span><Globe size={13}/> Any web page</span><span><Play size={13}/> YouTube</span><span><Download size={13}/> Notion · Obsidian · Markdown</span></div>
+    </div></section>
+  </main>;
+}
