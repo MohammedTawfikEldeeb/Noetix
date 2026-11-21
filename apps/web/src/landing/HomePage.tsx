@@ -2,7 +2,7 @@ import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
   ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, Download, FileText, Globe, Highlighter,
-  Languages, ListVideo, Loader2, MessageCircle, Play, Puzzle, Search, Sparkles, Zap,
+  Languages, ListVideo, Loader2, MessageCircle, Play, Puzzle, Search, Send, Sparkles, Zap,
 } from 'lucide-react';
 import { ChromeIcon, sendSessionToExtension, storeUrl } from '../shared';
 import { ExportDemo, ModelDemo, WebDemo, YouTubeDemo } from './mockups';
@@ -23,36 +23,82 @@ function SectionHead({ kicker, title, lead, center }: { kicker: string; title: R
   return <header className={`lp-head${center ? ' center' : ''}`} data-reveal><div className="section-kicker">{kicker}</div><h2>{title}</h2><p>{lead}</p></header>;
 }
 
-/* ---- little animated illustrations used inside cards ---- */
-const ArtTyping = () => <div className="art-typing"><span className="b"/><i style={stagger(0)}/><i style={stagger(1)}/><i style={stagger(2)}/><div className="art-takes"><em style={stagger(0)}>1</em><em style={stagger(1)}>2</em><em style={stagger(2)}>3</em></div></div>;
-const ArtHighlight = () => <div className="art-hl"><p><mark>Highlight the line</mark> that matters, keep the rest.</p><div className="art-hl-dots"><i className="blue"/><i className="yellow"/><i className="green"/><i className="pink"/></div></div>;
-const ArtNote = () => <div className="art-note"><div className="art-note-card"><i/><i/><i className="s"/></div><span className="art-saved"><Check size={11}/> Saved</span></div>;
-const ArtChat = () => <div className="art-chat"><span className="q">Why 75%?</span><span className="a"><i/><i/><i/></span><span className="a2">Output counts too, so keep a buffer. <b>[03:55]</b></span></div>;
-const ArtShrink = () => <div className="art-shrink"><i/><i/><i/><i/><b/></div>;
+/* ---- animated illustrations inside cards: real content, looping entrance ---- */
+const ArtSummary = () => <div className="art-card art-sum">
+  <div className="art-row"><span className="art-badge"><Sparkles size={10}/> Page Summary</span><span className="art-faint">2 min read</span><span className="art-btns"><i>Regenerate</i><i>Copy</i></span></div>
+  <b className="art-h">Short Overview</b>
+  <p className="art-in" style={stagger(0)}>Agents shrink a growing chat so it fits the model’s window: when it triggers, the common strategies, and how to lose less.</p>
+  <ol>{['Compaction is inevitable', 'Triggers vary, often at 75%', 'Summarising is the default'].map((t, n) => <li key={t} className="art-in" style={stagger(n + 1)}><em>{n + 1}</em>{t}</li>)}</ol>
+</div>;
+const ArtHighlight = () => <div className="art-hl"><p><mark>Highlight the line</mark> that matters, keep the rest.</p><div className="art-hl-dots"><i className="blue"/><i className="yellow"/><i className="green"/><i className="pink"/></div><span className="art-pill art-in" style={stagger(3)}><Check size={11}/> Saved to Highlights</span></div>;
+const ArtNote = () => <div className="art-card art-note2">
+  <div className="art-modes"><span className="on">Draft with AI</span><span>Write manually</span></div>
+  <div className="art-note-body art-in" style={stagger(1)}><div className="art-row"><span className="art-time">02:15</span><span className="art-pill"><Check size={10}/> Saved automatically</span></div><p><b>Main idea:</b> compaction starts near 75% of the window, leaving room for the reply.</p></div>
+</div>;
+const ArtShrink = () => <div className="art-shrink2">
+  <p className="art-long">Most tools decide when to shrink the history, often once it reaches about 75% of the limit. The shrinking step itself is usually handled by the model, which writes a shorter version of the session.</p>
+  <div className="art-short"><span className="art-badge"><Sparkles size={10}/> Selection summary</span><p>Tools compact at ~75% of the limit, and the model writes the summary.</p></div>
+</div>;
+const ArtChat = () => <div className="art-chat2">
+  <div className="art-quote art-in" style={stagger(0)}><small>QUOTED PASSAGE</small>“…once it reaches about 75% of the limit.”</div>
+  <span className="art-q art-in" style={stagger(1)}>Why 75% and not 100%?</span>
+  <span className="art-a art-in" style={stagger(2)}><b>Noetix</b>Output also counts against the window, so tools keep a buffer for the reply. <code>[03:55]</code></span>
+</div>;
 
 const SCENES = [
   { icon: <Download size={18}/>, title: 'Add Noetix to Chrome', text: 'Pin it to the toolbar and click it on any page. The side panel opens next to what you are reading.' },
   { icon: <Sparkles size={18}/>, title: 'Get the summary', text: 'Noetix reads the article or the video transcript and streams an overview with numbered takeaways.' },
-  { icon: <Highlighter size={18}/>, title: 'Highlight, note, ask', text: 'Select text for the toolbar, or use the menu on the YouTube player. Everything lands in the right tab.' },
+  { icon: <Highlighter size={18}/>, title: 'Highlight and take notes', text: 'Select text for the toolbar, or use the menu on the YouTube player. Highlights and notes land in their tabs.' },
+  { icon: <MessageCircle size={18}/>, title: 'Ask questions', text: 'Chat about the page or video. Answers quote the passage and cite timestamps you can click.' },
   { icon: <FileText size={18}/>, title: 'Export it anywhere', text: 'One click sends summaries, transcripts and notes to Notion, Obsidian, Markdown or plain text.' },
 ];
+const SCENE_TAB = ['Summary', 'Summary', 'Highlights', 'Chat', 'Summary'];
 
 function Scene({ step }: { step: number }) {
+  const sentence = 'Most tools compact the history once it reaches about 75% of the limit.';
   return <div className="lp-scene" aria-hidden="true">
-    <div className="sc-bar"><i/><i/><i/><span>example.com/article</span><b className={`sc-pin${step === 0 ? ' glow' : ''}`}><img src={appIcon} alt=""/></b><Puzzle size={13}/></div>
+    <div className="sc-bar"><i/><i/><i/><span>learn.example.com/how-agents-remember</span><b className={`sc-pin${step === 0 ? ' glow' : ''}`}><img src={appIcon} alt=""/></b><Puzzle size={13}/></div>
     <div className="sc-body">
       <div className="sc-page">
-        <i className="w9"/><i className="w7"/>
-        <p className={`sc-line${step === 2 ? ' hl' : ''}`}><span/></p>
-        {step === 2 && <div className="sc-tool"><b>Highlight</b><em className="y"/><em className="g"/><em className="p"/><span>Note</span><span>Ask</span></div>}
-        <i className="w8"/><i className="w6"/><i className="w9"/><i className="w5"/>
+        <small className="sc-site">LEARN.EXAMPLE.COM</small>
+        <h4>How AI agents remember long conversations</h4>
+        <p>Every language model reads through a fixed-size context window. Once a conversation grows past it, something has to give.</p>
+        <h5>When does compaction happen?</h5>
+        <div className="sc-target">
+          {(step === 2 || step === 3) && <div className="sc-tool"><b><Sparkles size={9}/> Highlight</b><em className="b"/><em className="y on"/><em className="g"/><em className="p"/><span>Summarize</span><span>Note</span><span className={step === 3 ? 'on' : ''}>Ask</span></div>}
+          <p><span className={step >= 2 ? 'sc-mark' : ''}>{sentence}</span> The model then writes a shorter version.</p>
+        </div>
+        <p className="sc-dim">Some systems keep a running notebook of key facts instead, which saves cost and time.</p>
       </div>
-      <div className={`sc-panel${step >= 0 ? ' in' : ''}`} key={step}>
-        <div className="sc-tabs"><span className={step === 2 ? '' : 'on'}>Summary</span><span className={step === 2 ? 'on' : ''}>Highlights</span><span>Notes</span></div>
-        {step === 0 && <div className="sc-empty"><img src={appIcon} alt=""/><b>Ready on this page</b><span>Summarize page</span></div>}
-        {step === 1 && <div className="sc-sum"><em className="sc-badge">Page Summary</em><i style={stagger(0)}/><i style={stagger(1)}/><i style={stagger(2)} className="s"/>{[0, 1, 2].map((n) => <div key={n} className="sc-take" style={stagger(n + 3)}><b>{n + 1}</b><i/></div>)}</div>}
-        {step === 2 && <div className="sc-sum"><div className="sc-saved"><i/><i className="s"/></div></div>}
-        {step === 3 && <div className="sc-export"><div className="sc-doc"><FileText size={16}/></div><div className="sc-dests"><span>N</span><span className="on">◈</span><span>M↓</span><span>Aa</span></div><em>Exported to Obsidian</em></div>}
+      <div className="sc-panel" key={step}>
+        <div className="sc-tabs">{['Summary', 'Highlights', 'Notes', 'Chat'].map((t) => <span key={t} className={SCENE_TAB[step] === t ? 'on' : ''}>{t}</span>)}</div>
+        {step === 0 && <div className="sc-empty"><img src={appIcon} alt=""/><b>Ready on this page</b><small>Create an AI summary of this page when you’re ready.</small><span>Summarize page</span></div>}
+        {step === 1 && <div className="sc-card">
+          <div className="sc-row"><em className="sc-badge"><Sparkles size={9}/> Page Summary</em><small>2 min read</small></div>
+          <b className="sc-h">Short Overview</b>
+          <p className="sc-in" style={stagger(0)}>Agents shrink a growing conversation so it fits the model’s token limit, and try to lose as little as possible.</p>
+          <b className="sc-h">Key Takeaways</b>
+          {['Compaction is inevitable', 'Triggers vary – often 75%', 'Summarising is the default'].map((t, n) => <div key={t} className="sc-take sc-in" style={stagger(n + 1)}><b>{n + 1}</b><span>{t}</span></div>)}
+        </div>}
+        {step === 2 && <>
+          <div className="sc-head"><small>SAVED PASSAGES</small><b>Highlights <em>1</em></b></div>
+          <div className="sc-hl sc-in" style={stagger(1)}>“{sentence}”</div>
+          <div className="sc-note sc-in" style={stagger(3)}><span className="sc-ok"><Check size={9}/> Saved automatically</span><p><b>Note:</b> compaction starts near 75% of the window.</p></div>
+        </>}
+        {step === 3 && <div className="sc-chat">
+          <small className="sc-eyebrow">ASK ABOUT THIS PAGE</small>
+          <div className="sc-quote sc-in" style={stagger(0)}><small>QUOTED PASSAGE</small>“…about 75% of the limit.”</div>
+          <span className="sc-q sc-in" style={stagger(1)}>Why 75% and not 100%?</span>
+          <span className="sc-a sc-in" style={stagger(3)}><b>Noetix</b>The reply also uses tokens, so tools keep a buffer below the limit. <code>[03:55]</code></span>
+          <div className="sc-input">Ask a question about this page… <Send size={11}/></div>
+        </div>}
+        {step === 4 && <div className="sc-card sc-exp">
+          <small className="sc-eyebrow">EXPORT</small>
+          <div className="sc-dgrid">{[['N', 'Notion', 'notion'], ['◈', 'Obsidian', 'obsidian'], ['M↓', 'Markdown', 'markdown'], ['Aa', 'Text', 'text']].map(([g, l, c]) => <span key={l} className={l === 'Obsidian' ? 'on' : ''}><b className={`mk-dest-i ${c}`}>{g}</b>{l}</span>)}</div>
+          <div className="sc-path">Noetix › Web Pages › How AI agents…</div>
+          <span className="sc-btn">Export to Obsidian</span>
+          <span className="sc-done sc-in" style={stagger(4)}><Check size={11}/> Exported to Obsidian</span>
+        </div>}
       </div>
     </div>
   </div>;
@@ -137,11 +183,11 @@ export function HomePage({ session }: { session: Session | null }) {
     <section className="lp-section wrap" id="how-it-works">
       <div className="lp-how">
         <div>
-          <SectionHead kicker="HOW IT WORKS" title="From open tab to organised notes in four steps." lead="No setup and no copy-pasting. Click a step, or watch them play."/>
+          <SectionHead kicker="HOW IT WORKS" title="From open tab to organised notes in five steps." lead="No setup and no copy-pasting. Click a step, or watch them play."/>
           <ol className="lp-timeline" ref={stepsRef}>{SCENES.map((s, n) => <li key={s.title} className={n === step ? 'on' : n < step ? 'done' : ''} data-reveal style={stagger(n)}>
             <button type="button" onClick={() => setStep(n)} aria-current={n === step || undefined}>
               <span className="lp-tl-i">{n < step ? <Check size={16}/> : s.icon}</span>
-              <span className="lp-tl-copy"><b><em>0{n + 1}</em>{s.title}</b><small>{s.text}</small></span>
+              <span className="lp-tl-copy"><b><em>0{n + 1}</em>{s.title}</b><small><span>{s.text}</span></small></span>
             </button>
             {n === step && <span className="lp-tl-progress" key={step}/>}
           </li>)}</ol>
@@ -154,7 +200,7 @@ export function HomePage({ session }: { session: Session | null }) {
     <section className="lp-section lp-alt" id="web-pages"><div className="wrap">
       <SectionHead kicker="ON ANY WEB PAGE" title={<>Summarise the page, then <span className="lp-u">keep what matters.</span></>} lead="Four tabs keep everything about a page in one place. Select any text and a small toolbar appears, just like in the demo above."/>
       <div className="lp-bento">
-        <Tile i={0} wide icon={<Sparkles size={20}/>} title="Page summary" art={<ArtTyping/>}>A short overview and numbered key takeaways with an estimated reading time. Regenerate it, copy it, and choose how detailed it should be.</Tile>
+        <Tile i={0} wide icon={<Sparkles size={20}/>} title="Page summary" art={<ArtSummary/>}>A short overview and numbered key takeaways with an estimated reading time. Regenerate it, copy it, and choose how detailed it should be.</Tile>
         <Tile i={1} icon={<Highlighter size={20}/>} title="Highlights in four colours" art={<ArtHighlight/>}>Blue, yellow, green or pink. Every passage is saved in the Highlights tab with its colour.</Tile>
         <Tile i={2} icon={<FileText size={20}/>} title="Notes from a selection" art={<ArtNote/>}>Draft a note with AI or write it yourself. Notes save automatically and stay editable.</Tile>
         <Tile i={3} icon={<Search size={20}/>} title="Summarize a selection" art={<ArtShrink/>}>Not the whole page? Summarise just the paragraph you selected.</Tile>
@@ -205,7 +251,7 @@ export function HomePage({ session }: { session: Session | null }) {
       <SectionHead kicker="MAKE IT YOURS" title="Your style, your language, your model." lead="Set how detailed summaries are, which language they are written in, and which AI model answers. Change it any time."/>
       <div className="lp-pers">
         <div className="lp-card-col spot" data-reveal style={stagger(0)}><span className="mk-label">Summary style</span>
-          <div className="lp-styles">{STYLES.map((s, n) => <button key={s.title} type="button" className={n === style ? 'on' : ''} onClick={() => setStyle(n)}><span className="lp-style-i">{s.icon}</span><span><b>{s.title}</b><small>{s.text}</small></span><em>{s.badge}</em></button>)}</div></div>
+          <div className="lp-styles">{STYLES.map((s, n) => <button key={s.title} type="button" className={n === style ? 'on' : ''} onClick={() => setStyle(n)}><span className="lp-style-i">{s.icon}</span><span><b>{s.title}</b><small><span>{s.text}</span></small></span><em>{s.badge}</em></button>)}</div></div>
         <div className="lp-card-col spot" data-reveal style={stagger(1)}><span className="mk-label">Output language</span>
           <div className="lp-langs">{LANGS.map((l, n) => <span key={l} style={stagger(n)}>{l}</span>)}</div><small className="lp-muted">Plus Auto-detect, so Noetix answers in the language of the page.</small></div>
         <div className="lp-card-col lp-model-col spot" data-reveal style={stagger(2)}><span className="mk-label">AI model and credits</span><ModelDemo/></div>
