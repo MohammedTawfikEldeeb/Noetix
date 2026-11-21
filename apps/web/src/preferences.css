@@ -794,6 +794,19 @@
 }
 .animated-select-option.selected strong { color: #2563eb; }
 
+.animated-select-option.locked { cursor: not-allowed; }
+.animated-select-option.locked .animated-option-copy { opacity: 0.55; }
+.animated-option-hint {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f3f0ea;
+  color: #73736d;
+  font-size: 10px;
+  font-weight: 600;
+}
+
 .animated-option-copy { display: flex; flex-direction: column; }
 .animated-option-copy strong { font-size: 13px; font-weight: 500; }
 .animated-option-copy small  { font-size: 11px; color: #8a8b82; margin-top: 1px; }

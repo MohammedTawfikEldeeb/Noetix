@@ -108,7 +108,7 @@ function computeClientCacheSize(): string {
   }
 }
 
-function getApiBase(): string {
+export function getApiBase(): string {
   const envBase = (import.meta.env.VITE_NOETIX_API_BASE as string | undefined)?.trim();
   if (envBase) return envBase.replace(/\/$/, '');
   const host = typeof window !== 'undefined' && window.location.hostname === 'localhost' ? 'localhost' : '127.0.0.1';
@@ -167,7 +167,8 @@ function AnimatedSelect({
 }: {
   label: string;
   value: string;
-  options: { value: string; label: string; description?: string }[];
+  /** A locked option is listed but cannot be chosen; `hint` labels it (e.g. the plan that unlocks it). */
+  options: { value: string; label: string; description?: string; locked?: boolean; hint?: string }[];
   onChange: (value: string) => void;
   disabled?: boolean;
 }) {
@@ -193,6 +194,7 @@ function AnimatedSelect({
 
   function choose(index: number) {
     const option = options[index];
+    if (option?.locked) return;
     if (option) {
       onChange(option.value);
       setActiveIndex(index);
@@ -237,7 +239,8 @@ function AnimatedSelect({
               key={option.value}
               role="option"
               aria-selected={option.value === value}
-              className={`animated-select-option${option.value === value ? ' selected' : ''}${activeIndex === index ? ' active' : ''}`}
+              aria-disabled={option.locked || undefined}
+              className={`animated-select-option${option.value === value ? ' selected' : ''}${activeIndex === index ? ' active' : ''}${option.locked ? ' locked' : ''}`}
               onMouseEnter={() => setActiveIndex(index)}
               onClick={() => choose(index)}
             >
@@ -245,6 +248,7 @@ function AnimatedSelect({
                 <strong>{option.label}</strong>
                 {option.description && <small>{option.description}</small>}
               </span>
+              {option.hint && <span className="animated-option-hint">{option.hint}</span>}
               {option.value === value && <Check size={14} />}
             </button>
           ))}
@@ -500,8 +504,8 @@ export function PreferencesPage({ session }: { session: Session }) {
       });
 
       if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { detail?: string } | null;
-        throw new Error(body?.detail || 'Failed to save preferences.');
+        const body = (await res.json().catch(() => null)) as { detail?: string; error?: { message?: string } } | null;
+        throw new Error(body?.detail || body?.error?.message || 'Failed to save preferences.');
       }
 
       setInitial(prefsToSave);
