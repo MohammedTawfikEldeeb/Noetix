@@ -41,8 +41,8 @@
 .lp-float svg{color:var(--green)}.lp-float code{font:500 11px 'JetBrains Mono',monospace;background:#dbe4ff;color:#003ea8;padding:1px 5px;border-radius:5px}
 .lp-float b{display:grid;place-items:center;width:18px;height:18px;border-radius:5px;background:#111;color:#fff;font-size:10px}
 .lp-float .dot{width:10px;height:10px;border-radius:50%}.lp-float .dot.y{background:#fbbf24}
-.lp-float.f1{top:70px;left:-58px}.lp-float.f2{top:250px;left:-74px;animation-delay:-1.5s}
-.lp-float.f3{top:96px;right:-62px;animation-delay:-3s}.lp-float.f4{bottom:90px;right:-80px;animation-delay:-4.5s}
+.lp-float.f1{top:-19px;left:56px}.lp-float.f2{bottom:-19px;left:120px;animation-delay:-1.5s}
+.lp-float.f3{top:-19px;right:56px;animation-delay:-3s}.lp-float.f4{bottom:-19px;right:120px;animation-delay:-4.5s}
 .lp-float.f4 svg{color:var(--blue)}
 @keyframes lpFloat{50%{transform:translateY(-10px)}}
 
@@ -277,6 +277,7 @@
 .mk-tb-main{color:var(--blue-dark)!important;background:#eef3ff!important;font-weight:550}
 .mk-dots{display:inline-flex;gap:5px;padding:0 6px}
 .mk-dot{width:16px;height:16px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #d6d3cc;cursor:pointer;padding:0;transition:transform .12s}
+.mk-dot.blue{background:#5b9dff}.mk-dot.yellow{background:#fbbf24}.mk-dot.green{background:#34d399}.mk-dot.pink{background:#f472b6}
 .mk-dot:hover{transform:scale(1.2)}.mk-dot.on{box-shadow:0 0 0 2px var(--blue)}
 .mk-hint{display:flex;align-items:center;gap:8px;padding:11px 18px;border-top:1px solid var(--line);background:#f8faff;color:var(--blue-dark);font-size:12px}
 .mk-pulse{width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 0 #2563eb66;animation:mkp 1.8s infinite}
@@ -506,7 +507,7 @@
 .mk-meter-bar span{background:linear-gradient(90deg,#2563eb,#7c3aed)}
 
 /* ---------- responsive ---------- */
-@media(max-width:1180px){.lp-float{display:none}}
+@media(max-width:900px){.lp-float{display:none}}
 @media(max-width:1000px){
   .lp-how,.lp-export-top{grid-template-columns:minmax(0,1fr);gap:36px}
   .lp-bento,.lp-bento-4{grid-template-columns:repeat(2,minmax(0,1fr))}
