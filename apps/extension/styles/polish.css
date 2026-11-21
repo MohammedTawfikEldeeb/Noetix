@@ -277,6 +277,18 @@ body,button,input,textarea,select{font-family:var(--font-ui)}
 .note-card-delete{width:28px;margin-left:auto;padding:0;border-color:transparent;background:transparent;color:#858b96}
 .note-card-delete:hover{background:#fff1ef;color:#aa4c40}
 
+/* Webpage note cards match the YouTube note cards' chrome: same gradient,
+   radius, accent bar, and hover lift, so Notes looks the same in both. */
+.note-item-card{position:relative;border:1px solid #dce5ff;border-radius:15px;padding:12px 13px;background:radial-gradient(ellipse at 100% 0%,#eff3ff 0,transparent 44%),linear-gradient(145deg,#fff 25%,#fcfdff);box-shadow:0 3px 11px #2458d30d;transform-origin:center;animation:note-card-enter .46s cubic-bezier(.2,.8,.2,1) backwards;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+.note-item-card:hover{transform:translateY(-1px) scale(1.004);border-color:#9bb6ff;box-shadow:0 10px 23px #2458d31a}
+.note-item-card::after{position:absolute;top:0;right:18px;width:52px;height:3px;border-radius:0 0 4px 4px;background:linear-gradient(90deg,#477aff,#91aaff);content:"";opacity:.78}
+.note-item-card .note-icon-btn{border-radius:7px}
+.note-item-card .note-footer-action{border-radius:7px;background:#f8f9fb}
+.note-item-card .note-footer-action:hover{border-color:#c4d3f6;background:#f0f4ff;color:#2454b6}
+.note-item-card .note-type-badge.ai{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
+@media(prefers-reduced-motion:reduce){.note-item-card{animation:none;transition:none}.note-item-card:hover{transform:none}}
+.webpage-note-composer{border:1px solid #e8e5de;border-radius:14px;background:linear-gradient(155deg,#fff,#fbfaf7);box-shadow:0 3px 12px #292b3508}
+
 /* Focused account preferences: output language, Notion, and sign out. */
 .settings-preferences-link{width:100%;display:flex;align-items:center;gap:10px;padding:11px 12px;border:1px solid #e5e2dd;border-radius:9px;background:#fff;color:#2854b8;text-align:left}.settings-preferences-link>span{display:flex;flex:1;flex-direction:column;gap:3px}.settings-preferences-link strong{color:#252522;font-size:11px;font-weight:600}.settings-preferences-link small{color:#72736c;font-size:9px}.settings-preferences-link:hover{border-color:#b5c5ed;background:#f8f9ff}
 .settings-panel-redesigned{background:#f6f5f1}
@@ -706,17 +718,6 @@ body,button,input,textarea,select{font-family:var(--font-ui)}
 .noetix-footer-dot {
   font-size: 8px;
   opacity: 0.6;
-}
-
-.webpage-footer {
-  position: static !important;
-  flex: none !important;
-  width: 100% !important;
-  box-sizing: border-box !important;
-  margin: 0 !important;
-  padding: 8px 14px !important;
-  background: #ffffff !important;
-  border-top: 1px solid #f0ede8 !important;
 }
 
 .webpage-heading,

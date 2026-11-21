@@ -5,7 +5,7 @@ import { isValidSuggestionSet, toSuggestionSet } from '../features/chat/utils/qu
 import { ContentCacheCoordinator } from '../features/content/cache/content-cache.coordinator';
 import { DEFAULT_CONTENT_CACHE_CONFIG } from '../features/content/cache/content-cache.constants';
 import { latestConversation } from '../features/content/cache/content-cache.selectors';
-import { clearPreferences, loadPreferences, subscribeToPreferences, updatePreferences } from '../features/preferences/services/preferences.service';
+import { clearPreferences, fetchNotionConnection, fetchPreferences, loadPreferences, subscribeToPreferences, updatePreferences } from '../features/preferences/services/preferences.service';
 import { DEFAULT_PREFERENCES, normalizePreferences, preferencesStorageKey, readPreferencesSnapshot } from '../features/preferences/services/preferences.storage';
 import { installChromeStorage, MemoryStorage } from './helpers/memory-storage';
 
@@ -93,22 +93,45 @@ describe('preferences', () => {
   });
   afterEach(async () => { await clearPreferences(USER); });
 
-  const profile = (preferences: Record<string, unknown>) => json({
-    id: USER, display_name: null, avatar_url: null, created_at: '2026-01-01', preferences, integrations: { notion: { connected: false } },
-  });
+  /** GET /auth/preferences returns the preference fields at the top level. */
+  const preferencesResponse = (preferences: Record<string, unknown>) => json({ ...DEFAULT_PREFERENCES, ...preferences });
 
   it('applies backend defaults and maps a null language to auto', () => {
     expect(normalizePreferences({})).toEqual(DEFAULT_PREFERENCES);
-    expect(normalizePreferences({ language: null, default_summary_type: 'quick', telemetry_sharing: 'yes' })).toMatchObject({
-      language: 'auto', default_summary_type: 'quick', telemetry_sharing: false,
+    expect(normalizePreferences({ language: null, video_summary_type: 'quick', telemetry_sharing: 'yes' })).toMatchObject({
+      language: 'auto', video_summary_type: 'quick', telemetry_sharing: false,
+    });
+    // "transcript" is video-only, so a webpage value of it falls back.
+    expect(normalizePreferences({ video_summary_type: 'transcript', webpage_summary_type: 'transcript' })).toMatchObject({
+      video_summary_type: 'transcript', webpage_summary_type: 'detailed',
     });
   });
 
   it('fetches from the backend after sign-in and stores a local snapshot', async () => {
-    responder = () => profile({ language: 'ar', default_summary_type: 'quick' });
+    responder = () => preferencesResponse({ language: 'ar', video_summary_type: 'quick' });
     const loaded = await loadPreferences(API, USER);
-    expect(loaded).toMatchObject({ source: 'backend', preferences: { language: 'ar', default_summary_type: 'quick' } });
+    expect(loaded).toMatchObject({ source: 'backend', preferences: { language: 'ar', video_summary_type: 'quick' } });
     expect((await readPreferencesSnapshot(USER))?.preferences.language).toBe('ar');
+    // Preferences are their own resource; loading them must not pull in the
+    // profile or any integration.
+    expect(calls.map((call) => call.url)).toEqual([`${API}/auth/preferences`]);
+  });
+
+  it('shares one in-flight request across concurrent refreshes, forced or not', async () => {
+    responder = () => preferencesResponse({ language: 'fr' });
+    const [first, second] = await Promise.all([
+      fetchPreferences(API, USER, true),
+      fetchPreferences(API, USER, true),
+    ]);
+    expect(first.language).toBe('fr');
+    expect(second).toEqual(first);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('reads the Notion connection from the integrations endpoint', async () => {
+    responder = () => json({ connected: true, workspace_name: 'Acme' });
+    expect(await fetchNotionConnection(API, USER)).toMatchObject({ connected: true, workspace_name: 'Acme' });
+    expect(calls[0]!.url).toBe(`${API}/integrations/notion`);
   });
 
   it('restores from the local snapshot without a request when it is fresh', async () => {
@@ -131,7 +154,7 @@ describe('preferences', () => {
     responder = (call) => json({ ...DEFAULT_PREFERENCES, ...(call.body as object) });
     const seen: string[] = [];
     const unsubscribe = subscribeToPreferences(USER, (preferences) => seen.push(preferences.language));
-    const saved = await updatePreferences(API, USER, { language: 'es', default_summary_type: 'detailed' });
+    const saved = await updatePreferences(API, USER, { language: 'es', video_summary_type: 'detailed' });
     unsubscribe();
     expect(calls).toEqual([{ url: `${API}/auth/preferences`, method: 'PUT', body: { language: 'es' } }]);
     expect(saved.language).toBe('es');

@@ -1,12 +1,19 @@
-import { displayVideoTitle } from '../../../shared/utils/url';
 import { formatTimestamp } from '../../../shared/utils/text';
+import type { Highlight, HighlightColor } from '../../highlights/types/highlight.types';
 import type { Note } from '../../notes/types/note.types';
 import type { Segment } from '../../transcripts/types/transcript.types';
 
-/** Pure Markdown builders for exports (Obsidian-flavoured callouts). */
+/**
+ * Pure Markdown builders for export documents. Bodies use `##` headings so a
+ * combined document can nest them under a `#` section heading.
+ */
 
-export type ExportContentType = 'summary' | 'transcript';
-export type ExportDestination = 'obsidian' | 'notion';
+export type ExportDestination = 'notion' | 'obsidian' | 'markdown' | 'txt';
+export type ExportKind = 'summary' | 'transcript' | 'notes' | 'highlights';
+export type ExportScope = ExportKind | 'all';
+export type ExportSourceType = 'youtube' | 'webpage';
+
+export const EXPORT_DESTINATIONS: readonly ExportDestination[] = ['notion', 'obsidian', 'markdown', 'txt'];
 
 const LIST_ITEM = /^\s*(?:[-*+]\s+|\d+[.)]\s+)/;
 
@@ -15,16 +22,9 @@ const withTime = (url: string, seconds: number) => `${url}${url.includes('?') ? 
 const callout = (kind: string, title: string, text: string) =>
   `> [!${kind}] ${title}\n${text.split(/\r?\n/).filter(Boolean).map((line) => `> ${line}`).join('\n')}`;
 
-/** Filename-safe title (no reserved characters or trailing dots/spaces). */
-export function safeFileTitle(title: string, fallback = 'YouTube video'): string {
-  return displayVideoTitle(title)
-    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/[. ]+$/g, '')
-    .trim() || fallback;
-}
+const quote = (text: string) => text.split(/\r?\n/).map((line) => `> ${line}`).join('\n');
 
-/** Restyles a generated summary's known sections as Obsidian callouts with timestamp links. */
+/** Restyles a generated video summary's known sections as callouts with timestamp links. */
 export function formatSummaryForExport(markdown: string, videoUrl: string): string {
   const sections: Array<{ title: string; lines: string[] }> = [];
   for (const line of markdown.split(/\r?\n/)) {
@@ -32,6 +32,8 @@ export function formatSummaryForExport(markdown: string, videoUrl: string): stri
     if (heading) sections.push({ title: heading[1]!.trim(), lines: [] });
     else if (sections.length) sections[sections.length - 1]!.lines.push(line);
   }
+  // Summaries without `##` sections (e.g. very short ones) are kept as written.
+  if (!sections.length) return markdown.trim();
 
   return sections.map(({ title, lines }) => {
     const text = lines.join('\n').trim();
@@ -69,29 +71,85 @@ export function formatSummaryForExport(markdown: string, videoUrl: string): stri
   }).filter(Boolean).join('\n\n');
 }
 
+/** Page summary followed by the summaries of selected passages. */
+export function webpageSummaryBody(input: { summary: string; selections: ReadonlyArray<{ selected_text: string; text: string }> }): string {
+  const parts: string[] = [];
+  if (input.summary.trim()) parts.push(input.summary.trim());
+  const selections = input.selections.filter((item) => item.text.trim());
+  if (selections.length) {
+    parts.push(`## Selection summaries\n\n${selections.map((item) => `${quote(item.selected_text.trim())}\n\n${item.text.trim()}`).join('\n\n---\n\n')}`);
+  }
+  return parts.join('\n\n');
+}
+
 export function transcriptMarkdown(segments: readonly Segment[]): string {
   return `## Transcript\n\n${segments.map((segment) => `- **${formatTimestamp(segment.start_seconds)}** ${segment.text}`).join('\n')}`;
 }
 
-/** Full export document with front matter for a video summary or transcript. */
-export function videoExportMarkdown(input: { url: string; contentType: ExportContentType; summary: string; transcript: readonly Segment[] }): string {
-  const content = input.contentType === 'summary' ? formatSummaryForExport(input.summary, input.url) : transcriptMarkdown(input.transcript);
-  return `---\ntags:\n  - youtube\n  - noetix\ncontent_type: ${input.contentType}\nsource_url: ${JSON.stringify(input.url)}\n---\n\n> [!info] Source video\n> [Watch on YouTube](${input.url})\n\n${content}`;
+/** All notes for one item: timestamped for videos, anchored by their quoted passage for webpages. */
+export function notesBody(input: { source: ExportSourceType; url: string; notes: readonly Note[] }): string {
+  return input.notes.map((note, index) => {
+    const seconds = note.start_seconds ?? null;
+    const heading = input.source === 'youtube'
+      ? (seconds === null ? `Note ${index + 1}` : `${formatTimestamp(seconds)} · Note ${index + 1}`)
+      : `Note ${index + 1}`;
+    const source = note.source_text ? `\n\n${quote(note.source_text.replace(/\r?\n/g, ' '))}` : '';
+    const link = input.source === 'youtube' && seconds !== null ? `\n\n[Open this moment on YouTube](${withTime(input.url, seconds)})` : '';
+    return `## ${heading}\n\n${note.body.trim()}${source}${link}`;
+  }).join('\n\n---\n\n');
 }
 
-/** Markdown file for one or more timestamped video notes. */
-export function videoNotesMarkdown(input: { url: string; title: string; notes: readonly Note[]; scope: 'current' | 'all' }): { filename: string; markdown: string } {
-  const { url, notes, scope } = input;
-  const body = notes.map((note, index) => {
-    const seconds = note.start_seconds ?? null;
-    const at = seconds === null ? 'No timestamp' : formatTimestamp(seconds);
-    const watchUrl = seconds === null ? url : withTime(url, seconds);
-    const source = note.source_text ? `\n\n> ${note.source_text.replace(/\r?\n/g, ' ')}` : '';
-    return `## ${at}${notes.length > 1 ? ` · Note ${index + 1}` : ''}\n\n${note.body}${source}\n\n[Open this moment on YouTube](${watchUrl})`;
-  }).join('\n\n---\n\n');
-  const title = displayVideoTitle(input.title).replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim() || 'YouTube video';
-  return {
-    filename: `${title}${scope === 'all' ? ' - notes' : ' - note'}.md`,
-    markdown: `# ${title} · ${scope === 'all' ? 'Notes' : 'Note'}\n\n> [Watch on YouTube](${url})\n\n${body}\n`,
-  };
+const COLOR_LABEL: Record<HighlightColor, string> = { yellow: 'Yellow', green: 'Green', blue: 'Blue', pink: 'Pink' };
+const COLOR_ORDER: HighlightColor[] = ['yellow', 'green', 'blue', 'pink'];
+
+/** Highlights grouped by color, each as a quoted passage. */
+export function highlightsBody(input: { highlights: readonly Highlight[] }): string {
+  return COLOR_ORDER
+    .map((color) => ({ color, items: input.highlights.filter((item) => item.color === color) }))
+    .filter((group) => group.items.length)
+    .map((group) => `## ${COLOR_LABEL[group.color]}\n\n${group.items.map((item) => quote(item.selected_text.trim())).join('\n\n')}`)
+    .join('\n\n');
+}
+
+/** YAML front matter + source link for Markdown/Obsidian files. */
+export function withFrontMatter(input: { source: ExportSourceType; url: string; title: string; contentType: ExportScope; body: string }): string {
+  const sourceTag = input.source === 'youtube' ? 'youtube' : 'webpage';
+  const sourceLabel = input.source === 'youtube' ? `[Watch on YouTube](${input.url})` : `[Open the page](${input.url})`;
+  return `---\ntitle: ${JSON.stringify(input.title)}\ntags:\n  - ${sourceTag}\n  - noetix\ncontent_type: ${input.contentType}\nsource_url: ${JSON.stringify(input.url)}\n---\n\n> [!info] Source\n> ${sourceLabel}\n\n${input.body}\n`;
+}
+
+/** Plain-text rendering of export Markdown, for TXT files. */
+export function markdownToPlainText(markdown: string): string {
+  const out: string[] = [];
+  const lines = markdown.replace(/\r/g, '').split('\n');
+  let inFrontMatter = lines[0] === '---';
+  for (let index = inFrontMatter ? 1 : 0; index < lines.length; index += 1) {
+    const raw = lines[index]!;
+    if (inFrontMatter) {
+      if (raw === '---') inFrontMatter = false;
+      continue;
+    }
+    let line = raw
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')
+      .replace(/\*\*(.+?)\*\*|__(.+?)__/g, '$1$2')
+      .replace(/`([^`]+)`/g, '$1');
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
+    if (heading) {
+      const text = heading[2]!.trim();
+      out.push('', heading[1]!.length <= 1 ? text.toUpperCase() : text, '-'.repeat(Math.min(60, text.length)));
+      continue;
+    }
+    if (/^\|\s*:?-{3,}/.test(line)) continue;
+    if (/^\|/.test(line)) {
+      out.push(line.split('|').slice(1, -1).map((cell) => cell.trim()).join('  ·  '));
+      continue;
+    }
+    if (/^[-*_]{3,}$/.test(line.trim())) { out.push('', '* * *', ''); continue; }
+    line = line
+      .replace(/^>\s*\[!\w+\]\s*/, '')
+      .replace(/^>\s?/, '    ')
+      .replace(/^\s*[-*+]\s+/, '• ');
+    out.push(line);
+  }
+  return `${out.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
 }

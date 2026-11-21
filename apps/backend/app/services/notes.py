@@ -8,6 +8,7 @@ async def draft_timestamped_note(
     transcript_excerpt: str,
     instruction: str,
     output_language: str | None = None,
+    llm=None,
 ) -> str:
     minutes, seconds = divmod(int(start_seconds), 60)
     timestamp = f"{minutes:02d}:{seconds:02d}"
@@ -32,7 +33,7 @@ async def draft_timestamped_note(
         },
     ]
     response: list[str] = []
-    async for part in get_llm_provider().stream_chat(messages):
+    async for part in (llm or get_llm_provider()).stream_chat(messages):
         response.append(part)
     note = "".join(response).strip()
     if not note:
@@ -45,6 +46,7 @@ async def draft_webpage_note(
     source_text: str,
     instruction: str,
     output_language: str | None = None,
+    llm=None,
 ) -> str:
     focus = instruction.strip() or "Write a concise note with the main idea and one useful detail."
     messages = [
@@ -60,7 +62,7 @@ async def draft_webpage_note(
         {"role": "user", "content": f"Page: {page_title}\nInstruction: {focus}\n\nSelected passage:\n<source>\n{source_text[:12_000]}\n</source>"},
     ]
     parts: list[str] = []
-    async for part in get_llm_provider().stream_chat(messages):
+    async for part in (llm or get_llm_provider()).stream_chat(messages):
         parts.append(part)
     result = "".join(parts).strip()
     if not result:

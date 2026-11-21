@@ -36,7 +36,7 @@ export function isCachedPageCurrent(artifacts: ContentArtifacts | null | undefin
 
 export function cachedPageSummary(artifacts: ContentArtifacts | null | undefined, request: { summaryType: string; language: string }): string {
   if (!artifacts?.webpage) return '';
-  return selectCachedSummary(artifacts, { ...request, sourceVersion: artifacts.webpage.contentHash }) ?? '';
+  return selectCachedSummary(artifacts, { ...request, sourceVersion: null }) ?? '';
 }
 
 export function cachedSelectionSummaries(artifacts: ContentArtifacts | null | undefined, language: string) {

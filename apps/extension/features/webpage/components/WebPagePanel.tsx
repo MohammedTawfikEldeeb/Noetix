@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, Highlighter, MessageCircle, Send, StickyNote, WandSparkles, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Check, Copy, Edit3, PenLine, Plus } from 'lucide-react';
+import { Download, FileText, Highlighter, MessageCircle, Send, StickyNote, WandSparkles, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Check, Copy, Edit3, PenLine, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { openSignIn } from '../../auth/services/web-app';
@@ -17,6 +17,11 @@ import { SummaryResponseCard } from '../../summaries/components/SummaryResponse'
 import { renderInlineMarkdown } from '../../summaries/utils/summary-parser';
 import { streamWebpageSummary } from '../../summaries/services/summary.api';
 import { latestConversation } from '../../content/cache/content-cache.selectors';
+import { ExportDialog } from '../../exports/components/ExportDialog';
+import type { ExportData } from '../../exports/services/export-plan';
+import type { ExportResult } from '../../exports/services/export.service';
+import type { ExportDestination, ExportScope } from '../../exports/services/markdown-export';
+import { savePendingExport, takePendingExport } from '../../exports/services/pending-export.store';
 import { cachedPageSummary, cachedSelectionSummaries, cacheWebpageContent, isCachedPageCurrent, webpageContentHash, webpageIdentity, webpageResourceKey } from '../cache/webpage-cache';
 import { mutateGuestPage, readGuestPage } from '../guest/guest-page.client';
 import { importGuestPageData } from '../guest/guest-page.migration';
@@ -24,7 +29,10 @@ import { isLocalId, localId, type GuestPageMutation } from '../guest/guest-page.
 import { extractActivePage, hasSiteAccess, restorePageHighlights, SiteAccessError } from '../services/page-agent.client';
 import { subscribeWebpageEvents } from '../services/webpage-events';
 import type { WebPage } from '../types/webpage.types';
+import { PanelFooter } from '../../../shared/components/PanelFooter';
 import { errorMessage } from '../../../shared/utils/guards';
+import { UpgradeNotice } from '../../models/components/UpgradeNotice';
+import { ModelChip } from '../../models/components/ModelChip';
 import { containsArabic } from '../../../shared/utils/text';
 import { canonicalUrl } from '../../../shared/utils/url';
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
@@ -146,8 +154,11 @@ function WebPageNoteCard({
 }
 
 export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryType }: { page: Pick<WebPage, 'url' | 'title'>; session: Session | null; apiBase: string; outputLanguage: string; summaryType: string }) {
+  const [exportRequest, setExportRequest] = useState<{ scope: ExportScope; destination?: ExportDestination; name?: string } | null>(null);
+  const [exportNotice, setExportNotice] = useState<ExportResult | null>(null);
   const [tab, setTab] = useState<Tab>('Summary');
   const [busy, setBusy] = useState(false);
+  const [aiError, setAiError] = useState<unknown>(null);
   const [status, setStatus] = useState('');
   const [enabled, setEnabled] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
@@ -221,6 +232,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     }
 
     const execute = async () => {
+      let loadedFromCache = false;
       setBusy(true); setStatus('Requesting access to this site…'); setPermissionDenied(false);
       try {
         const { tabId, page: extracted } = await extractActivePage(page.url);
@@ -248,6 +260,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         const userData = cache?.userData?.value;
         const pageCurrent = isCachedPageCurrent(artifacts, contentHash);
         if (artifacts?.webpage || userData) {
+          loadedFromCache = true;
           const cachedHighlights = userData?.highlights ?? [];
           const cachedSummary = cachedPageSummary(artifacts, { summaryType, language: outputLanguage });
           const cachedSelections = cachedSelectionSummaries(artifacts, outputLanguage);
@@ -282,7 +295,8 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         setStatus('');
       } catch (error) {
         if (error instanceof SiteAccessError) setPermissionDenied(true);
-        setStatus(errorMessage(error, 'Could not read this webpage.'));
+        if (!loadedFromCache) setStatus(errorMessage(error, 'Could not read this webpage.'));
+        else setStatus('');
       }
       finally { setBusy(false); }
     };
@@ -361,7 +375,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
   async function runSummary(selection?: string, force = false) {
     if (!data?.id || !session) { setStatus('Sign in before creating a webpage summary.'); return; }
-    setSummaryBusy(true);
+    setSummaryBusy(true); setAiError(null);
     if (selection) setSelectionSummaries((rows) => [...rows.filter((row) => row.selected_text !== selection), { id: `pending-${Date.now()}`, selected_text: selection, text: '' }]);
     else setSummaryDraft('');
     try {
@@ -370,8 +384,9 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         : setSummaryDraft((current) => current + delta));
       if (selection) setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, id: `saved-${Date.now()}`, text: result } : row));
       else { setSummary(result); setSummaryDraft(''); }
+      setSummaryBusy(false);
       await refreshPage();
-    } catch (error) { setSummaryDraft(''); setStatus(errorMessage(error, 'Could not summarize this text.')); }
+    } catch (error) { setSummaryDraft(''); setStatus(errorMessage(error, 'Could not summarize this text.')); setAiError(error); }
     finally { setSummaryBusy(false); }
   }
   const summarizeSelection = (selection: string) => { setTab('Summary'); void runSummary(selection); };
@@ -403,7 +418,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       await highlightsApi.saveHighlight(apiBase, data.id, { selected_text: text, color, anchor_data: anchorData });
       const saved = await refreshPage();
       if (saved) await restorePageHighlights(saved.highlights);
-    } catch (error) { setStatus(errorMessage(error, 'Could not save highlight.')); }
+    } catch (error) { setStatus(errorMessage(error, 'Could not save highlight.')); setAiError(error); }
   }
 
   async function deleteHighlight(id: string) {
@@ -456,7 +471,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         setNoteBody('');
         setNoteSource('');
         setNoteComposer(false);
-      } catch (error) { setStatus(errorMessage(error, 'Could not save note.')); }
+      } catch (error) { setStatus(errorMessage(error, 'Could not save note.')); setAiError(error); }
       return;
     }
 
@@ -469,7 +484,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       await refreshPage();
       setStatus('Note saved.');
     } catch (error) {
-      setStatus(errorMessage(error, 'Could not save note.'));
+      setStatus(errorMessage(error, 'Could not save note.')); setAiError(error);
     } finally {
       setBusy(false);
     }
@@ -477,7 +492,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
   async function draftNoteWithAi() {
     if (!session || !data?.id) { setStatus('Sign in to draft a note with AI.'); return; }
-    setNoteDraftBusy(true);
+    setNoteDraftBusy(true); setAiError(null);
     setStatus('Drafting note with AI…');
     try {
       const result = await notesApi.draftWebpageNote(apiBase, { contentId: data.id, selectedText: noteSource, instruction: noteInstruction.trim() });
@@ -485,6 +500,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       setStatus('AI note drafted and saved.');
     } catch (error) {
       setStatus(errorMessage(error, 'Could not draft this note.'));
+      setAiError(error);
     } finally {
       setNoteDraftBusy(false);
     }
@@ -513,7 +529,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     if (!session || !data?.id || !body.trim() || chatBusy) return;
     const question = selectedText ? `Selected passage:\n> ${selectedText}\n\nQuestion: ${body.trim()}` : body.trim();
     const visibleQuestion = selectedText ? `“${selectedText}”\n\n${body.trim()}` : body.trim();
-    setMessages((rows) => [...rows, { role: 'user', body: visibleQuestion }]); setChatPrompt(''); setChatBusy(true);
+    setMessages((rows) => [...rows, { role: 'user', body: visibleQuestion }]); setChatPrompt(''); setChatBusy(true); setAiError(null);
     try {
       const { answer, conversationId: resolvedId } = await chatApi.sendChatMessage(apiBase, { contentId: data.id, conversationId, body: question }, (delta) =>
         setMessages((rows) => rows[rows.length - 1]?.role === 'assistant' ? [...rows.slice(0, -1), { role: 'assistant', body: rows[rows.length - 1]!.body + delta }] : [...rows, { role: 'assistant', body: delta }]));
@@ -526,7 +542,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         }]), 'chat messages');
       }
       if (!answer) setStatus('The assistant returned an empty response.');
-    } catch (error) { setStatus(errorMessage(error, 'Chat is temporarily unavailable.')); }
+    } catch (error) { setStatus(errorMessage(error, 'Chat is temporarily unavailable.')); setAiError(error); }
     finally { setChatBusy(false); setSelectedText(''); }
   }
 
@@ -545,14 +561,40 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     else if (action.action === 'highlight' && action.color) void saveHighlight(text, action.color, action.anchorData || null);
   }, [data?.id, deferredAction]);
 
+  /** Everything this page can export; lands in Noetix/Web Pages/<name>/. */
+  const exportData: ExportData | null = data ? {
+    source: 'webpage',
+    url: data.url,
+    title: data.title || page.title,
+    summary,
+    transcript: [],
+    notes,
+    highlights,
+    selectionSummaries: selectionSummaries.filter((item) => !item.id.startsWith('pending-')),
+  } : null;
+  const exportUrl = data?.url;
+  const openExport = (scope: ExportScope) => { setExportNotice(null); setExportRequest({ scope }); };
+
+  // After sign-in, reopen the export the user started on this page while signed out.
+  useEffect(() => {
+    if (!session || !data?.id || !exportUrl) return;
+    void takePendingExport(exportUrl).then((intent) => { if (intent) setExportRequest(intent); });
+  }, [session?.user.id, data?.id, exportUrl]);
+
   const Icon = ICON[tab];
   return <main className="shell webpage-shell">
-    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save webpage data'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
-    <section className="webpage-heading"><span className="webpage-domain">{new URL(page.url).hostname.replace(/^www\./, '')}</span><h1>{data?.title || page.title}</h1><p>{status || 'Select text on this page to highlight it, summarize it, take a note, or ask Noetix.'}</p>{!enabled && busy && <span className="webpage-connect-state"><i className="button-spinner"/> Preparing this page…</span>}</section>
+    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save webpage data'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
+    <section className="webpage-heading"><span className="webpage-domain">{new URL(page.url).hostname.replace(/^www\./, '')}</span><h1>{data?.title || page.title}</h1><p>{status || 'Select text on this page to highlight it, summarize it, take a note, or ask Noetix.'}</p><UpgradeNotice error={aiError} signedIn={Boolean(session)}/>{!enabled && busy && <span className="webpage-connect-state"><i className="button-spinner"/> Preparing this page…</span>}</section>
     {enabled && <nav className="tabs webpage-tabs" aria-label="Webpage workspace">{TABS.map((item) => { const ItemIcon = ICON[item]; return <button key={item} className={tab === item ? 'tab active' : 'tab'} onClick={() => setTab(item)}><ItemIcon size={14}/>{item}</button>; })}</nav>}
+    {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
     {permissionDenied && <div className="status-card"><span className="status-dot"/>Grant site access in Chrome’s extension settings, then try again.</div>}
     {enabled && <section ref={webpageScrollRef} className="content-view webpage-content">
       {tab === 'Summary' && <div className="webpage-workspace">
+        {(summary || selectionSummaries.some((item) => item.text)) && !summaryBusy && (
+          <div className="webpage-export-row">
+            <button type="button" className="export-open-button" onClick={() => openExport('summary')}><Download size={13}/>Export</button>
+          </div>
+        )}
         {!(summary || summaryDraft) && (
           <div className="summary-empty-state">
             <div className="summary-heading">
@@ -588,7 +630,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
           />
         ))}
       </div>}
-      {tab === 'Highlights' && <div className="webpage-workspace"><div className="summary-heading"><div><div className="eyebrow">SAVED PASSAGES</div><h2>Highlights <small>{highlights.length}</small></h2></div></div>{highlights.length ? highlights.map((item) => <article className={`webpage-card highlight-card ${item.color}`} key={item.id}><span className="webpage-highlight-quote">“{item.selected_text}”</span><button title="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button></article>) : <div className="empty"><Highlighter size={22}/><h2>No highlights yet</h2><p>Select a passage on the webpage and choose a highlight color.</p></div>}</div>}
+      {tab === 'Highlights' && <div className="webpage-workspace"><div className="summary-heading"><div><div className="eyebrow">SAVED PASSAGES</div><h2>Highlights <small>{highlights.length}</small></h2></div><button type="button" className="export-open-button" disabled={!highlights.length} onClick={() => openExport('highlights')}><Download size={13}/>Export</button></div>{highlights.length ? highlights.map((item) => <article className={`webpage-card highlight-card ${item.color}`} key={item.id}><span className="webpage-highlight-quote">“{item.selected_text}”</span><button title="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button></article>) : <div className="empty"><Highlighter size={22}/><h2>No highlights yet</h2><p>Select a passage on the webpage and choose a highlight color.</p></div>}</div>}
       {tab === 'Notes' && (
         <div className="webpage-workspace webpage-notes-workspace">
           <div className="summary-heading">
@@ -598,6 +640,8 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
                 Notes {notes.length > 0 && <small>{notes.length}</small>}
               </h2>
             </div>
+            <div className="webpage-heading-actions">
+            <button type="button" className="export-open-button" disabled={!notes.some((note) => note.body.trim())} onClick={() => openExport('notes')}><Download size={13}/>Export</button>
             {!noteComposer && (
               <button
                 className="note-secondary-action"
@@ -614,6 +658,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
                 <span>New note</span>
               </button>
             )}
+            </div>
           </div>
 
           {noteComposer && (
@@ -875,10 +920,26 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
             <Send size={13}/>
           </button>
         </form>
-        <p className="chat-helper">Answers are grounded in this page’s content.</p>
       </div>}
     </section>}
-    {enabled && <footer className="footer webpage-footer"><span>{session ? 'Private to your account' : 'Sign in to save webpage data'}</span><span>{data?.extracted_text ? `${data.extracted_text.length.toLocaleString()} characters` : ''}</span></footer>}
+    <ModelChip apiBase={apiBase} userId={session?.user.id}/>
+    {enabled && <PanelFooter/>}
+    {exportRequest && exportData && <ExportDialog
+      data={exportData}
+      initialScope={exportRequest.scope}
+      initialDestination={exportRequest.destination}
+      initialName={exportRequest.name}
+      apiBase={apiBase}
+      contentId={data?.id || null}
+      userId={session?.user.id ?? null}
+      onClose={() => setExportRequest(null)}
+      onExported={setExportNotice}
+      onSignInRequired={(intent) => {
+        void savePendingExport({ ...intent, url: exportData.url }).then(() => openSignIn());
+        setExportRequest(null);
+        setExportNotice({ message: 'Sign in in the Noetix tab. Your highlights and notes move to your account, and the export dialog reopens here.' });
+      }}
+    />}
     {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void refreshPage({ resetSummary: true }).catch((error: unknown) => setStatus(errorMessage(error, 'Could not refresh this page.'))); }}/>}
   </main>;
 }

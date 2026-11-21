@@ -35,14 +35,18 @@ async def get_user_session(user_id: UUID) -> AsyncIterator[AsyncSession]:
 
 
 @asynccontextmanager
-async def get_system_session() -> AsyncIterator[AsyncSession]:
-    """Session for OAuth callbacks; limited by the runtime role's system-only policies."""
+async def get_system_session(acting_for: UUID | None = None) -> AsyncIterator[AsyncSession]:
+    """Session for server-side writes users must not make themselves (OAuth, rate limits, credits).
+
+    `acting_for` additionally satisfies that user's owner policies, so one transaction can
+    read their preferences and write their ledger.
+    """
     try:
         factory = get_session_factory()
     except RuntimeError as error:
         raise HTTPException(status_code=503, detail="Database is not configured.") from error
     async with factory() as session:
         async with session.begin():
-            await session.execute(text("select set_config('request.jwt.claim.sub', '', true)"))
+            await session.execute(text("select set_config('request.jwt.claim.sub', :sub, true)"), {"sub": str(acting_for) if acting_for else ""})
             await session.execute(text("select set_config('request.jwt.claims', '{\"role\":\"noetix_system\"}', true)"))
             yield session

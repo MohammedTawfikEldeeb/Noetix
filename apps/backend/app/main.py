@@ -1,14 +1,21 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config.settings import settings
 from app.routes import api_router
+from app.services.billing.errors import BillingError
 
 app = FastAPI(title=settings.app_name, version=settings.app_version)
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=settings.cors_origin_regex,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "X-Noetix-Model"],
 )
 app.include_router(api_router, prefix=settings.api_prefix)
+
+
+@app.exception_handler(BillingError)
+async def billing_error_handler(_: Request, error: BillingError) -> JSONResponse:
+    return JSONResponse(status_code=error.status_code, content=error.payload())

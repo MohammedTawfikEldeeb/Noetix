@@ -14,9 +14,9 @@ import { adoptGuestContentCache, cacheInBackground, patchContentArtifacts, patch
 import { GUEST_CACHE_USER_ID } from '../../content/cache/content-cache.constants';
 import { useActivePage } from '../../content/hooks/useActivePage';
 import { getYoutubeContent, importGuestVideo, processContentStream, type PendingGuestResult } from '../../content/services/content.api';
-import { ExportMenu } from '../../exports/components/ExportMenu';
-import { downloadMarkdown, exportToNotion, openInObsidian } from '../../exports/services/export.service';
-import { safeFileTitle, videoExportMarkdown, videoNotesMarkdown, type ExportContentType, type ExportDestination } from '../../exports/services/markdown-export';
+import { ExportDialog } from '../../exports/components/ExportDialog';
+import type { ExportData } from '../../exports/services/export-plan';
+import type { ExportDestination, ExportScope } from '../../exports/services/markdown-export';
 import { savePendingExport, takePendingExport } from '../../exports/services/pending-export.store';
 import * as notesApi from '../../notes/services/notes.api';
 import type { Note } from '../../notes/types/note.types';
@@ -33,11 +33,15 @@ import { clearPendingGuestResult, guestResultVideoId, readGuestVideo, saveGuestS
 import { normalizePanelAction, subscribePendingSources } from '../services/panel-actions';
 import { readCurrentVideoTime, readVideoPageContext, seekVideo } from '../services/youtube-player.client';
 import type { PanelTab } from '../types/video.types';
+import { PanelFooter } from '../../../shared/components/PanelFooter';
 import { errorMessage } from '../../../shared/utils/guards';
+import { billingErrorCode } from '../../../infrastructure/api/api-errors';
+import { UpgradeNotice } from '../../models/components/UpgradeNotice';
+import { errorAction } from '../../models/utils/error-action';
+import { ModelChip } from '../../models/components/ModelChip';
 import { containsArabic, formatTimestamp } from '../../../shared/utils/text';
 import { classifyPage, displayVideoTitle, youtubeVideoId } from '../../../shared/utils/url';
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
-import brandMark from '../../../../../assets/n_icon_withoutbackground.png';
 import videoPreview from '../../../../../assets/youtube-learning-thumbnail.png';
 
 type SavedVideo = { summary: string | null; transcript: Segment[] };
@@ -73,6 +77,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const [currentVideoSeconds, setCurrentVideoSeconds] = useState<number | null>(null);
   const [noteTranscriptContext, setNoteTranscriptContext] = useState('');
   const [noteError, setNoteError] = useState('');
+  const [noteCause, setNoteCause] = useState<{ message: string; cause: unknown } | null>(null);
+  const [chatCause, setChatCause] = useState<unknown>(null);
   const [aiNoteBusy, setAiNoteBusy] = useState(false);
   const [noteSaveBusy, setNoteSaveBusy] = useState(false);
   const noteDraftRef = useRef(noteDraft);
@@ -101,9 +107,12 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [summaryPreparing, setSummaryPreparing] = useState(false);
   const [summaryError, setSummaryError] = useState('');
+  const [summaryCause, setSummaryCause] = useState<unknown>(null);
   const [cacheStale, setCacheStale] = useState(false);
   const [cacheHydratedKey, setCacheHydratedKey] = useState('');
-  const [exporting, setExporting] = useState<ExportDestination | null>(null);
+  const [exportRequest, setExportRequest] = useState<{ scope: ExportScope; destination?: ExportDestination; name?: string } | null>(null);
+  // Handed to the webpage panel: a page cannot use the video transcript style.
+  const [webpageSummaryType, setWebpageSummaryType] = useState('detailed');
   const [exportNotice, setExportNotice] = useState<{ message: string; url?: string } | null>(null);
   const [guestLocked, setGuestLocked] = useState(false);
   const [importingGuest, setImportingGuest] = useState(false);
@@ -166,7 +175,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
     void loadPreferences(apiBase, session.user.id).then(({ preferences }) => {
       if (cancelled) return;
       setOutputLanguage(preferences.language);
-      setDefaultSummaryType(preferences.default_summary_type);
+      setDefaultSummaryType(preferences.video_summary_type);
+      setWebpageSummaryType(preferences.webpage_summary_type);
     }).finally(() => {
       if (!cancelled) setOutputLanguageReady(true);
     });
@@ -178,10 +188,11 @@ export function VideoPanel({ session }: { session: Session | null }) {
   useEffect(() => {
     if (!session) return;
     return subscribeToPreferences(session.user.id, (preferences) => {
+      setWebpageSummaryType(preferences.webpage_summary_type);
       const changedLanguage = preferences.language !== languageRef.current;
-      const changedSummaryType = preferences.default_summary_type !== summaryTypeRef.current;
+      const changedSummaryType = preferences.video_summary_type !== summaryTypeRef.current;
       if (changedLanguage) setOutputLanguage(preferences.language);
-      if (changedSummaryType) setDefaultSummaryType(preferences.default_summary_type);
+      if (changedSummaryType) setDefaultSummaryType(preferences.video_summary_type);
       if (changedLanguage || changedSummaryType) {
         setSummary('');
         setSummaryError('');
@@ -278,9 +289,9 @@ export function VideoPanel({ session }: { session: Session | null }) {
   }, [session?.user.id, apiBase]);
 
   useEffect(() => {
-    if (!session || !contentId || importingGuest) return;
-    void takePendingExport().then((intent) => { if (intent) void exportContent(intent.destination, intent.contentType); });
-  }, [session, contentId, importingGuest]);
+    if (!session || !contentId || importingGuest || page?.type !== 'youtube') return;
+    void takePendingExport(page.url).then((intent) => { if (intent) setExportRequest(intent); });
+  }, [session, contentId, importingGuest, page?.url, page?.type]);
 
   useEffect(() => {
     if (!page?.url) return;
@@ -645,7 +656,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
   async function generateSummary(sourceTranscript = transcript, forceRegenerate = false) {
     if (!page || !sourceTranscript.length || summaryBusy || summaryInFlight.current) return;
     summaryInFlight.current = true;
-    setSummary(''); setSummaryError(''); setSummaryBusy(true);
+    setSummary(''); setSummaryError(''); setSummaryCause(null); setSummaryBusy(true);
     try {
       const generatedSummary = await streamVideoSummary(apiBase, {
         videoTitle: displayVideoTitle(page.title),
@@ -662,6 +673,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       }
     } catch (error) {
       setSummaryError(errorMessage(error, 'Could not generate the summary.'));
+      setSummaryCause(error);
     } finally { summaryInFlight.current = false; setSummaryBusy(false); }
   }
 
@@ -737,6 +749,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       if (noteDraftRequestKey.current === requestKey) {
         setNoteEditorOpen(true);
         setNoteError(errorMessage(error, 'Could not draft this note.'));
+        setNoteCause({ message: errorMessage(error, 'Could not draft this note.'), cause: error });
       }
     } finally { if (noteDraftRequestKey.current === requestKey) setAiNoteBusy(false); }
   }
@@ -776,7 +789,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         setEditingNoteId(null);
         setNoteEditorOpen(false);
       }
-    } catch (error) { setNoteError(errorMessage(error, 'Could not save note.')); }
+    } catch (error) { setNoteError(errorMessage(error, 'Could not save note.')); setNoteCause({ message: errorMessage(error, 'Could not save note.'), cause: error }); }
     finally { setNoteSaveBusy(false); }
   }
 
@@ -826,21 +839,6 @@ export function VideoPanel({ session }: { session: Session | null }) {
     } catch (error) { setNoteError(errorMessage(error, 'Could not delete note.')); }
   }
 
-  function exportNoteFile(scope: 'current' | 'all', selectedNote?: Note) {
-    if (!page) return;
-    const unsavedDraft: Note | null = noteDraft.trim() ? {
-      id: 'draft', body: noteDraft.trim(), start_seconds: noteStartSeconds,
-      source_text: noteTranscriptContext || null, instruction: noteInstruction || null,
-    } : null;
-    const selectedNotes = scope === 'all'
-      ? [...notes, ...(unsavedDraft ? [unsavedDraft] : [])]
-      : selectedNote ? [selectedNote] : unsavedDraft ? [unsavedDraft] : [];
-    if (!selectedNotes.length) return;
-    const { filename, markdown } = videoNotesMarkdown({ url: page.url, title: page.title, notes: selectedNotes, scope });
-    downloadMarkdown(filename, markdown);
-    setExportNotice({ message: scope === 'all' ? 'All video notes exported as Markdown.' : 'Note exported as Markdown.' });
-  }
-
   async function sendChatMessage(body = chatPrompt) {
     const text = body.trim();
     if (!contentId || !text || chatBusy) return;
@@ -851,6 +849,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       if (videoId) void rememberAskedQuestion(session?.user.id ?? 'guest', videoId, normalizedText).catch(() => undefined);
     }
     setChatBusy(true);
+    setChatCause(null);
     setChatPrompt('');
     setChatMessages((current) => [...current, { role: 'user', body: text }]);
     try {
@@ -882,51 +881,32 @@ export function VideoPanel({ session }: { session: Session | null }) {
       }
     } catch (error) {
       setStatus(errorMessage(error, 'Could not send your message.'));
+      // Out of credits or a plan limit is not a glitch: say so rather than asking them to retry.
+      const refusal = billingErrorCode(error) ? errorMessage(error, '') : '';
+      setChatCause(error);
       setChatMessages((current) => current[current.length - 1]?.role === 'assistant'
         ? current
-        : [...current, { role: 'assistant', body: 'I couldn’t get a reply just now. Please try again.' }]);
+        : [...current, { role: 'assistant', body: refusal || 'I couldn’t get a reply just now. Please try again.' }]);
     }
     finally { setChatBusy(false); }
   }
 
-  async function exportContent(destination: ExportDestination, contentType: ExportContentType) {
-    if (!page) return;
-    const markdown = videoExportMarkdown({ url: page.url, contentType, summary, transcript });
-    if (!markdown.trim()) return;
-    if (!session) {
-      await savePendingExport({ destination, contentType });
-      await openSignIn({ destination, contentType });
-      setExportNotice({ message: 'Sign in in the Noetix tab. Your video will be saved and the export will resume automatically.' });
-      return;
-    }
-    setExporting(destination);
+  /** Opens the export dialog; everything lands in Noetix/YouTube/<name>/. */
+  function openExport(scope: ExportScope) {
     setExportNotice(null);
-    let handoffWindow: Window | null = null;
-    try {
-      if (destination === 'obsidian') {
-        const safeTitle = safeFileTitle(page.title);
-        // Open the window synchronously within the user gesture, before any await.
-        handoffWindow = window.open('about:blank', '_blank');
-        await openInObsidian(markdown, safeTitle, handoffWindow);
-        handoffWindow = null;
-        setExportNotice({ message: `Opening “${safeTitle}” in Obsidian. Allow Chrome to open the app if prompted.` });
-      } else {
-        handoffWindow = window.open('about:blank', '_blank');
-        if (!contentId) throw new Error('Load this video transcript before exporting.');
-        const pageUrl = await exportToNotion(apiBase, contentId, contentType);
-        if (handoffWindow) {
-          handoffWindow.location.replace(pageUrl);
-          handoffWindow = null;
-          setExportNotice({ message: 'Saved to Notion and opening the video page.' });
-        } else {
-          setExportNotice({ message: 'Saved to Notion. Open the new page:', url: pageUrl });
-        }
-      }
-    } catch (error) {
-      handoffWindow?.close();
-      setExportNotice({ message: errorMessage(error, 'Could not export this content.') });
-    } finally { setExporting(null); }
+    setExportRequest({ scope });
   }
+
+  const exportData: ExportData | null = page && page.type === 'youtube' ? {
+    source: 'youtube',
+    url: page.url,
+    title: page.title,
+    summary,
+    transcript,
+    notes,
+    highlights: [],
+    selectionSummaries: [],
+  } : null;
 
   const shownTranscript = transcript.filter((segment) => segment.text.toLowerCase().includes(searchTerm.toLowerCase()));
   const currentVideoId = youtubeVideoId(page?.url);
@@ -935,15 +915,15 @@ export function VideoPanel({ session }: { session: Session | null }) {
     ? `https://i.ytimg.com/vi/${currentVideoId}/${thumbnailVariant === 0 ? 'maxresdefault' : 'hqdefault'}.jpg`
     : videoPreview;
   const showStatusCard = cacheStale || apiPermissionRequired || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status));
-  if (page?.type === 'webpage') return <WebPagePanel key={page.url} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={defaultSummaryType}/>;
+  if (page?.type === 'webpage') return <WebPagePanel key={page.url} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={webpageSummaryType}/>;
   if (page?.type === 'unsupported') return <main className="shell webpage-shell"><header className="topbar"><strong>Noetix</strong></header><section className="webpage-heading"><span className="webpage-domain">PAGE ACCESS UNAVAILABLE</span><h1>This page can’t be opened in Noetix</h1><p>Noetix works on readable public webpages and YouTube. Browser settings pages, extension stores, and protected pages are restricted by Chrome.</p></section></main>;
   return <main className="shell">
-    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span><span className="topbar-context">{activeTab}</span></div><div className="topbar-tools"><button className="icon-button" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
+    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span><span className="topbar-context">{activeTab}</span></div><div className="topbar-tools"><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
     <nav className="tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => { setIsScrolled(false); tab === 'Summary' ? void openSummary() : setActiveTab(tab); }}><Icon size={14}/>{tab}</button>; })}</nav>
     {activeTab === 'Summary' ? <section className={`video-card ${isScrolled ? 'is-collapsed' : ''}`}><div className="video-thumb"><img src={currentVideoThumbnail} alt={page ? `Thumbnail for ${displayVideoTitle(page.title)}` : 'YouTube video thumbnail'} onError={() => { if (currentVideoId) setThumbnailFallbacks((current) => { const failedCount = current[currentVideoId] ?? 0; return failedCount < 2 ? { ...current, [currentVideoId]: failedCount + 1 } : current; }); }}/><span className="video-source"><Play size={10} fill="currentColor"/> YouTube</span></div><div className="video-info"><h1>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}</h1><div className="video-meta"><span>{page ? (page.url.match(/^https?:\/\/([^/]+)/)?.[1]?.replace(/^www\./, '') ?? 'YouTube video') : 'YouTube video'}</span><span>•</span><span>{busy ? 'Processing video…' : page ? 'Ready to explore' : 'Open a video to get started'}</span></div></div></section> : activeTab === 'Chat' ? <section className="chat-video-context"><img src={currentVideoThumbnail} alt=""/><div><span>ABOUT THIS VIDEO</span><strong title={page ? displayVideoTitle(page.title) : 'Open a YouTube video'}>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}</strong></div><small>{transcript.length ? `${transcript.length} sections` : busy ? 'Getting ready' : 'YouTube'}</small></section> : <div className="video-context"><span className="sync-dot"/>{page ? displayVideoTitle(page.title) : 'Open a YouTube video'}<span className="context-status">{busy ? 'Processing…' : transcript.length ? `${transcript.length} transcript sections` : 'YouTube'}</span></div>}
     {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
     {activeTab === 'Transcript' && <>
-      <div className="transcript-tools"><label className="search-box"><Search size={15}/><input aria-label="Search transcript" placeholder="Search transcript" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)}/>{searchTerm && <button onClick={() => setSearchTerm('')}>×</button>}</label><ExportMenu contentType="transcript" disabled={!transcript.length} exporting={exporting} onExport={exportContent}/></div>
+      <div className="transcript-tools"><label className="search-box"><Search size={15}/><input aria-label="Search transcript" placeholder="Search transcript" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)}/>{searchTerm && <button onClick={() => setSearchTerm('')}>×</button>}</label><button type="button" className="export-open-button" disabled={!transcript.length} onClick={() => openExport('transcript')}><Download size={13}/>Export</button></div>
       <div className="chapter-row"><button onClick={() => setChapter(chapter === 'All chapters' ? 'Chapter 1' : 'All chapters')}>{chapter}<ChevronDown size={14}/></button><button className="tool-button" onClick={() => { forceTranscriptRefresh.current = true; setTranscript([]); setTranscriptLoaded(false); }} title="Reload transcript"><RotateCw size={14}/></button></div>
     </>}
     {showStatusCard && <section className="status-card"><span className="status-dot" />{apiPermissionRequired ? 'Allow Noetix to connect to the video service.' : status}{apiPermissionRequired && <button className="permission-action" onClick={() => void ensureOriginPermission(apiBase).then(() => { if (page) { setApiPermissionRequired(false); setTranscriptLoaded(false); void openSummary(); } }).catch((cause) => setStatus(cause instanceof Error ? cause.message : 'API access was not granted.'))}>Allow access</button>}</section>}
@@ -963,9 +943,9 @@ export function VideoPanel({ session }: { session: Session | null }) {
           <div className="summary-heading"><div><div className="eyebrow">VIDEO INSIGHTS</div><h2>Summary</h2></div></div>
           <p className="summary-intro">{defaultSummaryType === 'quick' ? 'A concise executive overview with the most useful takeaways.' : defaultSummaryType === 'transcript' ? 'A timestamp-by-timestamp walkthrough of the video.' : 'A detailed, transcript-grounded guide to the full video.'}</p>
           {summaryPreparing && !transcript.length ? <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Preparing your video summary…</strong><span>We’re gathering the key ideas and organizing them for you.</span></div> : !transcript.length ? <div className="empty summary-empty"><BookOpen size={23}/><h2>Summary unavailable</h2><p>{summaryError || (guestLocked ? 'Sign in to summarize another video.' : page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</p></div> : <>
-            <div className="summary-actions"><div className="summary-action-buttons">{summary && <ExportMenu contentType="summary" disabled={summaryBusy || summaryPreparing} exporting={exporting} onExport={exportContent}/>}<button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate {defaultSummaryType === 'quick' ? 'concise' : defaultSummaryType === 'transcript' ? 'transcript breakdown' : 'detailed'} summary</>}</button></div></div>
-            {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span><small>Check LLM_PROVIDER and the matching API key in apps/backend/.env, then restart the API.</small></div>}
-            {summary ? <SummaryResponseCard type="video" text={summary} onTimestamp={(seconds) => void jumpToTimestamp(seconds)} onRegenerate={() => void generateSummary(transcript, true)}/> : !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The configured provider streams the result as it writes. You can switch providers in the backend configuration.</span></div> : null}
+            <div className="summary-actions"><div className="summary-action-buttons">{summary && <button type="button" className="export-open-button" disabled={summaryBusy || summaryPreparing} onClick={() => openExport('summary')}><Download size={13}/>Export</button>}<button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate {defaultSummaryType === 'quick' ? 'concise' : defaultSummaryType === 'transcript' ? 'transcript breakdown' : 'detailed'} summary</>}</button></div></div>
+            {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span>{errorAction(summaryCause, Boolean(session)) ? <UpgradeNotice error={summaryCause} signedIn={Boolean(session)}/> : <small>Please try again in a moment.</small>}</div>}
+            {summary ? <SummaryResponseCard type="video" text={summary} onTimestamp={(seconds) => void jumpToTimestamp(seconds)} onRegenerate={() => void generateSummary(transcript, true)}/> : !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The summary streams in as it is written.</span></div> : null}
             {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Writing your summary…</strong><span>Turning the video’s key ideas into clear notes.</span></div>}
             {summaryBusy && summary && <div className="stream-indicator"><span className="pulse"/>Writing summary…</div>}
             {!!summary && (questionSuggestionsLoading || !!visibleChatQuestionSuggestions.length || !!questionSuggestionsError) && <section className="summary-questions"><div><span>BASED ON THIS VIDEO</span><h3>Questions to explore</h3></div>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="summary-question-list" onSelect={(question) => { setActiveTab('Chat'); void sendChatMessage(question); }}/>: questionSuggestionsLoading || questionSuggestionsError ? <p className="question-suggestions-status">{questionSuggestionsLoading ? 'Finding questions from the video…' : questionSuggestionsError}</p> : null}</section>}
@@ -973,36 +953,44 @@ export function VideoPanel({ session }: { session: Session | null }) {
        </div>
        : activeTab === 'Notes' ? <div className="notes-workspace">
           {aiNoteBusy ? <section className="note-processing-card" role="status" aria-live="polite"><span className="note-processing-spinner"><span className="button-spinner"/></span><div><span className="note-kicker">AI NOTE</span><h2>Creating your note…</h2><p>Using the transcript around {noteStartSeconds === null ? 'this moment' : formatTimestamp(noteStartSeconds)}. Your note will appear here when it’s ready.</p></div></section>
-           : noteDraft.trim() && !noteEditorOpen ? <article className="note-draft-card"><div className="note-draft-heading"><span className="note-item-time"><Play size={10} fill="currentColor"/>{noteStartSeconds === null ? 'Untimed draft' : formatTimestamp(noteStartSeconds)}</span><span className="note-draft-label">{noteError ? 'Not saved' : noteDraftSource === 'ai' ? 'AI draft' : 'Note draft'}</span></div><p className="note-draft-body" dir={containsArabic(noteDraft) ? 'rtl' : 'ltr'} lang={containsArabic(noteDraft) ? 'ar' : undefined}>{noteDraft}</p>{noteError && <p className="note-error" role="alert">{noteError}</p>}<div className="note-draft-actions"><button type="button" className="note-secondary-action" onClick={() => setNoteEditorOpen(true)}>Edit</button><button type="button" className="note-secondary-action" onClick={() => exportNoteFile('current')}><Download size={13}/>Export note</button>{noteError ? <button type="button" className="note-secondary-action" onClick={() => void saveNote()} disabled={!contentId || noteSaveBusy}>{noteSaveBusy ? 'Saving…' : 'Retry save'}</button> : <span className="note-saved-state"><Check size={13}/>Saved automatically</span>}</div></article>
+           : noteDraft.trim() && !noteEditorOpen ? <article className="note-draft-card"><div className="note-draft-heading"><span className="note-item-time"><Play size={10} fill="currentColor"/>{noteStartSeconds === null ? 'Untimed draft' : formatTimestamp(noteStartSeconds)}</span><span className="note-draft-label">{noteError ? 'Not saved' : noteDraftSource === 'ai' ? 'AI draft' : 'Note draft'}</span></div><p className="note-draft-body" dir={containsArabic(noteDraft) ? 'rtl' : 'ltr'} lang={containsArabic(noteDraft) ? 'ar' : undefined}>{noteDraft}</p>{noteError && <p className="note-error" role="alert">{noteError}</p>}{noteCause?.message === noteError && <UpgradeNotice error={noteCause.cause} signedIn={Boolean(session)}/>}<div className="note-draft-actions"><button type="button" className="note-secondary-action" onClick={() => setNoteEditorOpen(true)}>Edit</button>{noteError ? <button type="button" className="note-secondary-action" onClick={() => void saveNote()} disabled={!contentId || noteSaveBusy}>{noteSaveBusy ? 'Saving…' : 'Retry save'}</button> : <span className="note-saved-state"><Check size={13}/>Saved automatically</span>}</div></article>
            : noteEditorOpen ? <section className="note-composer note-composer-compact">
               <div className="note-composer-heading"><div><span className="note-kicker">CAPTURE A MOMENT</span><h2>New note</h2></div><div className="note-time-control"><span><Play size={11} fill="currentColor"/>{currentVideoSeconds === null ? 'No time set' : formatTimestamp(currentVideoSeconds)}</span><button type="button" onClick={() => void captureVideoMoment()} title="Use the current YouTube time for this note"><RotateCw size={13}/>Mark</button></div></div>
               <details className="note-instruction-disclosure"><summary><span><WandSparkles size={12}/>AI instruction</span><span>Optional<ChevronDown size={12}/></span></summary><textarea value={noteInstruction} onChange={(event) => setNoteInstruction(event.target.value)} placeholder="What should the note focus on?" rows={2}/></details>
               <div className="note-ai-row"><span>Draft from the nearby transcript</span><button type="button" className="note-ai-button" onClick={() => void draftAiNote()} disabled={!contentId || noteStartSeconds === null || aiNoteBusy}>{aiNoteBusy ? <><span className="button-spinner"/>Drafting…</> : <><WandSparkles size={14}/>Draft with AI</>}</button></div>
               <label className="note-body-field"><span>Your note</span><textarea className="note-input" dir="auto" placeholder="Write your own note, or draft one with AI…" value={noteDraft} onChange={(event) => { setNoteDraft(event.target.value); setNoteDraftSource('manual'); setNoteError(''); }} rows={3}/></label>
-              {noteError && <p className="note-error" role="alert">{noteError}</p>}
+              {noteError && <p className="note-error" role="alert">{noteError}</p>}{noteCause?.message === noteError && <UpgradeNotice error={noteCause.cause} signedIn={Boolean(session)}/>}
               <div className="note-save-row"><span>{!contentId ? 'Sign in to save notes with this video.' : noteSaveBusy ? 'Saving note…' : noteError ? noteError : noteDraft.trim() ? 'Saves automatically when you pause.' : 'Your note will save automatically as you write.'}</span>{noteError && noteDraft.trim() && <button type="button" className="note-secondary-action" onClick={() => { noteSaveAttemptKey.current = ''; void saveNote(); }} disabled={!contentId || noteSaveBusy}>Retry</button>}</div>
             </section> : null}
-          <section className="notes-list"><div className="notes-list-heading"><h2>Notes</h2><span>{notes.length}</span><div className="notes-list-actions"><button className="notes-export-button" type="button" onClick={() => exportNoteFile('all')} disabled={!notes.length && !noteDraft.trim()}><Download size={13}/>Export all</button>{!noteEditorOpen && <button className="notes-export-button" type="button" onClick={beginNewNote}><StickyNote size={13}/>New note</button>}</div></div>
-            {notes.length ? [...notes].reverse().map((note) => <article className="note-card" key={note.id}><div className="note-card-heading"><button className="note-item-time" onClick={() => void jumpToNote(note)} disabled={note.start_seconds == null} title={note.start_seconds == null ? 'No timestamp saved' : `Jump to ${formatTimestamp(note.start_seconds)}`}><Play size={10} fill="currentColor"/>{note.start_seconds == null ? 'Untimed' : formatTimestamp(note.start_seconds)}</button><span className="note-saved-pill"><Check size={11}/>Saved</span></div><p className="note-card-body" dir={containsArabic(note.body) ? 'rtl' : 'ltr'} lang={containsArabic(note.body) ? 'ar' : undefined}>{note.body}</p><div className="note-card-actions"><button type="button" className="note-card-action" onClick={() => editSavedNote(note)}>Edit</button><button type="button" className="note-card-action" onClick={() => exportNoteFile('current', note)}><Download size={13}/>Export note</button><button type="button" className="note-card-delete" aria-label="Delete note" onClick={() => void deleteNote(note.id)}><Trash2 size={13}/></button></div></article>) : !noteDraft.trim() && !aiNoteBusy && !noteEditorOpen ? <div className="notes-empty"><StickyNote size={19}/><strong>No saved notes yet</strong><span>Your completed notes will appear here.</span><button type="button" className="note-secondary-action" onClick={beginNewNote}>Create a note</button></div> : null}
+          <section className="notes-list"><div className="notes-list-heading"><h2>Notes</h2><span>{notes.length}</span><div className="notes-list-actions"><button className="notes-export-button" type="button" onClick={() => openExport('notes')} disabled={!notes.some((note) => note.body.trim())}><Download size={13}/>Export all</button>{!noteEditorOpen && <button className="notes-export-button" type="button" onClick={beginNewNote}><StickyNote size={13}/>New note</button>}</div></div>
+            {notes.length ? [...notes].reverse().map((note) => <article className="note-card" key={note.id}><div className="note-card-heading"><button className="note-item-time" onClick={() => void jumpToNote(note)} disabled={note.start_seconds == null} title={note.start_seconds == null ? 'No timestamp saved' : `Jump to ${formatTimestamp(note.start_seconds)}`}><Play size={10} fill="currentColor"/>{note.start_seconds == null ? 'Untimed' : formatTimestamp(note.start_seconds)}</button><span className="note-saved-pill"><Check size={11}/>Saved</span></div><p className="note-card-body" dir={containsArabic(note.body) ? 'rtl' : 'ltr'} lang={containsArabic(note.body) ? 'ar' : undefined}>{note.body}</p><div className="note-card-actions"><button type="button" className="note-card-action" onClick={() => editSavedNote(note)}>Edit</button><button type="button" className="note-card-delete" aria-label="Delete note" onClick={() => void deleteNote(note.id)}><Trash2 size={13}/></button></div></article>) : !noteDraft.trim() && !aiNoteBusy && !noteEditorOpen ? <div className="notes-empty"><StickyNote size={19}/><strong>No saved notes yet</strong><span>Your completed notes will appear here.</span><button type="button" className="note-secondary-action" onClick={beginNewNote}>Create a note</button></div> : null}
           </section>
         </div>
        : <div className="chat-stage">
           {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-icon"><MessageCircle size={22}/><Sparkles size={12}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} onSelect={(question) => void sendChatMessage(question)}/> : <div className="chat-suggestions-empty">{questionSuggestionsLoading ? <span className="button-spinner"/> : <Sparkles size={14}/>}<span>{questionSuggestionsLoading ? 'Finding specific questions from the video…' : questionSuggestionsError || (askedSuggestedQuestions.size ? 'You’ve explored all the suggested questions.' : 'No question suggestions are available right now.')}</span></div>}</div>}
           {!!chatMessages.length && <div className="chat-history chat-history-scroll" ref={chatHistoryRef}>{chatMessages.map((message, index) => <ChatMessageRow key={`${message.role}-${index}`} message={message} session={session} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/>)}{chatBusy && chatMessages[chatMessages.length - 1]?.role !== 'assistant' && <ChatThinkingRow />}{!!visibleChatQuestionSuggestions.length && <section className="chat-followups"><span>QUESTIONS FROM THIS VIDEO</span><ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="chat-followup-cards" onSelect={(question) => void sendChatMessage(question)}/></section>}</div>}
-          <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" dir="auto" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form><p className="chat-helper">Answers are grounded in this video’s transcript.</p>
+          {chatCause !== null && !!errorAction(chatCause, Boolean(session)) && <div className="chat-refusal"><UpgradeNotice error={chatCause} signedIn={Boolean(session)}/></div>}
+          <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" dir="auto" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form>
         </div>}
     </section>
-    <footer className="noetix-footer">
-      <div className="noetix-footer-brand">
-        <img src={brandMark} alt="" className="noetix-footer-logo" />
-        <span className="noetix-footer-name">Noetix</span>
-      </div>
-      <div className="noetix-footer-rights">
-        <span>© 2026 Noetix</span>
-        <span className="noetix-footer-dot">•</span>
-        <span>All rights reserved</span>
-      </div>
-    </footer>
+    <ModelChip apiBase={apiBase} userId={session?.user.id}/>
+    <PanelFooter/>
+    {exportRequest && exportData && <ExportDialog
+      data={exportData}
+      initialScope={exportRequest.scope}
+      initialDestination={exportRequest.destination}
+      initialName={exportRequest.name}
+      apiBase={apiBase}
+      contentId={contentId}
+      userId={session?.user.id ?? null}
+      onClose={() => setExportRequest(null)}
+      onExported={setExportNotice}
+      onSignInRequired={(intent) => {
+        void savePendingExport({ ...intent, url: exportData.url }).then(() => openSignIn({ destination: intent.destination, contentType: intent.scope }));
+        setExportRequest(null);
+        setExportNotice({ message: 'Sign in in the Noetix tab. Your video will be saved and the export dialog will reopen.' });
+      }}
+    />}
     {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => {
       // The saved preference reaches this panel through `subscribeToPreferences`,
       // which reloads the summary for the new language.

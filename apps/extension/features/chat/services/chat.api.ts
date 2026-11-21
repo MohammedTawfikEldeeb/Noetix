@@ -1,3 +1,4 @@
+import { withSelectedModel } from '../../models/services/model-request';
 import { readJson } from '../../../infrastructure/api/api-errors';
 import { readTextStream } from '../../../infrastructure/api/sse';
 import { authenticatedFetch } from '../../auth/services/auth.service';
@@ -33,10 +34,10 @@ export async function sendChatMessage(
   input: { contentId: string; conversationId: string | null; body: string },
   onDelta: (text: string) => void,
 ): Promise<{ answer: string; conversationId: string | null }> {
-  const response = await authenticatedFetch(apiBase, `/chat/${encodeURIComponent(input.contentId)}/messages`, {
+  const response = await authenticatedFetch(apiBase, `/chat/${encodeURIComponent(input.contentId)}/messages`, await withSelectedModel({
     method: 'POST',
     body: JSON.stringify({ conversation_id: input.conversationId, body: input.body }),
-  });
+  }));
   let conversationId = input.conversationId;
   const answer = await readTextStream(response, onDelta, {
     fallbackError: 'Chat request failed',

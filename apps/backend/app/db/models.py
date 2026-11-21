@@ -3,8 +3,11 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
+from decimal import Decimal
+
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     CheckConstraint,
     Column,
@@ -13,6 +16,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     Table,
     Text,
@@ -50,22 +54,19 @@ class Profile(TimestampMixin, Base):
 class UserPreference(TimestampMixin, Base):
     __tablename__ = "user_preferences"
     __table_args__ = (
-        CheckConstraint("default_summary_type IN ('quick', 'detailed', 'transcript')", name="ck_user_preferences_summary_type"),
-        CheckConstraint("default_export_format IN ('markdown', 'txt', 'obsidian', 'notion')", name="ck_user_preferences_export_format"),
+        # Videos and webpages have separate styles: "transcript" is a
+        # timestamp-by-timestamp breakdown, which a webpage cannot support.
+        CheckConstraint("video_summary_type IN ('quick', 'detailed', 'transcript')", name="ck_user_preferences_video_summary_type"),
+        CheckConstraint("webpage_summary_type IN ('quick', 'detailed')", name="ck_user_preferences_webpage_summary_type"),
         CheckConstraint("default_tab IN ('summary', 'transcript', 'notes', 'chat')", name="ck_user_preferences_default_tab"),
-        CheckConstraint("obsidian_tag_style IN ('camelCase', 'hyphenated', 'spaced')", name="ck_user_preferences_obsidian_tag_style"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
-    default_summary_type: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'detailed'"))
-    default_export_format: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'markdown'"))
+    video_summary_type: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'detailed'"))
+    webpage_summary_type: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'detailed'"))
     language: Mapped[str | None] = mapped_column(String(35))
     auto_open_youtube: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     default_tab: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'summary'"))
-    obsidian_vault_path: Mapped[str] = mapped_column(String(255), nullable=False, server_default=text("'Knowledge/Noetix-Sync'"))
-    obsidian_timestamps: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
-    obsidian_metadata: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
-    obsidian_tag_style: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'hyphenated'"))
     ai_training_opt_out: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     telemetry_sharing: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
@@ -268,7 +269,7 @@ class Export(TimestampMixin, Base):
     __tablename__ = "exports"
     __table_args__ = (
         CheckConstraint("destination IN ('markdown', 'txt', 'obsidian', 'notion')", name="ck_exports_destination"),
-        CheckConstraint("content_type IN ('summary', 'transcript')", name="ck_exports_content_type"),
+        CheckConstraint("content_type IN ('summary', 'transcript', 'notes', 'highlights', 'all')", name="ck_exports_content_type"),
         CheckConstraint("status IN ('pending', 'succeeded', 'failed')", name="ck_exports_status"),
         ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_exports_content_owner"),
         Index("ix_exports_user_created", "user_id", "created_at"),
@@ -295,6 +296,167 @@ class UsageEvent(Base):
     event_type: Mapped[str] = mapped_column(String(64), nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
     request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # AI metering. model_id is deliberately not a FK so history survives a model being removed.
+    route: Mapped[str | None] = mapped_column(String(32))
+    model_id: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'completed'"))
+    is_premium: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    cache_read_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    cache_write_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    provider_cost_egp: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False, server_default=text("0"))
+    credits_charged: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+
+
+class BillingSetting(Base):
+    """Numeric tunables (egp_per_credit, safety_factor, ...) so rates change without a deploy."""
+
+    __tablename__ = "billing_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class AiModel(TimestampMixin, Base):
+    __tablename__ = "ai_models"
+    __table_args__ = (
+        CheckConstraint("credit_multiplier > 0", name="ck_ai_models_multiplier_positive"),
+        CheckConstraint(
+            "input_cost_per_million >= 0 AND output_cost_per_million >= 0 "
+            "AND cache_read_cost_per_million >= 0 AND cache_write_cost_per_million >= 0",
+            name="ck_ai_models_costs_non_negative",
+        ),
+        # An unpriced model would be free to run, so it cannot be switched on.
+        CheckConstraint(
+            "NOT is_active OR (input_cost_per_million > 0 AND output_cost_per_million > 0)",
+            name="ck_ai_models_active_requires_pricing",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider_model_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(240))
+    context_window: Mapped[int | None] = mapped_column(Integer)
+    max_output_tokens: Mapped[int | None] = mapped_column(Integer)
+    input_cost_per_million: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
+    output_cost_per_million: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
+    cache_read_cost_per_million: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
+    cache_write_cost_per_million: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
+    credit_multiplier: Mapped[Decimal] = mapped_column(Numeric(8, 3), nullable=False, server_default=text("1"))
+    capabilities: Mapped[list] = mapped_column(JSON, nullable=False, server_default=text("'[]'"))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    is_premium: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+
+
+class Plan(TimestampMixin, Base):
+    __tablename__ = "plans"
+    __table_args__ = (
+        CheckConstraint("monthly_credits >= 0 AND rollover_max >= 0", name="ck_plans_credits_non_negative"),
+        CheckConstraint("premium_credit_cap IS NULL OR premium_credit_cap >= 0", name="ck_plans_premium_cap_non_negative"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(48), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(240))
+    # Micro-credits (1 credit = 1_000_000). NULL premium cap means premium models are not metered separately.
+    monthly_credits: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    premium_credit_cap: Mapped[int | None] = mapped_column(BigInteger)
+    rollover_max: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    price_egp_monthly: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    price_usd_monthly: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
+    limits: Mapped[dict] = mapped_column(JSON, nullable=False, server_default=text("'{}'"))
+    features: Mapped[dict] = mapped_column(JSON, nullable=False, server_default=text("'{}'"))
+    badge: Mapped[str | None] = mapped_column(String(24))
+    default_model_id: Mapped[str | None] = mapped_column(String(64), ForeignKey("ai_models.id", ondelete="SET NULL"))
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+
+
+class PlanModel(Base):
+    __tablename__ = "plan_models"
+
+    plan_id: Mapped[str] = mapped_column(String(32), ForeignKey("plans.id", ondelete="CASCADE"), primary_key=True)
+    model_id: Mapped[str] = mapped_column(String(64), ForeignKey("ai_models.id", ondelete="CASCADE"), primary_key=True)
+
+
+class Subscription(TimestampMixin, Base):
+    """Payment-provider-agnostic. A user with no row is on the free plan."""
+
+    __tablename__ = "subscriptions"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'past_due', 'cancelled', 'expired')", name="ck_subscriptions_status"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    plan_id: Mapped[str] = mapped_column(String(32), ForeignKey("plans.id"), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'active'"))
+    current_period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    current_period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    provider: Mapped[str | None] = mapped_column(String(32))
+    provider_subscription_id: Mapped[str | None] = mapped_column(String(128))
+
+
+class CreditGrant(Base):
+    """One spendable bucket of credits. Buckets are spent soonest-expiry first."""
+
+    __tablename__ = "credit_grants"
+    __table_args__ = (
+        CheckConstraint("source IN ('monthly', 'rollover', 'purchase', 'promo', 'bonus', 'adjustment')", name="ck_credit_grants_source"),
+        CheckConstraint("amount > 0 AND remaining >= 0 AND remaining <= amount", name="ck_credit_grants_amounts"),
+        Index("ix_credit_grants_user_spend", "user_id", "expires_at"),
+        # Makes the lazy monthly grant idempotent under concurrent first requests.
+        Index(
+            "uq_credit_grants_period",
+            "user_id",
+            "source",
+            "period_start",
+            unique=True,
+            postgresql_where=text("period_start IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    remaining: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    period_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class CreditLedgerEntry(Base):
+    """Append-only audit trail; the runtime role has no UPDATE or DELETE on it."""
+
+    __tablename__ = "credit_ledger"
+    __table_args__ = (
+        CheckConstraint("kind IN ('grant', 'reserve', 'release', 'adjust', 'expire')", name="ck_credit_ledger_kind"),
+        Index("ix_credit_ledger_user_created", "user_id", "created_at"),
+        Index("ix_credit_ledger_request", "request_id"),
+        Index(
+            "uq_credit_ledger_request_grant_kind",
+            "request_id",
+            "grant_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("request_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    grant_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("credit_grants.id", ondelete="SET NULL"))
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    delta: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    note: Mapped[str | None] = mapped_column(String(240))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 

@@ -1,0 +1,165 @@
+/* Plan cards and comparison (Pricing.tsx). Tokens come from site.css. */
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(214px, 1fr));
+  gap: 14px;
+  align-items: stretch;
+  margin-top: 34px;
+  text-align: left;
+}
+
+.plan-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 26px 22px 24px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--white);
+  box-shadow: 0 1px 2px rgba(28, 28, 25, 0.04);
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s, border-color 0.22s;
+}
+
+.plan-card:hover {
+  transform: translateY(-4px);
+  border-color: #cfd6e8;
+  box-shadow: 0 18px 40px -18px rgba(37, 99, 235, 0.28), 0 2px 6px rgba(28, 28, 25, 0.05);
+}
+
+.plan-card.is-featured {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(var(--white), var(--white)) padding-box,
+    linear-gradient(160deg, #60a5fa, #2563eb 45%, #7c3aed) border-box;
+  box-shadow: 0 22px 50px -22px rgba(37, 99, 235, 0.45), 0 2px 8px rgba(37, 99, 235, 0.08);
+}
+
+@media (min-width: 900px) {
+  .plan-card.is-featured { transform: translateY(-10px); padding-top: 32px; }
+  .plan-card.is-featured:hover { transform: translateY(-14px); }
+}
+
+.plan-card.is-current { box-shadow: 0 0 0 3px #16865a22, 0 1px 2px rgba(28, 28, 25, 0.04); border-color: #9fd3bb; }
+
+.plan-ribbon {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #2563eb, #1d4ed8);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px -6px rgba(37, 99, 235, 0.6);
+}
+
+.plan-top { display: flex; align-items: center; gap: 10px; }
+.plan-top h3 { margin: 0; font-size: 17px; letter-spacing: -0.02em; }
+
+.plan-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: #eef3ff;
+  color: var(--blue);
+}
+
+.plan-card.is-featured .plan-icon { background: linear-gradient(135deg, #2563eb, #7c3aed); color: #fff; }
+
+.plan-tagline { min-height: 38px; margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+
+.plan-price { display: flex; align-items: baseline; gap: 4px; margin: 2px 0 2px; }
+.plan-price strong { font-size: 46px; line-height: 1; font-weight: 650; letter-spacing: -0.05em; }
+.plan-currency { align-self: flex-start; margin-top: 7px; color: var(--muted); font-size: 20px; font-weight: 550; }
+.plan-period { margin-left: 2px; color: var(--quiet); font-size: 12.5px; }
+
+.plan-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.plan-cta.is-outline { border-color: var(--line); background: var(--white); color: var(--ink); }
+a.plan-cta.is-outline:hover { border-color: #b8c4e6; background: #f7f9ff; }
+
+.plan-cta.is-primary {
+  color: #fff;
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 14px -2px rgba(37, 99, 235, 0.35);
+}
+
+.plan-cta.is-disabled { cursor: not-allowed; }
+.plan-cta.is-outline.is-disabled { background: var(--subtle); color: var(--quiet); }
+.plan-cta.is-primary.is-disabled { opacity: 0.72; box-shadow: none; }
+.plan-card.is-current .plan-cta.is-disabled { background: #eaf6f0; border-color: #bfe3d1; color: var(--green); cursor: default; }
+
+.plan-features { display: grid; gap: 11px; margin: 6px 0 0; padding: 18px 0 0; border-top: 1px solid var(--subtle-2); list-style: none; }
+
+.plan-features li {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 9px;
+  align-items: start;
+  color: #4a4b46;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.plan-features li svg { margin-top: 2px; color: var(--green); }
+.plan-features li.is-off { color: #a9aaa2; }
+.plan-features li.is-off svg { color: #c9cac2; }
+.plan-features li.is-off span { text-decoration: line-through; text-decoration-color: #d6d7cf; }
+.plan-features strong { color: var(--ink); font-weight: 650; }
+
+.plan-footnote { max-width: 760px; margin: 26px auto 0; color: var(--quiet); font-size: 11.5px; line-height: 1.6; text-align: center; }
+.plan-error { margin: 30px 0 0; color: #93443b; }
+
+.plan-skeleton { gap: 16px; min-height: 420px; }
+.plan-skeleton i { display: block; height: 14px; border-radius: 8px; background: linear-gradient(90deg, var(--subtle-2), #fff, var(--subtle-2)); background-size: 200% 100%; animation: plan-shimmer 1.4s linear infinite; }
+.plan-skeleton i:nth-child(1) { width: 40%; height: 18px; }
+.plan-skeleton i:nth-child(2) { width: 90%; }
+.plan-skeleton i:nth-child(3) { width: 50%; height: 40px; }
+.plan-skeleton i:nth-child(4) { height: 44px; border-radius: 11px; }
+@keyframes plan-shimmer { to { background-position: -200% 0; } }
+
+/* Comparison table */
+.plan-compare { min-width: 720px; }
+.plan-compare thead th { text-align: center; font-size: 13px; }
+.plan-compare thead th:first-child { text-align: left; }
+.plan-compare td { text-align: center; font-weight: 550; color: var(--ink); }
+.plan-compare th small { display: block; margin-top: 2px; color: var(--quiet); font-size: 10.5px; font-weight: 450; }
+.plan-compare .is-featured { background: #f4f7ff; }
+.plan-compare thead th.is-featured { color: var(--blue-dark); box-shadow: inset 0 2px 0 var(--blue); }
+.cmp-none { color: #c2c3bb; }
+.cmp-yes { color: var(--green); }
+
+@media (max-width: 640px) {
+  .plan-grid { grid-template-columns: 1fr; gap: 24px; }
+  .plan-price strong { font-size: 40px; }
+  .plan-tagline { min-height: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-card, .plan-cta { transition: none; }
+  .plan-card:hover, .plan-card.is-featured, .plan-card.is-featured:hover { transform: none; }
+  .plan-skeleton i { animation: none; }
+}

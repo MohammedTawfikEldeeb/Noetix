@@ -1,11 +1,41 @@
 import json
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 
 import httpx
 
 
 class LLMProviderError(Exception):
     """Raised when a configured model provider cannot return a response."""
+
+
+@dataclass(frozen=True)
+class TokenUsage:
+    """Provider-reported token counts. input_tokens includes cached tokens."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+
+
+def _int(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def parse_usage(raw: object) -> TokenUsage | None:
+    if not isinstance(raw, dict):
+        return None
+    details = raw.get("prompt_tokens_details")
+    details = details if isinstance(details, dict) else {}
+    cache_read = _int(details.get("cached_tokens")) or _int(raw.get("cache_read_input_tokens"))
+    cache_write = _int(details.get("cache_write_tokens")) or _int(raw.get("cache_creation_input_tokens"))
+    return TokenUsage(
+        input_tokens=_int(raw.get("prompt_tokens")),
+        output_tokens=_int(raw.get("completion_tokens")),
+        cache_read_tokens=cache_read,
+        cache_write_tokens=cache_write,
+    )
 
 
 class OpenAICompatibleProvider:
@@ -15,13 +45,29 @@ class OpenAICompatibleProvider:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
+        self.last_usage: TokenUsage | None = None
 
-    async def stream_chat(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        model: str | None = None,
+        max_tokens: int | None = None,
+    ) -> AsyncIterator[str]:
         if not self.api_key:
             raise LLMProviderError("Add the API key for the selected LLM provider to apps/backend/.env.")
 
+        self.last_usage = None
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
-        payload = {"model": self.model, "messages": messages, "stream": True, "temperature": 0.3}
+        payload: dict = {
+            "model": model or self.model,
+            "messages": messages,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+            "temperature": 0.3,
+        }
+        if max_tokens:
+            payload["max_tokens"] = max_tokens
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(90, connect=15)) as client:
                 async with client.stream(
@@ -42,6 +88,9 @@ class OpenAICompatibleProvider:
                             event = json.loads(data)
                         except ValueError:
                             continue
+                        usage = parse_usage(event.get("usage"))
+                        if usage:
+                            self.last_usage = usage
                         choices = event.get("choices") or []
                         if choices:
                             delta = choices[0].get("delta", {}).get("content")

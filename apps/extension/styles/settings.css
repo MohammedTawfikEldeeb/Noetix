@@ -396,3 +396,267 @@
 .lang-select-option.is-selected { background: #eef3ff; color: #004ac6; }
 .lang-select-option.is-selected .lang-select-hint { color: #5b78b8; }
 .lang-select-option svg { flex: none; color: #2563eb; }
+
+/* Grouped options and the AI model picker (shared/components/Select.tsx, features/models) */
+.lang-select-group {
+  padding: 8px 10px 4px;
+  color: #8a8b84;
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.lang-select-group:not(:first-child) { margin-top: 4px; border-top: 1px solid #f0ede7; }
+
+.model-select .lang-select-list { max-height: 300px; }
+.model-select .lang-select-option { align-items: flex-start; padding: 8px 10px; }
+
+.model-select .lang-select-option-text {
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.model-select .lang-select-option .lang-select-hint { white-space: normal; line-height: 1.4; }
+.model-option-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.model-option-meta { color: #a0a19a; font-size: 9.5px; }
+
+.model-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fff4e0;
+  color: #9a6212;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.model-badge svg { color: currentColor; }
+
+.model-lock {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f3f0ea;
+  color: #73736d;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.model-lock svg { color: currentColor; }
+
+.lang-select-option.is-locked .lang-select-label,
+.lang-select-option.is-locked .lang-select-hint { opacity: .6; }
+
+.plan-pill {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef3ff;
+  color: #315bb3;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.account-settings-drawer .settings-notice.upgrade { margin-top: 10px; background: #fff8e8; color: #7a5314; }
+.account-settings-drawer .settings-notice.upgrade a { color: inherit; font-weight: 650; text-decoration: underline; }
+
+/* Credit balance (features/models/components/CreditMeter.tsx) */
+.credit-meter { margin-top: 12px; padding-top: 12px; border-top: 1px solid #f0ede7; }
+
+.credit-meter-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: #73736d;
+  font-size: 10.5px;
+}
+
+.credit-meter-balance { color: #1c1c19; font-weight: 650; }
+
+.credit-meter-bar {
+  height: 6px;
+  margin-top: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #eceae4;
+}
+
+.credit-meter-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #2563eb;
+  transition: width .3s ease;
+}
+
+.credit-meter.is-low .credit-meter-bar span { background: #d98a1f; }
+.credit-meter.is-empty .credit-meter-bar span { background: #d0554a; }
+.credit-meter.is-empty .credit-meter-balance { color: #93443b; }
+.credit-meter-note { margin: 6px 0 0; color: #8a8b84; font-size: 10px; }
+
+.credit-meter-link,
+.upgrade-notice-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  color: #2563eb;
+  font-size: 10.5px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.credit-meter-link:hover,
+.upgrade-notice-link:hover { text-decoration: underline; }
+.upgrade-notice-link { margin-top: 6px; }
+button.upgrade-notice-link { padding: 0; border: 0; background: none; font-family: var(--font-ui); cursor: pointer; }
+
+@media (prefers-reduced-motion: reduce) {
+  .credit-meter-bar span { transition: none; }
+}
+
+/* Export format segmented control */
+.export-format-options {
+  display: flex;
+  gap: 6px;
+}
+
+.export-format-option {
+  flex: 1;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  border: 1px solid #e0e4ec;
+  border-radius: 9px;
+  background: #fff;
+  color: #4a4b46;
+  font: 600 10.5px var(--font-ui);
+  cursor: pointer;
+  transition: border-color .15s, background .15s, color .15s;
+}
+
+.export-format-option:hover:not(:disabled) { border-color: #c3c6d7; color: #1c1c19; }
+.export-format-option.is-selected { border-color: #2563eb; background: #2563eb; color: #fff; }
+.export-format-option:disabled { opacity: .55; cursor: not-allowed; }
+.export-format-option:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+
+/* Model bar above the panel footer (features/models/components/ModelChip.tsx) */
+.model-bar {
+  position: relative;
+  flex: none;
+  padding: 6px 14px;
+  background: #fff;
+  border-top: 1px solid #f0ede8;
+}
+
+.model-chip {
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px 5px 10px;
+  border: 1px solid #e0e4ec;
+  border-radius: 999px;
+  background: #fbfaf8;
+  color: #1c1c19;
+  font: 600 11px var(--font-ui);
+  cursor: pointer;
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+
+.model-chip:hover,
+.model-chip.is-open { border-color: #a8baf0; background: #f6f8ff; }
+.model-chip:focus-visible { outline: 0; box-shadow: 0 0 0 3px #315bb314; border-color: #a8baf0; }
+.model-chip > svg:first-child { flex: none; color: #2563eb; }
+.model-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-chip-auto { flex: none; padding: 1px 6px; border-radius: 999px; background: #eef3ff; color: #315bb3; font-size: 9px; font-weight: 650; }
+
+.model-chip-credits {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #eef7f0;
+  color: #426451;
+  font-size: 9.5px;
+  font-weight: 650;
+}
+
+.model-chip-credits.is-low { background: #fff4e0; color: #9a6212; }
+.model-chip-credits.is-empty { background: #fff1ef; color: #93443b; }
+.model-chip-chevron { flex: none; color: #6d7790; transition: transform .18s ease; }
+.model-chip.is-open .model-chip-chevron { transform: rotate(180deg); }
+
+.model-pop {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 10px;
+  right: 10px;
+  z-index: 30;
+  max-height: min(68vh, 520px);
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  border: 1px solid #e0e4ec;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 -12px 34px #25252226, 0 2px 8px #2525220f;
+  animation: model-pop-in .14s ease-out;
+}
+
+@keyframes model-pop-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.model-pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 12px; }
+.model-pop-list { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #d2cec5 transparent; }
+
+.model-pop-option {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1c1c19;
+  text-align: left;
+  cursor: pointer;
+}
+
+.model-pop-option:hover,
+.model-pop-option:focus-visible { background: #f3f0ea; outline: 0; }
+.model-pop-option.is-selected { background: #eef3ff; color: #004ac6; }
+.model-pop-option.is-locked .lang-select-label,
+.model-pop-option.is-locked .lang-select-hint { opacity: .6; }
+.model-pop-option:disabled { cursor: wait; }
+.model-pop-option > svg { flex: none; color: #2563eb; margin-top: 2px; }
+.model-pop-text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.model-pop-text .lang-select-hint { white-space: normal; line-height: 1.4; }
+.model-pop-notice { margin-top: 8px; padding: 8px 10px; border-radius: 9px; font-size: 10.5px; line-height: 1.5; }
+.model-pop .settings-notice.error { background: #fff1ef; color: #93443b; }
+.model-pop .settings-notice.upgrade { background: #fff8e8; color: #7a5314; }
+.model-pop .settings-notice.upgrade a { color: inherit; font-weight: 650; text-decoration: underline; }
+.model-pop .credit-meter { margin-top: 10px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .model-pop { animation: none; }
+  .model-chip-chevron { transition: none; }
+}
+
+.chat-refusal { padding: 0 14px 6px; }
+.note-error + .upgrade-notice-link { display: inline-flex; margin: 0 0 8px; }

@@ -1,3 +1,4 @@
+import { clearModelData } from '../../models/services/model-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { removeUserContentCache } from '../../content/cache/content-cache.client';
@@ -25,7 +26,7 @@ async function applyHandoff(pending: PendingAuthSession | null): Promise<Session
 
 /** Local data removed when a user signs out. Their backend data is untouched. */
 async function cleanUpSignedOutUser(userId: string): Promise<void> {
-  const results = await Promise.allSettled([removeUserContentCache(userId), clearPreferences(userId)]);
+  const results = await Promise.allSettled([removeUserContentCache(userId), clearPreferences(userId), clearModelData(userId)]);
   for (const result of results) {
     if (result.status === 'rejected') console.warn('[Noetix] Sign-out cleanup step failed:', result.reason);
   }

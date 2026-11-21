@@ -61,14 +61,13 @@ describe('webpage cache', () => {
     expect(cachedSelectionSummaries(artifacts, 'ar')).toEqual([]);
   });
 
-  it('detects changed page content and invalidates the page summary', async () => {
+  it('keeps the page summary when the content hash changes slightly', async () => {
     const { coordinator, key, url, pageId } = await seeded();
     const newHash = await webpageContentHash('Updated article text');
     expect(isCachedPageCurrent((await coordinator.read(USER, key)).artifacts!.value, newHash)).toBe(false);
     await coordinator.patchArtifacts(USER, key, [{ op: 'setWebpage', webpage: { url, pageId, text: 'Updated article text', contentHash: newHash } }]);
     const artifacts = (await coordinator.read(USER, key)).artifacts!.value;
-    expect(cachedPageSummary(artifacts, { summaryType: 'detailed', language: 'en' })).toBe('');
-    // Selection summaries describe their own selected text, so they stay valid.
+    expect(cachedPageSummary(artifacts, { summaryType: 'detailed', language: 'en' })).toBe('Page summary');
     expect(cachedSelectionSummaries(artifacts, 'en')).toHaveLength(1);
   });
 

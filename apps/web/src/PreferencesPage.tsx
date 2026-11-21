@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
-  ArrowLeft,
   Check,
   CheckCircle2,
   ChevronDown,
-  Folder,
+  FileText,
   HardDrive,
   Languages,
-  LogOut,
+  ListVideo,
   RefreshCw,
   RotateCcw,
   Save,
@@ -18,23 +17,19 @@ import {
   Video,
   Zap,
 } from 'lucide-react';
-import { supabase } from './supabase';
 import './preferences.css';
 
-export type SummaryStyle = 'quick' | 'detailed' | 'transcript';
+/** Only a video has timestamps, so only a video can be broken down by them. */
+export type VideoSummaryStyle = 'quick' | 'detailed' | 'transcript';
+export type WebpageSummaryStyle = 'quick' | 'detailed';
 export type DefaultTab = 'summary' | 'transcript' | 'notes' | 'chat';
-export type TagStyle = 'camelCase' | 'hyphenated' | 'spaced';
 
 export interface UserPreferences {
   language: string;
-  default_summary_type: SummaryStyle;
-  default_export_format: string;
+  video_summary_type: VideoSummaryStyle;
+  webpage_summary_type: WebpageSummaryStyle;
   auto_open_youtube: boolean;
   default_tab: DefaultTab;
-  obsidian_vault_path: string;
-  obsidian_timestamps: boolean;
-  obsidian_metadata: boolean;
-  obsidian_tag_style: TagStyle;
   ai_training_opt_out: boolean;
   telemetry_sharing: boolean;
 }
@@ -42,32 +37,19 @@ export interface UserPreferences {
 export interface NotionConnectionInfo {
   connected: boolean;
   workspace_name?: string;
-  target_page_id?: string;
-  target_page_name?: string;
-  pages?: NotionPageItem[];
-}
-
-export interface NotionPageItem {
-  id: string;
-  title: string;
-  url: string;
 }
 
 const defaultPreferences: UserPreferences = {
   language: 'auto',
-  default_summary_type: 'detailed',
-  default_export_format: 'markdown',
+  video_summary_type: 'detailed',
+  webpage_summary_type: 'detailed',
   auto_open_youtube: true,
   default_tab: 'summary',
-  obsidian_vault_path: 'Knowledge/Noetix-Sync',
-  obsidian_timestamps: true,
-  obsidian_metadata: true,
-  obsidian_tag_style: 'hyphenated',
   ai_training_opt_out: true,
   telemetry_sharing: false,
 };
 
-const PREFERENCES_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes client-side cache TTL
+const PREFERENCES_CACHE_TTL_MS = 5 * 60 * 1000;
 
 export interface PreferencesCacheData {
   preferences: UserPreferences;
@@ -99,11 +81,7 @@ function writePreferencesCache(
   notionInfo: NotionConnectionInfo
 ) {
   try {
-    const payload: PreferencesCacheData = {
-      preferences,
-      notionInfo,
-      cachedAt: Date.now(),
-    };
+    const payload: PreferencesCacheData = { preferences, notionInfo, cachedAt: Date.now() };
     localStorage.setItem(getPreferencesCacheKey(userId), JSON.stringify(payload));
   } catch {
     // Ignore storage quota or disabled errors
@@ -122,15 +100,15 @@ function computeClientCacheSize(): string {
         itemCount++;
       }
     }
-    if (totalBytes < 1024) return `${totalBytes} B across ${itemCount} items`;
-    if (totalBytes < 1024 * 1024) return `${(totalBytes / 1024).toFixed(1)} KB across ${itemCount} items`;
-    return `${(totalBytes / (1024 * 1024)).toFixed(1)} MB across ${itemCount} items`;
+    if (totalBytes < 1024) return `${totalBytes} B · ${itemCount} items`;
+    if (totalBytes < 1024 * 1024) return `${(totalBytes / 1024).toFixed(1)} KB · ${itemCount} items`;
+    return `${(totalBytes / (1024 * 1024)).toFixed(1)} MB · ${itemCount} items`;
   } catch {
-    return '0.0 KB (empty)';
+    return '0.0 KB';
   }
 }
 
-function getApiBase(): string {
+export function getApiBase(): string {
   const envBase = (import.meta.env.VITE_NOETIX_API_BASE as string | undefined)?.trim();
   if (envBase) return envBase.replace(/\/$/, '');
   const host = typeof window !== 'undefined' && window.location.hostname === 'localhost' ? 'localhost' : '127.0.0.1';
@@ -167,10 +145,17 @@ const languageOptions = [
   { value: 'zh', label: '中文' },
 ];
 
-const summaryStyles: { id: SummaryStyle; title: string; description: string; badge: string; icon: typeof Zap }[] = [
-  { id: 'quick', title: 'Concise Executive', description: 'High-level takeaways and core premise.', badge: 'Quick read', icon: Zap },
-  { id: 'detailed', title: 'Deep Analytical', description: 'Comprehensive nuance, timestamps, arguments.', badge: 'Balanced', icon: Sparkles },
-  { id: 'transcript', title: 'Transcript Breakdown', description: 'Chronological walkthrough by timestamp.', badge: 'Most detail', icon: Languages },
+type StyleCard<T extends string> = { id: T; title: string; description: string; badge: string; icon: typeof Zap };
+
+const videoSummaryStyles: StyleCard<VideoSummaryStyle>[] = [
+  { id: 'quick', title: 'Concise', description: 'The core premise and a handful of takeaways.', badge: 'Quick read', icon: Zap },
+  { id: 'detailed', title: 'Deep dive', description: 'Full breakdown with evidence, nuance and chapters.', badge: 'Balanced', icon: Sparkles },
+  { id: 'transcript', title: 'Timestamp walkthrough', description: 'Every section in order, following the transcript.', badge: 'Most detail', icon: ListVideo },
+];
+
+const webpageSummaryStyles: StyleCard<WebpageSummaryStyle>[] = [
+  { id: 'quick', title: 'Concise', description: 'The core argument and a handful of takeaways.', badge: 'Quick read', icon: Zap },
+  { id: 'detailed', title: 'Deep dive', description: 'Full breakdown with evidence, nuance and structure.', badge: 'Balanced', icon: Sparkles },
 ];
 
 function AnimatedSelect({
@@ -182,7 +167,8 @@ function AnimatedSelect({
 }: {
   label: string;
   value: string;
-  options: { value: string; label: string; description?: string }[];
+  /** A locked option is listed but cannot be chosen; `hint` labels it (e.g. the plan that unlocks it). */
+  options: { value: string; label: string; description?: string; locked?: boolean; hint?: string }[];
   onChange: (value: string) => void;
   disabled?: boolean;
 }) {
@@ -208,6 +194,7 @@ function AnimatedSelect({
 
   function choose(index: number) {
     const option = options[index];
+    if (option?.locked) return;
     if (option) {
       onChange(option.value);
       setActiveIndex(index);
@@ -242,7 +229,7 @@ function AnimatedSelect({
         }}
       >
         <span>{selected?.label}</span>
-        <ChevronDown size={15} />
+        <ChevronDown size={14} />
       </button>
       {open && (
         <div className="animated-select-menu" role="listbox" aria-labelledby={`${label.replace(/\W+/g, '-').toLowerCase()}-label`}>
@@ -252,7 +239,8 @@ function AnimatedSelect({
               key={option.value}
               role="option"
               aria-selected={option.value === value}
-              className={`animated-select-option${option.value === value ? ' selected' : ''}${activeIndex === index ? ' active' : ''}`}
+              aria-disabled={option.locked || undefined}
+              className={`animated-select-option${option.value === value ? ' selected' : ''}${activeIndex === index ? ' active' : ''}${option.locked ? ' locked' : ''}`}
               onMouseEnter={() => setActiveIndex(index)}
               onClick={() => choose(index)}
             >
@@ -260,7 +248,8 @@ function AnimatedSelect({
                 <strong>{option.label}</strong>
                 {option.description && <small>{option.description}</small>}
               </span>
-              {option.value === value && <Check size={15} />}
+              {option.hint && <span className="animated-option-hint">{option.hint}</span>}
+              {option.value === value && <Check size={14} />}
             </button>
           ))}
         </div>
@@ -287,43 +276,34 @@ export function PreferencesPage({ session }: { session: Session }) {
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [cacheSize, setCacheSize] = useState<string>(() => computeClientCacheSize());
   const [clearingCache, setClearingCache] = useState(false);
-
-  // Notion integration state
   const [notionInfo, setNotionInfo] = useState<NotionConnectionInfo>(() => {
     return cachedData?.notionInfo || { connected: false };
   });
-  const [notionPages, setNotionPages] = useState<NotionPageItem[]>(() => {
-    return cachedData?.notionInfo?.pages || [];
-  });
-  const [loadingPages, setLoadingPages] = useState(false);
-  const hasLoadedRef = useRef(false);
   const initialRef = useRef<UserPreferences | null>(initial);
   initialRef.current = initial;
+  const preferencesRef = useRef(preferences);
+  preferencesRef.current = preferences;
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
-  // Calculate dirty state
   const dirty = !initial || JSON.stringify(preferences) !== JSON.stringify(initial);
+  const isWelcome = new URLSearchParams(window.location.search).get('welcome') === '1';
 
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
-    setTimeout(() => {
-      setToast(null);
-    }, 3800);
+    setTimeout(() => setToast(null), 3800);
   };
 
-  // Fetch Notion connection info on-demand (e.g. after OAuth popup)
   async function fetchNotionStatus() {
     const targetApiBase = getApiBase();
     try {
       const res = await fetch(`${targetApiBase}/integrations/notion`, {
-        headers: { Authorization: `Bearer ${session.access_token}` },
+        headers: { Authorization: `Bearer ${sessionRef.current.access_token}` },
       });
       if (res.ok) {
         const info = (await res.json()) as NotionConnectionInfo;
         setNotionInfo(info);
-        writePreferencesCache(session.user.id, preferences, info);
-        if (info.connected) {
-          void fetchNotionPages();
-        }
+        writePreferencesCache(session.user.id, preferencesRef.current, info);
         const targetExtId = getExtensionId();
         if (targetExtId && window.chrome?.runtime?.sendMessage) {
           window.chrome.runtime.sendMessage(targetExtId, {
@@ -340,71 +320,60 @@ export function PreferencesPage({ session }: { session: Session }) {
     return null;
   }
 
-  // Load preferences & integrations from backend in ONE consolidated call (stale-while-revalidate)
   useEffect(() => {
-    if (hasLoadedRef.current) return;
-    hasLoadedRef.current = true;
+    // No "has loaded" ref here: under StrictMode its cleanup would cancel the
+    // only load, leaving `loading` true and every control disabled. `active`
+    // already discards a superseded run, and keying on the user id (not the
+    // access token) keeps a token refresh from reloading the page.
     let active = true;
 
     async function loadData() {
       const cached = readPreferencesCache(session.user.id);
       const isFresh = cached && Date.now() - cached.cachedAt < PREFERENCES_CACHE_TTL_MS;
 
-      // If cached data exists and notion is connected, render immediately
       if (isFresh && cached?.notionInfo?.connected) {
         if (active) setLoading(false);
         return;
       }
 
-      // If no cached data exists at all, show loading spinner
-      if (!cached) {
-        setLoading(true);
-      }
+      if (!cached) setLoading(true);
 
       const targetApiBase = getApiBase();
+      const authHeaders = { Authorization: `Bearer ${sessionRef.current.access_token}` };
       try {
-        const res = await fetch(`${targetApiBase}/auth/me`, {
-          headers: { Authorization: `Bearer ${session.access_token}` },
-        });
-        if (res.ok) {
-          const body = (await res.json()) as {
-            preferences?: Partial<UserPreferences>;
-            integrations?: { notion?: NotionConnectionInfo };
+        const [prefsRes, notionRes] = await Promise.all([
+          fetch(`${targetApiBase}/auth/preferences`, { headers: authHeaders }),
+          fetch(`${targetApiBase}/integrations/notion`, { headers: authHeaders }),
+        ]);
+        if (!active) return;
+
+        let loaded: UserPreferences = cached?.preferences
+          ? { ...defaultPreferences, ...cached.preferences }
+          : defaultPreferences;
+        if (prefsRes.ok) {
+          const body = (await prefsRes.json()) as Partial<UserPreferences>;
+          loaded = {
+            language: body.language || 'auto',
+            video_summary_type: (body.video_summary_type as VideoSummaryStyle) || 'detailed',
+            webpage_summary_type: (body.webpage_summary_type as WebpageSummaryStyle) || 'detailed',
+            auto_open_youtube: body.auto_open_youtube ?? true,
+            default_tab: (body.default_tab as DefaultTab) || 'summary',
+            ai_training_opt_out: body.ai_training_opt_out ?? true,
+            telemetry_sharing: body.telemetry_sharing ?? false,
           };
-          if (active) {
-            let loaded: UserPreferences = defaultPreferences;
-            if (body.preferences) {
-              loaded = {
-                language: body.preferences.language || 'auto',
-                default_summary_type: (body.preferences.default_summary_type as SummaryStyle) || 'detailed',
-                default_export_format: body.preferences.default_export_format || 'markdown',
-                auto_open_youtube: body.preferences.auto_open_youtube ?? true,
-                default_tab: (body.preferences.default_tab as DefaultTab) || 'summary',
-                obsidian_vault_path: body.preferences.obsidian_vault_path || 'Knowledge/Noetix-Sync',
-                obsidian_timestamps: body.preferences.obsidian_timestamps ?? true,
-                obsidian_metadata: body.preferences.obsidian_metadata ?? true,
-                obsidian_tag_style: (body.preferences.obsidian_tag_style as TagStyle) || 'hyphenated',
-                ai_training_opt_out: body.preferences.ai_training_opt_out ?? true,
-                telemetry_sharing: body.preferences.telemetry_sharing ?? false,
-              };
-              setPreferences((curr) => {
-                // If user has unsaved edits, do not clobber their in-progress form
-                const isDirty = initialRef.current && JSON.stringify(curr) !== JSON.stringify(initialRef.current);
-                return isDirty ? curr : loaded;
-              });
-              setInitial(loaded);
-            }
-            const loadedNotion = body.integrations?.notion || { connected: false };
-            if (body.integrations?.notion) {
-              setNotionInfo(loadedNotion);
-              if (body.integrations.notion.pages) {
-                setNotionPages(body.integrations.notion.pages);
-              }
-            }
-            writePreferencesCache(session.user.id, loaded, loadedNotion);
-            setCacheSize(computeClientCacheSize());
-          }
+          setPreferences((curr) => {
+            const isDirty = initialRef.current && JSON.stringify(curr) !== JSON.stringify(initialRef.current);
+            return isDirty ? curr : loaded;
+          });
+          setInitial(loaded);
         }
+
+        const loadedNotion = notionRes.ok
+          ? ((await notionRes.json()) as NotionConnectionInfo)
+          : (cached?.notionInfo ?? { connected: false });
+        setNotionInfo(loadedNotion);
+        writePreferencesCache(session.user.id, loaded, loadedNotion);
+        setCacheSize(computeClientCacheSize());
       } catch (err) {
         console.error('Failed to load preferences:', err);
       } finally {
@@ -414,7 +383,6 @@ export function PreferencesPage({ session }: { session: Session }) {
 
     void loadData();
 
-    // Listen for postMessage from Notion OAuth popup
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === 'NOETIX_NOTION_CONNECTED') {
         void fetchNotionStatus();
@@ -423,7 +391,6 @@ export function PreferencesPage({ session }: { session: Session }) {
     };
     window.addEventListener('message', onMessage);
 
-    // Cross-tab broadcast channel for OAuth completions
     let bc: BroadcastChannel | null = null;
     try {
       bc = new BroadcastChannel('noetix_integrations');
@@ -435,7 +402,6 @@ export function PreferencesPage({ session }: { session: Session }) {
       };
     } catch {}
 
-    // Storage event for cross-window notifications
     const onStorage = (event: StorageEvent) => {
       if (event.key === 'noetix_notion_connected_at') {
         void fetchNotionStatus();
@@ -444,49 +410,20 @@ export function PreferencesPage({ session }: { session: Session }) {
     };
     window.addEventListener('storage', onStorage);
 
-    // Window focus recheck when returning from auth popup
-    const onFocus = () => {
-      void fetchNotionStatus();
-    };
-    window.addEventListener('focus', onFocus);
-
     return () => {
       active = false;
       window.removeEventListener('message', onMessage);
       window.removeEventListener('storage', onStorage);
-      window.removeEventListener('focus', onFocus);
       if (bc) bc.close();
     };
-  }, [session.access_token]);
+  }, [session.user.id]);
 
-  // A first-time OAuth signup is routed here once. Mark the setup visit so a
-  // refresh or a later visit to /login does not send the same account back again.
   useEffect(() => {
     if (loading) return;
     try { localStorage.setItem(`noetix.preferences.onboarding.v1.${session.user.id}`, 'complete'); }
-    catch { /* The preferences page remains usable when browser storage is disabled. */ }
+    catch { /* Storage disabled — preferences still usable */ }
   }, [loading, session.user.id]);
 
-  // Fetch user Notion pages for destination picker
-  async function fetchNotionPages() {
-    setLoadingPages(true);
-    const targetApiBase = getApiBase();
-    try {
-      const res = await fetch(`${targetApiBase}/integrations/notion/pages`, {
-        headers: { Authorization: `Bearer ${session.access_token}` },
-      });
-      if (res.ok) {
-        const body = (await res.json()) as { items?: NotionPageItem[] };
-        setNotionPages(body.items || []);
-      }
-    } catch {
-      // Ignored
-    } finally {
-      setLoadingPages(false);
-    }
-  }
-
-  // Connect Notion OAuth flow
   async function handleConnectNotion() {
     const targetApiBase = getApiBase();
     try {
@@ -498,7 +435,6 @@ export function PreferencesPage({ session }: { session: Session }) {
       const data = (await res.json()) as { authorize_url?: string };
       if (data.authorize_url) {
         const popup = window.open(data.authorize_url, 'NoetixNotionOAuth', 'width=600,height=750');
-        // Auto-poll connection status while the user connects
         let attempts = 0;
         let postCloseChecks = 0;
         const interval = setInterval(async () => {
@@ -509,12 +445,8 @@ export function PreferencesPage({ session }: { session: Session }) {
             showToast(`Connected to ${info.workspace_name || 'Notion Workspace'}!`);
             return;
           }
-          if (popup?.closed) {
-            postCloseChecks += 1;
-          }
-          if (postCloseChecks >= 6 || attempts >= 45) {
-            clearInterval(interval);
-          }
+          if (popup?.closed) postCloseChecks += 1;
+          if (postCloseChecks >= 6 || attempts >= 45) clearInterval(interval);
         }, 1500);
       }
     } catch (err) {
@@ -522,7 +454,6 @@ export function PreferencesPage({ session }: { session: Session }) {
     }
   }
 
-  // Disconnect Notion
   async function handleDisconnectNotion() {
     const targetApiBase = getApiBase();
     try {
@@ -533,7 +464,6 @@ export function PreferencesPage({ session }: { session: Session }) {
       if (res.ok) {
         const disconnected: NotionConnectionInfo = { connected: false };
         setNotionInfo(disconnected);
-        setNotionPages([]);
         writePreferencesCache(session.user.id, preferences, disconnected);
         setCacheSize(computeClientCacheSize());
         showToast('Notion workspace disconnected.');
@@ -543,48 +473,16 @@ export function PreferencesPage({ session }: { session: Session }) {
     }
   }
 
-  // Set Notion target page
-  async function handleSetNotionTarget(pageId: string) {
-    const selected = notionPages.find((p) => p.id === pageId);
-    const targetApiBase = getApiBase();
-    try {
-      const res = await fetch(`${targetApiBase}/integrations/notion/target`, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ page_id: pageId }),
-      });
-      if (res.ok) {
-        const updated: NotionConnectionInfo = {
-          ...notionInfo,
-          target_page_id: pageId,
-          target_page_name: selected?.title || 'Selected Page',
-        };
-        setNotionInfo(updated);
-        writePreferencesCache(session.user.id, preferences, updated);
-        setCacheSize(computeClientCacheSize());
-        showToast(`Notion export target set to "${selected?.title || 'page'}".`);
-      }
-    } catch {
-      showToast('Could not update Notion destination.', 'error');
-    }
-  }
-
-  // Clear local cache action
   function handleClearCache() {
     setClearingCache(true);
     try {
       const preserveKeys = ['sb-auth-token', 'supabase.auth.token'];
       Object.keys(localStorage).forEach((k) => {
-        if (!preserveKeys.some((p) => k.includes(p))) {
-          localStorage.removeItem(k);
-        }
+        if (!preserveKeys.some((p) => k.includes(p))) localStorage.removeItem(k);
       });
       sessionStorage.clear();
       setCacheSize(computeClientCacheSize());
-      showToast('Local client cache cleared successfully.');
+      showToast('Local cache cleared.');
     } catch {
       showToast('Failed to clear cache.', 'error');
     } finally {
@@ -592,7 +490,6 @@ export function PreferencesPage({ session }: { session: Session }) {
     }
   }
 
-  // Save preferences to backend & sync to extension
   async function handleSave(prefsToSave = preferences, showSuccessToast = true) {
     setSaving(true);
     const targetApiBase = getApiBase();
@@ -607,15 +504,14 @@ export function PreferencesPage({ session }: { session: Session }) {
       });
 
       if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { detail?: string } | null;
-        throw new Error(body?.detail || 'Failed to save preferences.');
+        const body = (await res.json().catch(() => null)) as { detail?: string; error?: { message?: string } } | null;
+        throw new Error(body?.detail || body?.error?.message || 'Failed to save preferences.');
       }
 
       setInitial(prefsToSave);
       writePreferencesCache(session.user.id, prefsToSave, notionInfo);
       setCacheSize(computeClientCacheSize());
 
-      // Broadcast to extension if installed
       const targetExtId = getExtensionId();
       if (targetExtId && window.chrome?.runtime?.sendMessage) {
         await window.chrome.runtime.sendMessage(targetExtId, {
@@ -625,503 +521,372 @@ export function PreferencesPage({ session }: { session: Session }) {
         }).catch(() => undefined);
       }
 
-      if (showSuccessToast) {
-        showToast('Preferences saved and cloud sync updated.');
-      }
+      if (showSuccessToast) showToast('Preferences saved.');
     } catch (err) {
-      if (showSuccessToast) {
-        showToast(err instanceof Error ? err.message : 'Failed to save preferences.', 'error');
-      }
+      if (showSuccessToast) showToast(err instanceof Error ? err.message : 'Failed to save preferences.', 'error');
     } finally {
       setSaving(false);
     }
   }
 
-  // Update local state only; does not persist or broadcast until user clicks Save
   function updatePreference<K extends keyof UserPreferences>(key: K, value: UserPreferences[K]) {
     setPreferences((curr) => ({ ...curr, [key]: value }));
   }
 
-  // Restore defaults in local state
   function handleRestoreDefaults() {
     setPreferences(defaultPreferences);
-    showToast('Preferences reset to default values. Click Save to apply.');
+    showToast('Reset to defaults. Click Save to apply.');
   }
 
   return (
     <div className="pref-page">
-      {/* Toast Notification */}
       {toast && (
-        <div className={`pref-toast ${toast.type}`}>
-          {toast.type === 'success' ? <CheckCircle2 size={18} /> : <Shield size={18} />}
+        <div className={`pref-toast ${toast.type}`} role="status" aria-live="polite">
+          {toast.type === 'success' ? <CheckCircle2 size={15} /> : <Shield size={15} />}
           <span>{toast.message}</span>
         </div>
       )}
 
-      {/* Main Content Area without left sidebar */}
-      <main className="pref-container">
-        <div className="pref-breadcrumb">
-          <button
-            type="button"
-            className="pref-back-btn"
-            onClick={() => {
-              if (window.history.length > 1) {
-                window.history.back();
-              } else {
-                window.location.assign('/');
-              }
-            }}
-          >
-            <ArrowLeft size={15} />
-            <span>Back to Noetix</span>
-          </button>
-        </div>
-
-        {/* Header Title & Sync Pill */}
-        <div className="pref-header">
-          <div>
-            <div className="pref-eyebrow">
-              <Sliders size={14} />
-              <span>System Configuration</span>
-            </div>
-            <h1 className="pref-title">Settings</h1>
-            <p className="pref-subtitle">
-              Manage your default capture behaviors, knowledge export formats, and data privacy controls.
+      <div className="pref-layout">
+        {/* Main content */}
+        <main className="pref-main">
+          <div className="pref-page-header">
+            <h1>{isWelcome ? 'Set up Noetix' : 'Settings'}</h1>
+            <p>
+              {isWelcome
+                ? 'A few defaults to get you started. You can change any of them later.'
+                : 'Manage how Noetix writes, what it opens, and how your data is handled.'}
             </p>
           </div>
 
-          <div className="pref-sync-pill">
-            <span className="pref-pulse-dot">
-              <span className="pref-pulse-ring" />
-              <span className="pref-pulse-core" />
-            </span>
-            <span className="pref-sync-status">Cloud sync active</span>
-            <span className="pref-sync-time">Just now</span>
-          </div>
-        </div>
-
-        {/* Settings Sections */}
-        <div className="pref-sections">
-          {/* SECTION 1: General Preferences */}
-          <section>
-            <div className="pref-section-head">
-              <span className="pref-section-badge">01</span>
-              <div className="pref-section-info">
-                <h2>General Preferences</h2>
-                <p>Workspace behaviors, video automations, and synthesis depth.</p>
-              </div>
-            </div>
-
-            <div className="pref-card">
-              {/* Auto-open on YouTube */}
-              <div className="pref-row">
-                <div className="pref-row-left">
-                  <div className="pref-row-icon blue">
-                    <Video size={18} />
-                  </div>
-                  <div className="pref-row-text">
-                    <h3>Auto-open on YouTube</h3>
-                    <p>Launch the sidebar panel automatically when navigating to any supported video.</p>
-                  </div>
-                </div>
-                <label className="pref-switch" aria-label="Auto-open on YouTube">
-                  <input
-                    type="checkbox"
-                    checked={preferences.auto_open_youtube}
-                    disabled={loading}
-                    onChange={(e) => updatePreference('auto_open_youtube', e.target.checked)}
-                  />
-                  <span className="pref-slider" />
-                </label>
-              </div>
-
-              {/* Default Workspace Tab */}
-              <div className="pref-row">
-                <div className="pref-row-left">
-                  <div className="pref-row-icon">
-                    <Sliders size={18} />
-                  </div>
-                  <div className="pref-row-text">
-                    <h3>Default Workspace Tab</h3>
-                    <p>Select which view is initially focused upon side-panel initialization.</p>
-                  </div>
-                </div>
-                <div className="pref-segmented" role="radiogroup" aria-label="Default Workspace Tab">
-                  {(['summary', 'transcript', 'notes', 'chat'] as DefaultTab[]).map((tab) => (
-                    <button
-                      key={tab}
-                      type="button"
-                      role="radio"
-                      aria-checked={preferences.default_tab === tab}
-                      className={`pref-segment-btn${preferences.default_tab === tab ? ' active' : ''}`}
-                      onClick={() => updatePreference('default_tab', tab)}
-                    >
-                      {tab.charAt(0).toUpperCase() + tab.slice(1)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* AI Synthesis Depth */}
-              <div className="pref-row-col">
-                <div className="pref-row-left">
-                  <div className="pref-row-icon blue">
-                    <Sparkles size={18} />
-                  </div>
-                  <div className="pref-row-text">
-                    <h3>AI Synthesis Depth</h3>
-                    <p>Choose the baseline density for automated page &amp; video breakdowns.</p>
-                  </div>
-                </div>
-                <div className="pref-depth-grid" role="radiogroup" aria-label="AI Synthesis Depth">
-                  {summaryStyles.map(({ id, title, description, badge, icon: Icon }) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="radio"
-                      aria-checked={preferences.default_summary_type === id}
-                      className={`pref-depth-card${preferences.default_summary_type === id ? ' active' : ''}`}
-                      onClick={() => updatePreference('default_summary_type', id)}
-                    >
-                      <div className="pref-depth-top">
-                        <span className="pref-depth-icon">
-                          <Icon size={16} />
-                        </span>
-                        <span className="pref-depth-badge">{badge}</span>
-                      </div>
-                      <div>
-                        <h4 className="pref-depth-title">{title}</h4>
-                        <p className="pref-depth-desc">{description}</p>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Output Language */}
-              <div className="pref-row has-dropdown">
-                <div className="pref-row-left">
-                  <div className="pref-row-icon">
-                    <Languages size={18} />
-                  </div>
-                  <div className="pref-row-text">
-                    <h3>Output Language</h3>
-                    <p>Summaries, notes, and chat replies use this language.</p>
-                  </div>
-                </div>
-                <AnimatedSelect
-                  label="Output language"
-                  value={preferences.language}
-                  disabled={loading}
-                  options={languageOptions}
-                  onChange={(lang) => updatePreference('language', lang)}
-                />
-              </div>
-            </div>
-          </section>
-
-          {/* SECTION 2: Export & Knowledge Base */}
-          <section>
-            <div className="pref-section-head">
-              <span className="pref-section-badge">02</span>
-              <div className="pref-section-info">
-                <h2>Export &amp; Knowledge Base</h2>
-                <p>Configure external destinations and sync targets for your captures.</p>
-              </div>
-            </div>
-
-            <div className="pref-card">
-              {/* Obsidian Configuration */}
-              <div className="pref-obsidian-subcard">
-                <div className="pref-row-left" style={{ marginBottom: 14 }}>
-                  <div className="pref-row-icon purple">
-                    <Folder size={18} />
-                  </div>
-                  <div className="pref-row-text">
-                    <h3>Obsidian Vault Configuration</h3>
-                    <p>Direct filesystem synchronization for local-first knowledge management.</p>
-                  </div>
-                </div>
-
-                {/* Target Folder Path */}
+          <div className="pref-sections">
+            {/* ── 01: Summaries ─────────────────────────── */}
+            <section id="summaries" className="pref-section">
+              <div className="pref-section-head">
+                <span className="pref-section-icon purple"><Sparkles size={15} /></span>
                 <div>
-                  <label htmlFor="obsidian-path" className="pref-row-text" style={{ display: 'block', marginBottom: 2 }}>
-                    <h3 style={{ fontSize: 13 }}>Target Folder Path in Vault</h3>
-                  </label>
-                  <div className="pref-input-wrapper">
-                    <Folder size={16} className="pref-input-icon" />
-                    <input
-                      id="obsidian-path"
-                      type="text"
-                      className="pref-input"
-                      value={preferences.obsidian_vault_path}
-                      disabled={loading}
-                      placeholder="Knowledge/Noetix-Sync"
-                      onChange={(e) => updatePreference('obsidian_vault_path', e.target.value)}
-                    />
+                  <h2>Summaries</h2>
+                  <p>How Noetix writes, and the language it writes in.</p>
+                </div>
+              </div>
+
+              <div className="pref-panel">
+                <div className="pref-row has-dropdown">
+                  <div className="pref-row-left">
+                    <div className="pref-row-icon">
+                      <Languages size={16} />
+                    </div>
+                    <div className="pref-row-text">
+                      <h3>Output language</h3>
+                      <p>Summaries, notes, and chat replies use this language.</p>
+                    </div>
                   </div>
-                  <span className="pref-input-hint">Relative to your Obsidian Vault root directory.</span>
+                  <AnimatedSelect
+                    label="Output language"
+                    value={preferences.language}
+                    disabled={loading}
+                    options={languageOptions}
+                    onChange={(lang) => updatePreference('language', lang)}
+                  />
                 </div>
 
-                {/* Checkboxes */}
-                <div className="pref-checkbox-list">
-                  <label className="pref-checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={preferences.obsidian_timestamps}
-                      disabled={loading}
-                      onChange={(e) => updatePreference('obsidian_timestamps', e.target.checked)}
-                    />
-                    <span>
-                      Clickable video timestamps in notes
-                      <small>Generates deep links that seek video playback position directly.</small>
-                    </span>
-                  </label>
-
-                  <label className="pref-checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={preferences.obsidian_metadata}
-                      disabled={loading}
-                      onChange={(e) => updatePreference('obsidian_metadata', e.target.checked)}
-                    />
-                    <span>
-                      Embed source URL and capture metadata
-                      <small>Includes frontmatter YAML properties, channel name, and capture dates.</small>
-                    </span>
-                  </label>
-                </div>
-
-                {/* Tagging Convention */}
-                <div style={{ marginTop: 18 }}>
-                  <span className="pref-row-text">
-                    <h3 style={{ fontSize: 13 }}>Tagging Convention Style</h3>
-                  </span>
-                  <div className="pref-tag-options">
-                    {(
-                      [
-                        { id: 'camelCase', label: '#CamelCaseTags' },
-                        { id: 'hyphenated', label: '#hyphenated-tags' },
-                        { id: 'spaced', label: '#spaced tags' },
-                      ] as { id: TagStyle; label: string }[]
-                    ).map(({ id, label }) => (
+                <div className="pref-row-col">
+                  <div className="pref-row-left">
+                    <div className="pref-row-icon blue">
+                      <Video size={16} />
+                    </div>
+                    <div className="pref-row-text">
+                      <h3>YouTube videos</h3>
+                      <p>Default depth for a video summary.</p>
+                    </div>
+                  </div>
+                  <div className="pref-depth-grid" role="radiogroup" aria-label="Summary style for YouTube videos">
+                    {videoSummaryStyles.map(({ id, title, description, badge, icon: Icon }) => (
                       <button
                         key={id}
                         type="button"
-                        className={`pref-tag-pill${preferences.obsidian_tag_style === id ? ' active' : ''}`}
-                        onClick={() => updatePreference('obsidian_tag_style', id)}
+                        role="radio"
+                        aria-checked={preferences.video_summary_type === id}
+                        disabled={loading}
+                        className={`pref-depth-card${preferences.video_summary_type === id ? ' active' : ''}`}
+                        onClick={() => updatePreference('video_summary_type', id)}
                       >
-                        {label}
+                        <div className="pref-depth-top">
+                          <span className="pref-depth-icon"><Icon size={14} /></span>
+                          <span className="pref-depth-badge">{badge}</span>
+                        </div>
+                        <div>
+                          <h4 className="pref-depth-title">{title}</h4>
+                          <p className="pref-depth-desc">{description}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pref-row-col">
+                  <div className="pref-row-left">
+                    <div className="pref-row-icon">
+                      <FileText size={16} />
+                    </div>
+                    <div className="pref-row-text">
+                      <h3>Web pages</h3>
+                      <p>Articles have no timestamps, so they get their own styles.</p>
+                    </div>
+                  </div>
+                  <div className="pref-depth-grid is-two-up" role="radiogroup" aria-label="Summary style for web pages">
+                    {webpageSummaryStyles.map(({ id, title, description, badge, icon: Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="radio"
+                        aria-checked={preferences.webpage_summary_type === id}
+                        disabled={loading}
+                        className={`pref-depth-card${preferences.webpage_summary_type === id ? ' active' : ''}`}
+                        onClick={() => updatePreference('webpage_summary_type', id)}
+                      >
+                        <div className="pref-depth-top">
+                          <span className="pref-depth-icon"><Icon size={14} /></span>
+                          <span className="pref-depth-badge">{badge}</span>
+                        </div>
+                        <div>
+                          <h4 className="pref-depth-title">{title}</h4>
+                          <p className="pref-depth-desc">{description}</p>
+                        </div>
                       </button>
                     ))}
                   </div>
                 </div>
               </div>
+            </section>
 
-              {/* Notion Configuration */}
-              <div className="pref-notion-card" style={{ borderTop: '1px solid #f0ede8' }}>
-                <div className="pref-notion-header">
-                  <div className="pref-notion-brand">
-                    <div className="pref-notion-logo">N</div>
+            {/* ── 02: Workspace ─────────────────────────── */}
+            <section id="workspace" className="pref-section">
+              <div className="pref-section-head">
+                <span className="pref-section-icon blue"><Sliders size={15} /></span>
+                <div>
+                  <h2>Workspace</h2>
+                  <p>How the side panel opens and what it shows first.</p>
+                </div>
+              </div>
+
+              <div className="pref-panel">
+                <div className="pref-row">
+                  <div className="pref-row-left">
+                    <div className="pref-row-icon blue">
+                      <Video size={16} />
+                    </div>
                     <div className="pref-row-text">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <h3>Notion Workspace Configuration</h3>
-                        {notionInfo.connected && (
-                          <span className="pref-badge-connected">
-                            <span className="pref-badge-connected-dot" /> Connected
-                          </span>
-                        )}
-                      </div>
-                      <p>
-                        {notionInfo.connected
-                          ? `Connected to ${notionInfo.workspace_name || 'Notion Workspace'}. Sync structured notes and summaries directly to your pages.`
-                          : 'Connect your Notion account to export structured summaries, key takeaways, and notes directly to your workspace.'}
-                      </p>
+                      <h3>Auto-open on YouTube</h3>
+                      <p>Launch the sidebar automatically when you navigate to a supported video.</p>
                     </div>
                   </div>
-
-                  {notionInfo.connected ? (
-                    <button type="button" className="pref-btn-disconnect" onClick={() => void handleDisconnectNotion()}>
-                      Disconnect
-                    </button>
-                  ) : (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <button
-                        type="button"
-                        className="pref-btn-clear-cache"
-                        onClick={() => void fetchNotionStatus()}
-                        title="Check connection status"
-                      >
-                        <RefreshCw size={12} /> Check status
-                      </button>
-                      <button type="button" className="pref-btn-connect" onClick={() => void handleConnectNotion()}>
-                        Connect Notion
-                      </button>
-                    </div>
-                  )}
+                  <label className="pref-switch" aria-label="Auto-open on YouTube">
+                    <input
+                      type="checkbox"
+                      checked={preferences.auto_open_youtube}
+                      disabled={loading}
+                      onChange={(e) => updatePreference('auto_open_youtube', e.target.checked)}
+                    />
+                    <span className="pref-slider" />
+                  </label>
                 </div>
 
-                {/* Notion Target Page Selector */}
-                {notionInfo.connected && (
-                  <div style={{ marginTop: 14 }}>
-                    <label className="pref-row-text" style={{ display: 'block', marginBottom: 6 }}>
-                      <h3 style={{ fontSize: 13 }}>Target Export Page</h3>
-                    </label>
-                    {loadingPages ? (
-                      <span style={{ fontSize: 12, color: '#737686' }}>Loading your Notion pages...</span>
-                    ) : notionPages.length > 0 ? (
-                      <AnimatedSelect
-                        label="Target Export Page"
-                        value={notionInfo.target_page_id || notionPages[0].id}
-                        options={notionPages.map((page) => ({
-                          value: page.id,
-                          label: page.title || 'Untitled Page',
-                        }))}
-                        onChange={(pageId) => void handleSetNotionTarget(pageId)}
-                      />
-                    ) : (
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 14px', background: '#f6f3ee', borderRadius: 8, border: '1px solid #e5e2dd' }}>
-                        <span style={{ fontSize: 13, color: '#1c1c19', fontWeight: 500 }}>
-                          {notionInfo.target_page_name ? `Destination: ${notionInfo.target_page_name}` : 'No destination page selected'}
-                        </span>
-                        <button
-                          type="button"
-                          className="pref-btn-clear-cache"
-                          onClick={() => void fetchNotionPages()}
-                          style={{ padding: '4px 10px' }}
-                        >
-                          <RefreshCw size={12} /> Select destination page
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
-
-          {/* SECTION 3: Privacy & AI Data Control */}
-          <section>
-            <div className="pref-section-head">
-              <span className="pref-section-badge">03</span>
-              <div className="pref-section-info">
-                <h2>Privacy &amp; AI Data Control</h2>
-                <p>Manage local memory storage and review how your data interacts with models.</p>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {/* Strict Isolation Principle Card */}
-              <div className="pref-isolation-card">
-                <div className="pref-isolation-icon">
-                  <Shield size={20} />
-                </div>
-                <div className="pref-isolation-text">
-                  <h3>Strict Isolation Principle</h3>
-                  <p>
-                    Noetix processes your captured content using isolated inference pipelines. None of your video transcripts,
-                    personal notes, or reading habits are ever used to train public foundational AI models.
-                  </p>
-                </div>
-              </div>
-
-              {/* Data & AI Controls Card */}
-              <div className="pref-card">
-                {/* Local Client Cache */}
                 <div className="pref-row">
                   <div className="pref-row-left">
                     <div className="pref-row-icon">
-                      <HardDrive size={18} />
+                      <Sliders size={16} />
                     </div>
                     <div className="pref-row-text">
-                      <h3>Local Client Cache</h3>
-                      <p>Stored embeddings, cached transcripts, and offline temporary states on this machine.</p>
+                      <h3>Default tab</h3>
+                      <p>The view shown first when the panel opens.</p>
                     </div>
                   </div>
-                  <div className="pref-cache-action">
-                    <span className="pref-cache-size">{cacheSize}</span>
-                    <button
-                      type="button"
-                      className="pref-btn-clear-cache"
-                      disabled={clearingCache}
-                      onClick={() => handleClearCache()}
-                    >
-                      <RotateCcw size={13} />
-                      {clearingCache ? 'Clearing...' : 'Clear Local Cache'}
-                    </button>
+                  <div className="pref-segmented" role="radiogroup" aria-label="Default tab">
+                    {(['summary', 'transcript', 'notes', 'chat'] as DefaultTab[]).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        role="radio"
+                        aria-checked={preferences.default_tab === tab}
+                        className={`pref-segment-btn${preferences.default_tab === tab ? ' active' : ''}`}
+                        onClick={() => updatePreference('default_tab', tab)}
+                      >
+                        {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
-            </div>
-          </section>
-        </div>
+            </section>
 
-        {/* Account Info Footer */}
-        <div className="pref-account-card">
-          <div className="pref-account-info">
-            <strong>{session.user.email}</strong>
-            <span>Signed in to Noetix • Preferences follow your account across devices</span>
+            {/* ── 03: Integrations ──────────────────────── */}
+            <section id="integrations" className="pref-section">
+              <div className="pref-section-head">
+                <span className="pref-section-icon amber"><Zap size={15} /></span>
+                <div>
+                  <h2>Integrations</h2>
+                  <p>Connect a workspace to export summaries and notes directly.</p>
+                </div>
+              </div>
+
+              <div className="pref-panel">
+                <div className="pref-notion-row">
+                  <div className="pref-notion-left">
+                    <div className="pref-notion-logo">N</div>
+                    <div className="pref-notion-info">
+                      <div className="pref-notion-title-row">
+                        <span className="pref-notion-name">Notion</span>
+                        {notionInfo.connected && (
+                          <span className="pref-badge-connected">
+                            <span className="pref-badge-dot" />
+                            Connected
+                          </span>
+                        )}
+                      </div>
+                      <p className="pref-notion-desc">
+                        {notionInfo.connected
+                          ? `Exporting to ${notionInfo.workspace_name || 'your workspace'}. Noetix creates a Noetix/ page automatically.`
+                          : 'Export summaries, highlights and notes straight to your Notion workspace.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="pref-notion-actions">
+                    {notionInfo.connected ? (
+                      <button type="button" className="pref-btn-disconnect" onClick={() => void handleDisconnectNotion()}>
+                        Disconnect
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="pref-btn-icon"
+                          onClick={() => void fetchNotionStatus()}
+                          title="Check connection status"
+                        >
+                          <RefreshCw size={13} />
+                        </button>
+                        <button type="button" className="pref-btn-connect" onClick={() => void handleConnectNotion()}>
+                          Connect Notion
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                {notionInfo.connected && (
+                  <div className="pref-notion-path">
+                    Exports go to <code>Noetix / YouTube · Web Pages / &lt;title&gt;</code>, created on first export.
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* ── 04: Privacy & data ────────────────────── */}
+            <section id="privacy" className="pref-section">
+              <div className="pref-section-head">
+                <span className="pref-section-icon green"><Shield size={15} /></span>
+                <div>
+                  <h2>Privacy &amp; Data</h2>
+                  <p>What stays on this device and how your content is handled.</p>
+                </div>
+              </div>
+
+              <div className="pref-privacy-stack">
+                <div className="pref-isolation-card">
+                  <div className="pref-isolation-icon">
+                    <Shield size={18} />
+                  </div>
+                  <div className="pref-isolation-body">
+                    <h3>Strict Isolation Principle</h3>
+                    <p>
+                      Your video transcripts, notes, and reading habits are never used to train public AI models.
+                      Content is processed in isolated inference pipelines and never shared.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pref-panel">
+                  <div className="pref-row">
+                    <div className="pref-row-left">
+                      <div className="pref-row-icon">
+                        <HardDrive size={16} />
+                      </div>
+                      <div className="pref-row-text">
+                        <h3>Local cache</h3>
+                        <p>Cached transcripts and offline data stored on this device.</p>
+                      </div>
+                    </div>
+                    <div className="pref-cache-action">
+                      <span className="pref-cache-size">{cacheSize}</span>
+                      <button
+                        type="button"
+                        className="pref-btn-ghost"
+                        disabled={clearingCache}
+                        onClick={() => handleClearCache()}
+                      >
+                        <RotateCcw size={12} />
+                        {clearingCache ? 'Clearing…' : 'Clear'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
           </div>
-          <div className="pref-account-actions">
+
+          {/* Account footer */}
+          <footer className="pref-account-footer">
+            <div className="pref-account-info">
+              <strong>{session.user.email}</strong>
+              <span>Preferences sync across your devices</span>
+            </div>
             <a href="/account/billing" className="pref-account-link">
               Account &amp; Plans
             </a>
-            <button
-              type="button"
-              className="pref-btn-signout"
-              onClick={async () => {
-                await supabase.auth.signOut();
-                window.location.assign('/');
-              }}
-            >
-              <LogOut size={14} />
-              Sign out
-            </button>
-          </div>
-        </div>
-      </main>
+          </footer>
+        </main>
+      </div>
 
-      {/* Floating Bottom Action Bar */}
-      <aside className="pref-floating-bar" aria-label="Preference Actions">
-        <div className={`pref-floating-status${!dirty ? ' saved' : ''}`}>
+      {/* Floating save bar */}
+      <div className="pref-bar" aria-label="Save preferences">
+        <div className={`pref-bar-status${!dirty ? ' saved' : ''}`}>
           {dirty ? (
             <>
-              <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#2563eb' }} />
-              <span>Unsaved changes in workspace preferences</span>
+              <span className="pref-bar-dot" />
+              Unsaved changes
             </>
           ) : (
             <>
-              <Check size={16} />
-              <span>All changes saved automatically to cloud</span>
+              <Check size={13} />
+              All changes saved
             </>
           )}
         </div>
-
-        <div className="pref-floating-actions">
+        <div className="pref-bar-actions">
           <button
             type="button"
-            className="pref-btn-restore"
+            className="pref-btn-ghost"
             disabled={loading || saving}
             onClick={() => handleRestoreDefaults()}
           >
-            <RotateCcw size={14} />
-            Restore Defaults
+            <RotateCcw size={12} />
+            Restore defaults
           </button>
           <button
             type="button"
-            className="pref-btn-sync"
+            className="pref-btn-save"
             disabled={loading || saving || !dirty}
             onClick={() => void handleSave()}
           >
             {saving ? (
-              <RefreshCw size={14} className="animate-spin" />
+              <RefreshCw size={13} className="spin" />
             ) : (
-              <Save size={14} />
+              <Save size={13} />
             )}
-            {saving ? 'Saving...' : 'Save'}
+            {saving ? 'Saving…' : 'Save changes'}
           </button>
         </div>
-      </aside>
+      </div>
     </div>
   );
 }

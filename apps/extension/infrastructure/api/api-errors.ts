@@ -1,19 +1,50 @@
-/** Error raised for a non-success backend response, carrying the HTTP status. */
+import { isModelRejection, publishModelRejected } from './credit-events';
+
+/** Error raised for a non-success backend response, carrying the HTTP status and, when sent, the stable error code. */
 export class ApiRequestError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+    /** For `model_not_in_plan`: the plan id that includes the model. */
+    readonly requiredPlan?: string,
+  ) {
     super(message);
     this.name = 'ApiRequestError';
   }
 }
 
-type ApiErrorBody = { detail?: unknown; error?: { message?: unknown; code?: unknown } };
+/** Refusals that mean "this needs a different plan or more credits" rather than "something broke". */
+const BILLING_STATUS = {
+  insufficient_credits: 402,
+  premium_cap_reached: 402,
+  model_not_in_plan: 403,
+  plan_limit_reached: 402,
+  feature_not_in_plan: 403,
+} as const;
+
+export type BillingErrorCode = keyof typeof BILLING_STATUS;
+
+export const billingStatusForCode = (code: unknown): number | undefined =>
+  typeof code === 'string' && code in BILLING_STATUS ? BILLING_STATUS[code as BillingErrorCode] : undefined;
+
+/** The billing code of an error, or null for any other failure. */
+export function billingErrorCode(error: unknown): BillingErrorCode | null {
+  const code = error instanceof ApiRequestError ? error.code : undefined;
+  return billingStatusForCode(code) ? code as BillingErrorCode : null;
+}
+
+type ApiErrorBody = { detail?: unknown; error?: { message?: unknown; code?: unknown; required_plan?: unknown } };
 
 /** Extracts the backend's error message (`detail` or `error.message`) from a response. */
 export async function readApiError(response: Response, fallback: string): Promise<ApiRequestError> {
   const body = await response.json().catch(() => null) as ApiErrorBody | null;
   const detail = typeof body?.detail === 'string' ? body.detail : undefined;
   const message = typeof body?.error?.message === 'string' ? body.error.message : undefined;
-  return new ApiRequestError(detail || message || `${fallback} (${response.status}).`, response.status);
+  const code = typeof body?.error?.code === 'string' ? body.error.code : undefined;
+  const requiredPlan = typeof body?.error?.required_plan === 'string' ? body.error.required_plan : undefined;
+  if (isModelRejection(code)) publishModelRejected();
+  return new ApiRequestError(detail || message || `${fallback} (${response.status}).`, response.status, code, requiredPlan);
 }
 
 /** Parses a JSON body, throwing the backend error for non-2xx responses. */

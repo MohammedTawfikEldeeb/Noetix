@@ -153,3 +153,5 @@
   ::view-transition-new(root),
   .route-transition{animation:none!important}
 }
+
+.billing-current .billing-credits{margin-top:10px;color:#4a4b46}.billing-current .billing-credits strong{color:#1c1c19;font-weight:650}

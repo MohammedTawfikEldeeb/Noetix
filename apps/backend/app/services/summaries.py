@@ -1,10 +1,13 @@
 from collections.abc import AsyncIterator
 import json
+import logging
 import re
 
 from app.schemas.summaries import CreateSummaryRequest
 from app.services.llm.factory import get_llm_provider
 from app.services.language import output_language_instruction
+
+logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """You are Noetix, an accurate video learning assistant. Create an extensive, useful study summary using only claims supported by the supplied transcript. Never invent facts, examples, chapter titles, or timestamps. Write in the transcript's language.
 
@@ -29,7 +32,7 @@ SUMMARY_STYLE_INSTRUCTIONS = {
 }
 
 
-async def stream_video_summary(request: CreateSummaryRequest, output_language: str | None = None) -> AsyncIterator[str]:
+async def stream_video_summary(request: CreateSummaryRequest, output_language: str | None = None, llm=None) -> AsyncIterator[str]:
     transcript_text = "\n".join(
         f"[{int(segment.start_seconds // 60):02d}:{int(segment.start_seconds % 60):02d}] {segment.text}"
         for segment in request.transcript
@@ -46,11 +49,11 @@ async def stream_video_summary(request: CreateSummaryRequest, output_language: s
         {"role": "system", "content": system_prompt + output_language_instruction(output_language)},
         {"role": "user", "content": f"Video title: {request.video_title}\nVideo URL: {request.source_url}\n\nTranscript:\n{transcript_text}"},
     ]
-    async for text in get_llm_provider().stream_chat(messages):
+    async for text in (llm or get_llm_provider()).stream_chat(messages):
         yield text
 
 
-async def stream_webpage_summary(title: str, url: str, source_text: str, output_language: str | None = None, *, selected: bool = False) -> AsyncIterator[str]:
+async def stream_webpage_summary(title: str, url: str, source_text: str, output_language: str | None = None, *, selected: bool = False, llm=None) -> AsyncIterator[str]:
     if not source_text.strip():
         raise ValueError("There is no readable page text to summarize.")
     if len(source_text) > 120_000:
@@ -67,11 +70,11 @@ async def stream_webpage_summary(title: str, url: str, source_text: str, output_
         {"role": "system", "content": system},
         {"role": "user", "content": f"Summarize {target}.\nPage title: {title}\nPage URL: {url}\n\nSource text:\n{source_text}"},
     ]
-    async for text in get_llm_provider().stream_chat(messages):
+    async for text in (llm or get_llm_provider()).stream_chat(messages):
         yield text
 
 
-async def stream_webpage_summary_style(title: str, url: str, source_text: str, summary_type: str, output_language: str | None = None, *, selected: bool = False) -> AsyncIterator[str]:
+async def stream_webpage_summary_style(title: str, url: str, source_text: str, summary_type: str, output_language: str | None = None, *, selected: bool = False, llm=None) -> AsyncIterator[str]:
     if summary_type == "detailed":
         async for text in stream_webpage_summary(title, url, source_text, output_language, selected=selected):
             yield text
@@ -88,11 +91,11 @@ async def stream_webpage_summary_style(title: str, url: str, source_text: str, s
         {"role": "system", "content": system},
         {"role": "user", "content": f"Summarize {target}.\nPage title: {title}\nPage URL: {url}\n\nSource text:\n{source_text}"},
     ]
-    async for text in get_llm_provider().stream_chat(messages):
+    async for text in (llm or get_llm_provider()).stream_chat(messages):
         yield text
 
 
-async def suggest_video_questions(video_title: str, transcript: list[dict[str, object]], output_language: str | None = None) -> list[dict[str, str]]:
+async def suggest_video_questions(video_title: str, transcript: list[dict[str, object]], output_language: str | None = None, llm=None) -> list[dict[str, str]]:
     transcript_text = "\n".join(str(segment.get("text", "")).strip() for segment in transcript if segment.get("text"))
     if not transcript_text.strip():
         transcript_text = video_title or "Video Content"
@@ -125,7 +128,7 @@ async def suggest_video_questions(video_title: str, transcript: list[dict[str, o
     ]
     response_parts: list[str] = []
     try:
-        async for part in get_llm_provider().stream_chat(messages):
+        async for part in (llm or get_llm_provider()).stream_chat(messages):
             response_parts.append(part)
     except Exception as exc:
         logger.warning("summaries.questions_stream_failed", extra={"error": str(exc)})

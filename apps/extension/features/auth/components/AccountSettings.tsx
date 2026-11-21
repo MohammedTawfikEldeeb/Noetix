@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Check, ExternalLink, Languages, LogOut, RefreshCw, Settings2, X } from 'lucide-react';
-import { authenticatedFetch, supabase } from '../services/auth.service';
+import { Bot, Check, ExternalLink, Languages, LogOut, Settings2, X } from 'lucide-react';
+import { supabase } from '../services/auth.service';
+import { noetixWebBase } from '../services/web-app';
+import { CreditMeter } from '../../models/components/CreditMeter';
+import { ModelSelect } from '../../models/components/ModelSelect';
+import { useModelPicker } from '../../models/hooks/useModelPicker';
 import {
-  getAuthMeProfile,
-  getCachedProfileSync,
-  updateCachedNotionTarget,
+  fetchNotionConnection,
+  fetchPreferences,
+  getCachedNotionSync,
   updatePreferences,
 } from '../../preferences/services/preferences.service';
 import { LanguageSelect } from '../../preferences/components/LanguageSelect';
@@ -14,11 +18,8 @@ import type { OutputLanguage } from '../../preferences/types/preferences.types';
 type NotionState = {
   connected: boolean;
   workspace_name?: string;
-  target_page_id?: string | null;
-  target_page_name?: string | null;
 };
 
-type NotionPage = { id: string; title: string; url?: string };
 const webAppUrl = ((import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || 'https://noetix.app').replace(/\/$/, '');
 
 async function readError(response: Response) {
@@ -39,23 +40,17 @@ export function AccountSettings({
   onClose: () => void;
   onOutputLanguageChange: (language: string) => void;
 }) {
-  const cachedProfile = userId ? getCachedProfileSync(userId) : null;
-  const initialNotion = cachedProfile?.integrations?.notion;
+  const initialNotion = userId ? getCachedNotionSync(userId) : null;
 
   const [notion, setNotion] = useState<NotionState>(() => ({
     connected: Boolean(initialNotion?.connected),
     workspace_name: initialNotion?.workspace_name || undefined,
-    target_page_id: initialNotion?.target_page_id || null,
-    target_page_name: initialNotion?.target_page_name || null,
   }));
-  const [pages, setPages] = useState<NotionPage[]>(() => initialNotion?.pages || []);
-  const [loading, setLoading] = useState(false);
-  const [savingTarget, setSavingTarget] = useState(false);
-  const [targetId, setTargetId] = useState<string>(initialNotion?.target_page_id || '');
   const [outputLanguage, setOutputLanguage] = useState(initialOutputLanguage);
   const [languageSaving, setLanguageSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { catalog, billing, selected: aiModel, error: modelError, locked: lockedModel, choose, showLocked } = useModelPicker(apiBase, userId);
 
   useEffect(() => {
     setOutputLanguage(initialOutputLanguage);
@@ -63,72 +58,13 @@ export function AccountSettings({
 
   useEffect(() => {
     if (!userId) return;
-    void getAuthMeProfile(apiBase, userId).then((profile) => {
-      const notionInfo = profile.integrations?.notion;
-      if (notionInfo) {
-        setNotion({
-          connected: Boolean(notionInfo.connected),
-          workspace_name: notionInfo.workspace_name || undefined,
-          target_page_id: notionInfo.target_page_id || null,
-          target_page_name: notionInfo.target_page_name || null,
-        });
-        if (notionInfo.pages) setPages(notionInfo.pages);
-        if (notionInfo.target_page_id) setTargetId(notionInfo.target_page_id);
-      }
-      if (profile.preferences?.language) {
-        setOutputLanguage(profile.preferences.language);
-      }
+    void fetchPreferences(apiBase, userId).then((preferences) => {
+      if (preferences.language) setOutputLanguage(preferences.language);
+    }).catch(() => undefined);
+    void fetchNotionConnection(apiBase, userId).then((notionInfo) => {
+      setNotion({ connected: Boolean(notionInfo.connected), workspace_name: notionInfo.workspace_name || undefined });
     }).catch(() => undefined);
   }, [apiBase, userId]);
-
-  async function handleRefreshPages() {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await authenticatedFetch(apiBase, '/integrations/notion/pages');
-      if (!response.ok) throw new Error(await readError(response));
-      const data = (await response.json()) as { pages: NotionPage[] };
-      setPages(data.pages);
-      setSavedMessage('Pages refreshed.');
-      setTimeout(() => setSavedMessage(null), 2500);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not refresh pages.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleSelectPage(pageId: string) {
-    setTargetId(pageId);
-    if (!pageId) return;
-    const selectedPage = pages.find((page) => page.id === pageId);
-    setSavingTarget(true);
-    setError(null);
-    try {
-      const response = await authenticatedFetch(apiBase, '/integrations/notion/target', {
-        method: 'PUT',
-        body: JSON.stringify({
-          target_page_id: pageId,
-          target_page_name: selectedPage?.title || null,
-        }),
-      });
-      if (!response.ok) throw new Error(await readError(response));
-      setNotion((prev) => ({
-        ...prev,
-        target_page_id: pageId,
-        target_page_name: selectedPage?.title || null,
-      }));
-      if (userId) {
-        await updateCachedNotionTarget(userId, pageId, selectedPage?.title || '');
-      }
-      setSavedMessage('Target page saved.');
-      setTimeout(() => setSavedMessage(null), 2500);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update target page.');
-    } finally {
-      setSavingTarget(false);
-    }
-  }
 
   async function handleLanguageSelect(code: string) {
     const previous = outputLanguage;
@@ -150,6 +86,14 @@ export function AccountSettings({
     }
   }
 
+  async function handleModelSelect(value: string) {
+    setError(null);
+    if (await choose(value)) {
+      setSavedMessage('AI model updated.');
+      setTimeout(() => setSavedMessage(null), 2500);
+    }
+  }
+
   return (
     <div className="account-settings-drawer" role="dialog" aria-modal="true" aria-label="Account Settings">
       <div className="settings-header">
@@ -164,7 +108,35 @@ export function AccountSettings({
 
       <div className="settings-body">
         {savedMessage && <p className="settings-notice success">{savedMessage}</p>}
-        {error && <p className="settings-notice error">{error}</p>}
+        {(error || modelError) && <p className="settings-notice error">{error || modelError}</p>}
+
+        {catalog && catalog.models.length > 0 && (
+          <section className="settings-section">
+            <div className="section-title-group">
+              <Bot size={15} />
+              <h3>AI Model</h3>
+              <span className="plan-pill">{billing?.plan.name ?? catalog.plan.name}</span>
+            </div>
+            <p className="section-description">
+              Choose the model behind summaries, chat and notes. More capable models use more credits.
+            </p>
+            <div className="language-selector-wrap">
+              <ModelSelect
+                catalog={catalog}
+                value={aiModel}
+                onChange={(value) => void handleModelSelect(value)}
+                onLockedChoose={showLocked}
+              />
+            </div>
+            {lockedModel && (
+              <p className="settings-notice upgrade" role="status">
+                {lockedModel.name} {lockedModel.plan ? `is included in the ${lockedModel.plan} plan.` : 'is not included in your plan.'}{' '}
+                <a href={`${noetixWebBase}/pricing`} target="_blank" rel="noreferrer">See plans</a>
+              </p>
+            )}
+            {billing && <CreditMeter billing={billing} canUpgrade={catalog.models.some((model) => model.locked)} />}
+          </section>
+        )}
 
         <section className="settings-section">
           <div className="section-title-group">
@@ -198,38 +170,9 @@ export function AccountSettings({
                   <span className="workspace-name">{notion.workspace_name}</span>
                 )}
               </div>
-
-              <div className="target-page-group">
-                <label htmlFor="target-page-select" className="field-label">
-                  Default Target Page
-                </label>
-                <div className="select-with-refresh">
-                  <select
-                    id="target-page-select"
-                    className="settings-select"
-                    value={targetId}
-                    onChange={(e) => void handleSelectPage(e.target.value)}
-                    disabled={savingTarget || loading}
-                  >
-                    <option value="">Select a Notion page…</option>
-                    {pages.map((page) => (
-                      <option key={page.id} value={page.id}>
-                        {page.title}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="icon-action-button"
-                    onClick={() => void handleRefreshPages()}
-                    disabled={loading}
-                    title="Refresh Notion pages"
-                    aria-label="Refresh Notion pages"
-                  >
-                    <RefreshCw size={14} className={loading ? 'spinning' : ''} />
-                  </button>
-                </div>
-              </div>
+              <p className="section-description" style={{ marginTop: 4 }}>
+                Exports land in a "Noetix" page in your workspace, created automatically.
+              </p>
             </div>
           ) : (
             <div className="notion-connect-prompt">
