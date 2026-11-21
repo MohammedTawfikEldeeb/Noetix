@@ -1,7 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState, useCallback, type ReactNode } from 'react';
-import { ExternalLink, FileText, FileType2, FolderOpen, Layers, X } from 'lucide-react';
+import { ExternalLink, FileText, FileType2, FolderOpen, Layers, Lock, X } from 'lucide-react';
 import { errorMessage } from '../../../shared/utils/guards';
 import { fetchNotionConnection } from '../../preferences/services/preferences.service';
+import { fetchBillingOverview } from '../../models/services/models.service';
+import type { BillingOverview } from '../../models/types/models.types';
+import { UpgradeNotice } from '../../models/components/UpgradeNotice';
 import {
   availableKinds,
   buildExportPlan,
@@ -68,6 +71,29 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notionStatus, setNotionStatus] = useState<'unknown' | 'ready' | 'not_connected'>('unknown');
+  const [billing, setBilling] = useState<BillingOverview | null>(null);
+  const [lockedNote, setLockedNote] = useState<ExportDestination | null>(null);
+  const [errorCause, setErrorCause] = useState<unknown>(null);
+
+  useEffect(() => {
+    if (userId) void fetchBillingOverview(apiBase).then(setBilling).catch(() => undefined);
+  }, [apiBase, userId]);
+
+  // Only Obsidian and Notion are plan features; Markdown and text are always included.
+  const featureFor = (option: ExportDestination) => (option === 'obsidian' ? 'export_obsidian' : option === 'notion' ? 'export_notion' : null);
+  const lockedPlan = (option: ExportDestination) => {
+    const feature = featureFor(option);
+    if (!feature || !billing || billing.features[feature] === true) return undefined;
+    return billing.required_plans[feature]?.name ?? 'a paid plan';
+  };
+
+  // Opened straight onto a destination the plan does not include: fall back and say why.
+  useEffect(() => {
+    if (lockedPlan(destination)) {
+      setLockedNote(destination);
+      setDestination('markdown');
+    }
+  }, [billing]);
   const [waitingForNotion, setWaitingForNotion] = useState(false);
   const nameId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -119,9 +145,10 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
     const gesture = beginExportGesture(destination);
     setBusy(true);
     setError('');
+    setErrorCause(null);
     void runExport(plan, { apiBase, contentId, gesture })
       .then((result) => { onExported(result); onClose(); })
-      .catch((cause: unknown) => setError(errorMessage(cause, 'Could not export this content.')))
+      .catch((cause: unknown) => { setError(errorMessage(cause, 'Could not export this content.')); setErrorCause(cause); })
       .finally(() => setBusy(false));
   }
 
@@ -163,7 +190,12 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
                   type="button"
                   className={`export-destination${destination === option ? ' is-selected' : ''} is-${option}`}
                   aria-pressed={destination === option}
-                  onClick={() => setDestination(option)}
+                  aria-disabled={lockedPlan(option) ? true : undefined}
+                  onClick={() => {
+                    if (lockedPlan(option)) { setLockedNote(option); return; }
+                    setLockedNote(null);
+                    setDestination(option);
+                  }}
                   disabled={busy}
                 >
                   <span className="export-destination-icon">{DESTINATION_META[option].icon}</span>
@@ -171,9 +203,16 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
                     <strong>{DESTINATION_META[option].label}</strong>
                     <small>{DESTINATION_META[option].hint}</small>
                   </span>
+                  {lockedPlan(option) && <span className="export-destination-lock"><Lock size={10} aria-hidden="true" />{lockedPlan(option)}</span>}
                 </button>
               ))}
             </div>
+            {lockedNote && lockedPlan(lockedNote) && (
+              <p className="settings-notice upgrade export-lock-note" role="status">
+                {DESTINATION_META[lockedNote].label} export is included in {lockedPlan(lockedNote)} and above.{' '}
+                <a href={`${webAppUrl}/pricing`} target="_blank" rel="noreferrer">See plans</a>
+              </p>
+            )}
           </fieldset>
 
           <fieldset className="export-field">
@@ -231,6 +270,7 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
             </p>
           )}
           {error && <p className="export-error" role="alert">{error}</p>}
+          {error && <UpgradeNotice error={errorCause} signedIn={Boolean(userId)} />}
         </div>
 
         <div className="export-dialog-footer">

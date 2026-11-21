@@ -35,6 +35,10 @@ import { readCurrentVideoTime, readVideoPageContext, seekVideo } from '../servic
 import type { PanelTab } from '../types/video.types';
 import { PanelFooter } from '../../../shared/components/PanelFooter';
 import { errorMessage } from '../../../shared/utils/guards';
+import { billingErrorCode } from '../../../infrastructure/api/api-errors';
+import { UpgradeNotice } from '../../models/components/UpgradeNotice';
+import { errorAction } from '../../models/utils/error-action';
+import { ModelChip } from '../../models/components/ModelChip';
 import { containsArabic, formatTimestamp } from '../../../shared/utils/text';
 import { classifyPage, displayVideoTitle, youtubeVideoId } from '../../../shared/utils/url';
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
@@ -73,6 +77,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const [currentVideoSeconds, setCurrentVideoSeconds] = useState<number | null>(null);
   const [noteTranscriptContext, setNoteTranscriptContext] = useState('');
   const [noteError, setNoteError] = useState('');
+  const [noteCause, setNoteCause] = useState<{ message: string; cause: unknown } | null>(null);
+  const [chatCause, setChatCause] = useState<unknown>(null);
   const [aiNoteBusy, setAiNoteBusy] = useState(false);
   const [noteSaveBusy, setNoteSaveBusy] = useState(false);
   const noteDraftRef = useRef(noteDraft);
@@ -101,6 +107,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [summaryPreparing, setSummaryPreparing] = useState(false);
   const [summaryError, setSummaryError] = useState('');
+  const [summaryCause, setSummaryCause] = useState<unknown>(null);
   const [cacheStale, setCacheStale] = useState(false);
   const [cacheHydratedKey, setCacheHydratedKey] = useState('');
   const [exportRequest, setExportRequest] = useState<{ scope: ExportScope; destination?: ExportDestination; name?: string } | null>(null);
@@ -649,7 +656,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
   async function generateSummary(sourceTranscript = transcript, forceRegenerate = false) {
     if (!page || !sourceTranscript.length || summaryBusy || summaryInFlight.current) return;
     summaryInFlight.current = true;
-    setSummary(''); setSummaryError(''); setSummaryBusy(true);
+    setSummary(''); setSummaryError(''); setSummaryCause(null); setSummaryBusy(true);
     try {
       const generatedSummary = await streamVideoSummary(apiBase, {
         videoTitle: displayVideoTitle(page.title),
@@ -666,6 +673,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       }
     } catch (error) {
       setSummaryError(errorMessage(error, 'Could not generate the summary.'));
+      setSummaryCause(error);
     } finally { summaryInFlight.current = false; setSummaryBusy(false); }
   }
 
@@ -741,6 +749,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       if (noteDraftRequestKey.current === requestKey) {
         setNoteEditorOpen(true);
         setNoteError(errorMessage(error, 'Could not draft this note.'));
+        setNoteCause({ message: errorMessage(error, 'Could not draft this note.'), cause: error });
       }
     } finally { if (noteDraftRequestKey.current === requestKey) setAiNoteBusy(false); }
   }
@@ -780,7 +789,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         setEditingNoteId(null);
         setNoteEditorOpen(false);
       }
-    } catch (error) { setNoteError(errorMessage(error, 'Could not save note.')); }
+    } catch (error) { setNoteError(errorMessage(error, 'Could not save note.')); setNoteCause({ message: errorMessage(error, 'Could not save note.'), cause: error }); }
     finally { setNoteSaveBusy(false); }
   }
 
@@ -840,6 +849,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       if (videoId) void rememberAskedQuestion(session?.user.id ?? 'guest', videoId, normalizedText).catch(() => undefined);
     }
     setChatBusy(true);
+    setChatCause(null);
     setChatPrompt('');
     setChatMessages((current) => [...current, { role: 'user', body: text }]);
     try {
@@ -871,9 +881,12 @@ export function VideoPanel({ session }: { session: Session | null }) {
       }
     } catch (error) {
       setStatus(errorMessage(error, 'Could not send your message.'));
+      // Out of credits or a plan limit is not a glitch: say so rather than asking them to retry.
+      const refusal = billingErrorCode(error) ? errorMessage(error, '') : '';
+      setChatCause(error);
       setChatMessages((current) => current[current.length - 1]?.role === 'assistant'
         ? current
-        : [...current, { role: 'assistant', body: 'I couldn’t get a reply just now. Please try again.' }]);
+        : [...current, { role: 'assistant', body: refusal || 'I couldn’t get a reply just now. Please try again.' }]);
     }
     finally { setChatBusy(false); }
   }
@@ -931,8 +944,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
           <p className="summary-intro">{defaultSummaryType === 'quick' ? 'A concise executive overview with the most useful takeaways.' : defaultSummaryType === 'transcript' ? 'A timestamp-by-timestamp walkthrough of the video.' : 'A detailed, transcript-grounded guide to the full video.'}</p>
           {summaryPreparing && !transcript.length ? <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Preparing your video summary…</strong><span>We’re gathering the key ideas and organizing them for you.</span></div> : !transcript.length ? <div className="empty summary-empty"><BookOpen size={23}/><h2>Summary unavailable</h2><p>{summaryError || (guestLocked ? 'Sign in to summarize another video.' : page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</p></div> : <>
             <div className="summary-actions"><div className="summary-action-buttons">{summary && <button type="button" className="export-open-button" disabled={summaryBusy || summaryPreparing} onClick={() => openExport('summary')}><Download size={13}/>Export</button>}<button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate {defaultSummaryType === 'quick' ? 'concise' : defaultSummaryType === 'transcript' ? 'transcript breakdown' : 'detailed'} summary</>}</button></div></div>
-            {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span><small>Check LLM_PROVIDER and the matching API key in apps/backend/.env, then restart the API.</small></div>}
-            {summary ? <SummaryResponseCard type="video" text={summary} onTimestamp={(seconds) => void jumpToTimestamp(seconds)} onRegenerate={() => void generateSummary(transcript, true)}/> : !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The configured provider streams the result as it writes. You can switch providers in the backend configuration.</span></div> : null}
+            {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span>{errorAction(summaryCause, Boolean(session)) ? <UpgradeNotice error={summaryCause} signedIn={Boolean(session)}/> : <small>Please try again in a moment.</small>}</div>}
+            {summary ? <SummaryResponseCard type="video" text={summary} onTimestamp={(seconds) => void jumpToTimestamp(seconds)} onRegenerate={() => void generateSummary(transcript, true)}/> : !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The summary streams in as it is written.</span></div> : null}
             {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Writing your summary…</strong><span>Turning the video’s key ideas into clear notes.</span></div>}
             {summaryBusy && summary && <div className="stream-indicator"><span className="pulse"/>Writing summary…</div>}
             {!!summary && (questionSuggestionsLoading || !!visibleChatQuestionSuggestions.length || !!questionSuggestionsError) && <section className="summary-questions"><div><span>BASED ON THIS VIDEO</span><h3>Questions to explore</h3></div>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="summary-question-list" onSelect={(question) => { setActiveTab('Chat'); void sendChatMessage(question); }}/>: questionSuggestionsLoading || questionSuggestionsError ? <p className="question-suggestions-status">{questionSuggestionsLoading ? 'Finding questions from the video…' : questionSuggestionsError}</p> : null}</section>}
@@ -940,13 +953,13 @@ export function VideoPanel({ session }: { session: Session | null }) {
        </div>
        : activeTab === 'Notes' ? <div className="notes-workspace">
           {aiNoteBusy ? <section className="note-processing-card" role="status" aria-live="polite"><span className="note-processing-spinner"><span className="button-spinner"/></span><div><span className="note-kicker">AI NOTE</span><h2>Creating your note…</h2><p>Using the transcript around {noteStartSeconds === null ? 'this moment' : formatTimestamp(noteStartSeconds)}. Your note will appear here when it’s ready.</p></div></section>
-           : noteDraft.trim() && !noteEditorOpen ? <article className="note-draft-card"><div className="note-draft-heading"><span className="note-item-time"><Play size={10} fill="currentColor"/>{noteStartSeconds === null ? 'Untimed draft' : formatTimestamp(noteStartSeconds)}</span><span className="note-draft-label">{noteError ? 'Not saved' : noteDraftSource === 'ai' ? 'AI draft' : 'Note draft'}</span></div><p className="note-draft-body" dir={containsArabic(noteDraft) ? 'rtl' : 'ltr'} lang={containsArabic(noteDraft) ? 'ar' : undefined}>{noteDraft}</p>{noteError && <p className="note-error" role="alert">{noteError}</p>}<div className="note-draft-actions"><button type="button" className="note-secondary-action" onClick={() => setNoteEditorOpen(true)}>Edit</button>{noteError ? <button type="button" className="note-secondary-action" onClick={() => void saveNote()} disabled={!contentId || noteSaveBusy}>{noteSaveBusy ? 'Saving…' : 'Retry save'}</button> : <span className="note-saved-state"><Check size={13}/>Saved automatically</span>}</div></article>
+           : noteDraft.trim() && !noteEditorOpen ? <article className="note-draft-card"><div className="note-draft-heading"><span className="note-item-time"><Play size={10} fill="currentColor"/>{noteStartSeconds === null ? 'Untimed draft' : formatTimestamp(noteStartSeconds)}</span><span className="note-draft-label">{noteError ? 'Not saved' : noteDraftSource === 'ai' ? 'AI draft' : 'Note draft'}</span></div><p className="note-draft-body" dir={containsArabic(noteDraft) ? 'rtl' : 'ltr'} lang={containsArabic(noteDraft) ? 'ar' : undefined}>{noteDraft}</p>{noteError && <p className="note-error" role="alert">{noteError}</p>}{noteCause?.message === noteError && <UpgradeNotice error={noteCause.cause} signedIn={Boolean(session)}/>}<div className="note-draft-actions"><button type="button" className="note-secondary-action" onClick={() => setNoteEditorOpen(true)}>Edit</button>{noteError ? <button type="button" className="note-secondary-action" onClick={() => void saveNote()} disabled={!contentId || noteSaveBusy}>{noteSaveBusy ? 'Saving…' : 'Retry save'}</button> : <span className="note-saved-state"><Check size={13}/>Saved automatically</span>}</div></article>
            : noteEditorOpen ? <section className="note-composer note-composer-compact">
               <div className="note-composer-heading"><div><span className="note-kicker">CAPTURE A MOMENT</span><h2>New note</h2></div><div className="note-time-control"><span><Play size={11} fill="currentColor"/>{currentVideoSeconds === null ? 'No time set' : formatTimestamp(currentVideoSeconds)}</span><button type="button" onClick={() => void captureVideoMoment()} title="Use the current YouTube time for this note"><RotateCw size={13}/>Mark</button></div></div>
               <details className="note-instruction-disclosure"><summary><span><WandSparkles size={12}/>AI instruction</span><span>Optional<ChevronDown size={12}/></span></summary><textarea value={noteInstruction} onChange={(event) => setNoteInstruction(event.target.value)} placeholder="What should the note focus on?" rows={2}/></details>
               <div className="note-ai-row"><span>Draft from the nearby transcript</span><button type="button" className="note-ai-button" onClick={() => void draftAiNote()} disabled={!contentId || noteStartSeconds === null || aiNoteBusy}>{aiNoteBusy ? <><span className="button-spinner"/>Drafting…</> : <><WandSparkles size={14}/>Draft with AI</>}</button></div>
               <label className="note-body-field"><span>Your note</span><textarea className="note-input" dir="auto" placeholder="Write your own note, or draft one with AI…" value={noteDraft} onChange={(event) => { setNoteDraft(event.target.value); setNoteDraftSource('manual'); setNoteError(''); }} rows={3}/></label>
-              {noteError && <p className="note-error" role="alert">{noteError}</p>}
+              {noteError && <p className="note-error" role="alert">{noteError}</p>}{noteCause?.message === noteError && <UpgradeNotice error={noteCause.cause} signedIn={Boolean(session)}/>}
               <div className="note-save-row"><span>{!contentId ? 'Sign in to save notes with this video.' : noteSaveBusy ? 'Saving note…' : noteError ? noteError : noteDraft.trim() ? 'Saves automatically when you pause.' : 'Your note will save automatically as you write.'}</span>{noteError && noteDraft.trim() && <button type="button" className="note-secondary-action" onClick={() => { noteSaveAttemptKey.current = ''; void saveNote(); }} disabled={!contentId || noteSaveBusy}>Retry</button>}</div>
             </section> : null}
           <section className="notes-list"><div className="notes-list-heading"><h2>Notes</h2><span>{notes.length}</span><div className="notes-list-actions"><button className="notes-export-button" type="button" onClick={() => openExport('notes')} disabled={!notes.some((note) => note.body.trim())}><Download size={13}/>Export all</button>{!noteEditorOpen && <button className="notes-export-button" type="button" onClick={beginNewNote}><StickyNote size={13}/>New note</button>}</div></div>
@@ -956,9 +969,11 @@ export function VideoPanel({ session }: { session: Session | null }) {
        : <div className="chat-stage">
           {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-icon"><MessageCircle size={22}/><Sparkles size={12}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} onSelect={(question) => void sendChatMessage(question)}/> : <div className="chat-suggestions-empty">{questionSuggestionsLoading ? <span className="button-spinner"/> : <Sparkles size={14}/>}<span>{questionSuggestionsLoading ? 'Finding specific questions from the video…' : questionSuggestionsError || (askedSuggestedQuestions.size ? 'You’ve explored all the suggested questions.' : 'No question suggestions are available right now.')}</span></div>}</div>}
           {!!chatMessages.length && <div className="chat-history chat-history-scroll" ref={chatHistoryRef}>{chatMessages.map((message, index) => <ChatMessageRow key={`${message.role}-${index}`} message={message} session={session} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/>)}{chatBusy && chatMessages[chatMessages.length - 1]?.role !== 'assistant' && <ChatThinkingRow />}{!!visibleChatQuestionSuggestions.length && <section className="chat-followups"><span>QUESTIONS FROM THIS VIDEO</span><ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="chat-followup-cards" onSelect={(question) => void sendChatMessage(question)}/></section>}</div>}
+          {chatCause !== null && !!errorAction(chatCause, Boolean(session)) && <div className="chat-refusal"><UpgradeNotice error={chatCause} signedIn={Boolean(session)}/></div>}
           <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" dir="auto" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form>
         </div>}
     </section>
+    <ModelChip apiBase={apiBase} userId={session?.user.id}/>
     <PanelFooter/>
     {exportRequest && exportData && <ExportDialog
       data={exportData}

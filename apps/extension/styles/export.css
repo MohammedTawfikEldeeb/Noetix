@@ -264,3 +264,26 @@
 .webpage-export-row { display: flex; justify-content: flex-end; }
 .webpage-heading-actions { display: flex; align-items: center; gap: 6px; }
 .webpage-workspace > .summary-heading { gap: 8px; }
+
+/* Plan-gated destinations (Obsidian, Notion) */
+.export-destination { position: relative; }
+.export-destination[aria-disabled="true"] { opacity: .62; }
+.export-destination[aria-disabled="true"]:hover { opacity: .85; }
+
+.export-destination-lock {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f3f0ea;
+  color: #73736d;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.export-lock-note { margin: 8px 0 0; padding: 8px 10px; border-radius: 9px; background: #fff8e8; color: #7a5314; font-size: 10.5px; line-height: 1.5; }
+.export-lock-note a { color: inherit; font-weight: 650; text-decoration: underline; }

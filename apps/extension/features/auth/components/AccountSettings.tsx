@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Check, ExternalLink, Languages, LogOut, Settings2, X } from 'lucide-react';
+import { Bot, Check, ExternalLink, Languages, LogOut, Settings2, X } from 'lucide-react';
 import { supabase } from '../services/auth.service';
+import { noetixWebBase } from '../services/web-app';
+import { CreditMeter } from '../../models/components/CreditMeter';
+import { ModelSelect } from '../../models/components/ModelSelect';
+import { useModelPicker } from '../../models/hooks/useModelPicker';
 import {
   fetchNotionConnection,
   fetchPreferences,
@@ -46,6 +50,7 @@ export function AccountSettings({
   const [languageSaving, setLanguageSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { catalog, billing, selected: aiModel, error: modelError, locked: lockedModel, choose, showLocked } = useModelPicker(apiBase, userId);
 
   useEffect(() => {
     setOutputLanguage(initialOutputLanguage);
@@ -81,6 +86,13 @@ export function AccountSettings({
     }
   }
 
+  async function handleModelSelect(value: string) {
+    setError(null);
+    if (await choose(value)) {
+      setSavedMessage('AI model updated.');
+      setTimeout(() => setSavedMessage(null), 2500);
+    }
+  }
 
   return (
     <div className="account-settings-drawer" role="dialog" aria-modal="true" aria-label="Account Settings">
@@ -96,7 +108,35 @@ export function AccountSettings({
 
       <div className="settings-body">
         {savedMessage && <p className="settings-notice success">{savedMessage}</p>}
-        {error && <p className="settings-notice error">{error}</p>}
+        {(error || modelError) && <p className="settings-notice error">{error || modelError}</p>}
+
+        {catalog && catalog.models.length > 0 && (
+          <section className="settings-section">
+            <div className="section-title-group">
+              <Bot size={15} />
+              <h3>AI Model</h3>
+              <span className="plan-pill">{billing?.plan.name ?? catalog.plan.name}</span>
+            </div>
+            <p className="section-description">
+              Choose the model behind summaries, chat and notes. More capable models use more credits.
+            </p>
+            <div className="language-selector-wrap">
+              <ModelSelect
+                catalog={catalog}
+                value={aiModel}
+                onChange={(value) => void handleModelSelect(value)}
+                onLockedChoose={showLocked}
+              />
+            </div>
+            {lockedModel && (
+              <p className="settings-notice upgrade" role="status">
+                {lockedModel.name} {lockedModel.plan ? `is included in the ${lockedModel.plan} plan.` : 'is not included in your plan.'}{' '}
+                <a href={`${noetixWebBase}/pricing`} target="_blank" rel="noreferrer">See plans</a>
+              </p>
+            )}
+            {billing && <CreditMeter billing={billing} canUpgrade={catalog.models.some((model) => model.locked)} />}
+          </section>
+        )}
 
         <section className="settings-section">
           <div className="section-title-group">

@@ -1,6 +1,8 @@
 import { readJson } from '../../../infrastructure/api/api-errors';
 import { readTextStream } from '../../../infrastructure/api/sse';
 import { apiFetch, authenticatedFetch } from '../../auth/services/auth.service';
+import { publishCreditsFrom } from '../../../infrastructure/api/credit-events';
+import { withSelectedModel } from '../../models/services/model-request';
 import type { Segment } from '../../transcripts/types/transcript.types';
 
 const transcriptPayload = (segments: readonly Segment[]) => segments.map(({ text, start_seconds }) => ({ text, start_seconds }));
@@ -11,7 +13,7 @@ export async function streamVideoSummary(
   input: { videoTitle: string; sourceUrl: string; summaryType: string; forceRegenerate: boolean; transcript: readonly Segment[] },
   onDelta: (text: string) => void,
 ): Promise<string> {
-  const response = await apiFetch(apiBase, '/summaries/stream', {
+  const response = await apiFetch(apiBase, '/summaries/stream', await withSelectedModel({
     method: 'POST',
     body: JSON.stringify({
       video_title: input.videoTitle,
@@ -20,7 +22,7 @@ export async function streamVideoSummary(
       force_regenerate: input.forceRegenerate,
       transcript: transcriptPayload(input.transcript),
     }),
-  });
+  }));
   return readTextStream(response, onDelta, { fallbackError: 'Summary request failed' });
 }
 
@@ -33,7 +35,7 @@ export async function streamWebpageSummary(
   input: { contentId: string; selectionText?: string | null; summaryType: string; forceRegenerate: boolean },
   onDelta: (text: string) => void,
 ): Promise<string> {
-  const response = await authenticatedFetch(apiBase, '/summaries/webpage/stream', {
+  const response = await authenticatedFetch(apiBase, '/summaries/webpage/stream', await withSelectedModel({
     method: 'POST',
     body: JSON.stringify({
       content_id: input.contentId,
@@ -41,7 +43,7 @@ export async function streamWebpageSummary(
       summary_type: input.summaryType,
       force_regenerate: input.forceRegenerate,
     }),
-  });
+  }));
   return readTextStream(response, onDelta, { fallbackError: 'Could not summarize this text' });
 }
 
@@ -50,11 +52,12 @@ export async function fetchQuestionSuggestions(
   apiBase: string,
   input: { videoTitle: string; transcript: readonly Segment[] },
 ): Promise<Array<{ question?: string; context?: string }>> {
-  const response = await apiFetch(apiBase, '/summaries/questions', {
+  const response = await apiFetch(apiBase, '/summaries/questions', await withSelectedModel({
     method: 'POST',
     body: JSON.stringify({ video_title: input.videoTitle, transcript: transcriptPayload(input.transcript) }),
-  });
+  }));
   const result = await readJson<{ questions?: Array<{ question?: string; context?: string }> }>(response, 'Question suggestions failed');
+  publishCreditsFrom(result);
   if (!result.questions) throw new Error('Question suggestions failed.');
   return result.questions;
 }
