@@ -93,6 +93,74 @@ async def test_sovereigneg_stream_chat_success():
                 assert "".join(result) == "Hello from SovereignEG!"
 
 
+def test_parse_usage_reads_openai_and_anthropic_cache_fields():
+    from app.services.llm.base import TokenUsage, parse_usage
+
+    openai = parse_usage(
+        {"prompt_tokens": 1000, "completion_tokens": 50, "prompt_tokens_details": {"cached_tokens": 800}}
+    )
+    assert openai == TokenUsage(1000, 50, 800, 0)
+
+    anthropic = parse_usage(
+        {
+            "prompt_tokens": 500,
+            "completion_tokens": 20,
+            "cache_read_input_tokens": 300,
+            "cache_creation_input_tokens": 100,
+        }
+    )
+    assert anthropic == TokenUsage(500, 20, 300, 100)
+    assert parse_usage(None) is None
+    assert parse_usage({"prompt_tokens": -5, "completion_tokens": True}) == TokenUsage()
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_sends_model_and_captures_usage():
+    lines = [
+        'data: {"choices": [{"delta": {"content": "Hi"}}]}',
+        'data: {"choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 3}}',
+        'data: [DONE]',
+    ]
+    sent = {}
+
+    class FakeResponse:
+        is_error = False
+        status_code = 200
+
+        async def aiter_lines(self):
+            for line in lines:
+                yield line
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+    class FakeClient:
+        def stream(self, method, url, headers=None, json=None):
+            sent.update(json)
+            return FakeResponse()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+    with patch.object(settings, "sovereigneg_api_key", "valid-key"):
+        with patch("httpx.AsyncClient", return_value=FakeClient()):
+            provider = SovereignEGProvider()
+            chunks = [c async for c in provider.stream_chat([], model="qwen3.8-flash", max_tokens=256)]
+
+    assert chunks == ["Hi"]
+    assert sent["model"] == "qwen3.8-flash"
+    assert sent["max_tokens"] == 256
+    assert sent["stream_options"] == {"include_usage": True}
+    assert provider.last_usage is not None
+    assert (provider.last_usage.input_tokens, provider.last_usage.output_tokens) == (12, 3)
+
+
 @pytest.mark.asyncio
 async def test_suggest_video_questions_with_thinking_tags():
     from app.services.summaries import suggest_video_questions

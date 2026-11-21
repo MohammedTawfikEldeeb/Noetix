@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 
@@ -8,10 +10,14 @@ from app.db.session import get_user_session
 from app.schemas.errors import error_payload
 from app.schemas.summaries import CreateSummaryRequest, SuggestQuestionsRequest
 from app.schemas.library import WebPageSummaryCreate
+from app.services.billing.errors import BillingError
+from app.services.billing.metering import authorize_ai_call, requested_model_header
 from app.services.content_store import transcript_for_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
 from app.services.summaries import stream_video_summary, stream_webpage_summary_style, suggest_video_questions
 from app.utils.sse import sse_event
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/summaries", tags=["summaries"])
 
@@ -20,6 +26,7 @@ router = APIRouter(prefix="/summaries", tags=["summaries"])
 async def create_webpage_summary_stream(
     request: WebPageSummaryCreate,
     user: AuthenticatedUser = Depends(get_optional_user),
+    requested_model: str | None = Depends(requested_model_header),
 ):
     if user is None:
         raise HTTPException(status_code=401, detail="Sign in to summarize and save webpage content.")
@@ -50,6 +57,7 @@ async def create_webpage_summary_stream(
         title, url, page_text, page_hash = content.title, content.source_url, page_content.extracted_text, page_content.text_sha256
 
     source_text = selected_text if selected_text is not None else page_text
+    llm = None if cached_summary else await authorize_ai_call(user.id, "webpage_summary", requested_model=requested_model)
 
     async def events():
         if cached_summary:
@@ -58,7 +66,7 @@ async def create_webpage_summary_stream(
             return
         parts: list[str] = []
         try:
-            async for delta in stream_webpage_summary_style(title, url, source_text, summary_type, output_language, selected=selected_text is not None):
+            async for delta in stream_webpage_summary_style(title, url, source_text, summary_type, output_language, selected=selected_text is not None, llm=llm):
                 parts.append(delta)
                 yield sse_event({"type": "delta", "text": delta})
             result = "".join(parts).strip()
@@ -76,9 +84,11 @@ async def create_webpage_summary_stream(
                 session.add(Summary(
                     user_id=user.id, content_id=request.content_id, summary_type=summary_type, version=version,
                     summary_text=result, output_language=output_language, scope=scope,
-                    selected_text=selected_text, source_hash=page_hash,
+                    selected_text=selected_text, source_hash=page_hash, model=llm.model_id,
                 ))
-            yield sse_event({"type": "done"})
+            yield sse_event({"type": "done", **llm.credits_snapshot()})
+        except BillingError as error:
+            yield sse_event({"type": "error", **error.payload()["error"]})
         except (LLMProviderError, ValueError) as error:
             yield sse_event({"type": "error", "message": str(error)})
 
@@ -88,30 +98,39 @@ async def create_webpage_summary_stream(
 @router.post("/questions")
 async def create_question_suggestions(
     request: SuggestQuestionsRequest,
+    http_request: Request,
     user: AuthenticatedUser | None = Depends(get_optional_user),
+    requested_model: str | None = Depends(requested_model_header),
 ) -> dict[str, object]:
     transcript = [segment.model_dump() for segment in request.transcript]
     output_language = None
+    credits: dict[str, object] = {}
     if user:
         async with get_user_session(user.id) as session:
             preference = await session.get(UserPreference, user.id)
             output_language = preference.language if preference else None
     try:
-        questions = await suggest_video_questions(request.video_title, transcript, output_language)
+        llm = await authorize_ai_call(user.id if user else None, "questions", http_request, requested_model)
+        questions = await suggest_video_questions(request.video_title, transcript, output_language, llm=llm)
+        credits = llm.credits_snapshot()
     except Exception as error:
-        logger.exception("summaries.questions_failed", extra={"error": str(error)})
+        # Suggestions are a nicety: out of credits or over a guest limit gets the generic set, not an error.
+        if not isinstance(error, (BillingError, HTTPException)):
+            logger.exception("summaries.questions_failed", extra={"error": str(error)})
         questions = [
             {"question": "What is the main topic of this video?", "context": request.video_title[:20].strip() or "video content"},
             {"question": "What key argument is made here?", "context": "key argument"},
             {"question": "What is the central conclusion presented?", "context": "conclusion"},
         ]
-    return {"questions": questions}
+    return {"questions": questions, **credits}
 
 
 @router.post("/stream")
 async def create_summary_stream(
     request: CreateSummaryRequest,
+    http_request: Request,
     user: AuthenticatedUser | None = Depends(get_optional_user),
+    requested_model: str | None = Depends(requested_model_header),
 ):
     try:
         video_id = youtube_video_id(str(request.source_url))
@@ -161,6 +180,7 @@ async def create_summary_stream(
         summary_type=request.summary_type,
         transcript=[{"text": segment.text, "start_seconds": segment.start_seconds} for segment in segments],
     )
+    llm = None if cached_summary_text else await authorize_ai_call(user.id if user else None, "video_summary", http_request, requested_model)
 
     async def events():
         if cached_summary_text:
@@ -172,7 +192,7 @@ async def create_summary_stream(
         chunks: list[str] = []
         yield sse_event({"type": "stage", "message": "Preparing your video summary…"})
         try:
-            async for delta in stream_video_summary(summary_request, output_language):
+            async for delta in stream_video_summary(summary_request, output_language, llm=llm):
                 chunks.append(delta)
                 yield sse_event({"type": "delta", "text": delta})
             result = "".join(chunks).strip()
@@ -198,8 +218,11 @@ async def create_summary_stream(
                         version=version,
                         summary_text=result,
                         output_language=output_language,
+                        model=llm.model_id,
                     ))
-            yield sse_event({"type": "done"})
+            yield sse_event({"type": "done", **llm.credits_snapshot()})
+        except BillingError as error:
+            yield sse_event({"type": "error", **error.payload()["error"]})
         except (LLMProviderError, ValueError) as error:
             yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", str(error), True)["error"]})
 

@@ -5,6 +5,7 @@ from app.auth.security import AuthenticatedUser, get_current_user
 from app.db.models import ContentItem, Export, IntegrationConnection
 from app.db.session import get_user_session
 from app.schemas.exports import NotionExportRequest, NotionExportResponse
+from app.services.billing.limits import enforce_feature
 from app.services.exports.notion import NotionExportError, export_to_notion
 from app.services.integrations.token_crypto import decrypt_token
 
@@ -14,6 +15,7 @@ router = APIRouter(prefix="/exports", tags=["exports"])
 @router.post("/notion", response_model=NotionExportResponse)
 async def export_notion(request: NotionExportRequest, user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, object]:
     async with get_user_session(user.id) as session:
+        await enforce_feature(session, user.id, "export_notion", "Notion export")
         content = await session.scalar(select(ContentItem).where(ContentItem.id == request.content_id, ContentItem.user_id == user.id))
         if content is None:
             raise HTTPException(status_code=404, detail="This item is not in your library.")

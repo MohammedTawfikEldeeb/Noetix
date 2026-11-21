@@ -8,6 +8,7 @@ from app.routes.exports import router as exports_router
 from app.routes.auth import router as auth_router
 from app.routes.chat import router as chat_router
 from app.routes.integrations import router as integrations_router
+from app.routes.billing import router as billing_router
 
 api_router = APIRouter()
 api_router.include_router(health_router)
@@ -18,3 +19,4 @@ api_router.include_router(exports_router)
 api_router.include_router(auth_router)
 api_router.include_router(chat_router)
 api_router.include_router(integrations_router)
+api_router.include_router(billing_router)

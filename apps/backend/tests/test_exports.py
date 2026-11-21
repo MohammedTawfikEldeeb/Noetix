@@ -243,8 +243,12 @@ def _client_with_session(monkeypatch, rows):
     async def user_session(_user_id):
         yield session
 
+    async def allow_notion(*_args, **_kwargs):
+        return None
+
     user_id = uuid4()
     monkeypatch.setattr(export_routes, "get_user_session", user_session)
+    monkeypatch.setattr(export_routes, "enforce_feature", allow_notion)
     app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(id=user_id, claims={"sub": str(user_id)}, access_token="t")
     return TestClient(app), session
 
@@ -253,6 +257,26 @@ def _client_with_session(monkeypatch, rows):
 def _clear_overrides():
     yield
     app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_notion_export_is_refused_when_the_plan_does_not_include_it(monkeypatch):
+    from app.services.billing.errors import PlanFeatureError
+
+    client, session = _client_with_session(monkeypatch, [])
+    seen = []
+
+    async def deny(_db, _user_id, feature, label):
+        seen.append(feature)
+        raise PlanFeatureError(feature, label, "pro")
+
+    monkeypatch.setattr(export_routes, "enforce_feature", deny)
+    response = client.post("/api/v1/exports/notion", json=_request())
+
+    assert response.status_code == 403
+    error = response.json()["error"]
+    assert (error["code"], error["required_plan"]) == ("feature_not_in_plan", "pro")
+    assert seen == ["export_notion"]
+    assert session.added == []  # nothing is recorded or sent to Notion
 
 
 def test_route_returns_404_when_content_is_not_owned(monkeypatch):

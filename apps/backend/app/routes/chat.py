@@ -1,3 +1,4 @@
+from contextlib import aclosing
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -9,8 +10,9 @@ from app.db.models import ChatMessage, ContentItem, Conversation, UserPreference
 from app.db.session import get_user_session
 from app.schemas.library import ChatMessageCreate
 from app.services.content_store import transcript_for_content
+from app.services.billing.errors import BillingError
+from app.services.billing.metering import authorize_ai_call, requested_model_header
 from app.services.llm.base import LLMProviderError
-from app.services.llm.factory import get_llm_provider
 from app.services.language import output_language_instruction
 from app.utils.sse import sse_event
 
@@ -58,6 +60,7 @@ async def create_chat_message(
     content_id: UUID,
     request: ChatMessageCreate,
     user: AuthenticatedUser = Depends(get_current_user),
+    requested_model: str | None = Depends(requested_model_header),
 ) -> StreamingResponse:
     conversation_id = request.conversation_id or uuid4()
     async with get_user_session(user.id) as session:
@@ -99,19 +102,25 @@ async def create_chat_message(
     messages = [{"role": "system", "content": f"{page_prompt}{output_language_instruction(output_language)}\n\nSource title: {video_title}\n{source_label}:\n{source_text}"}]
     messages.extend({"role": row.role, "content": row.body} for row in reversed(previous_messages))
     messages.append({"role": "user", "content": request.body.strip()})
+    llm = await authorize_ai_call(user.id, "chat", requested_model=requested_model)
+
     async def events():
         answer: list[str] = []
         answer_length = 0
         try:
-            async for part in get_llm_provider().stream_chat(messages):
-                remaining = 20_000 - answer_length
-                if remaining <= 0:
-                    break
-                chunk = part[:remaining]
-                if chunk:
-                    answer.append(chunk)
-                    answer_length += len(chunk)
-                    yield sse_event({"type": "delta", "text": chunk})
+            async with aclosing(llm.stream_chat(messages)) as stream:
+                async for part in stream:
+                    remaining = 20_000 - answer_length
+                    if remaining <= 0:
+                        break
+                    chunk = part[:remaining]
+                    if chunk:
+                        answer.append(chunk)
+                        answer_length += len(chunk)
+                        yield sse_event({"type": "delta", "text": chunk})
+        except BillingError as error:
+            yield sse_event({"type": "error", **error.payload()["error"]})
+            return
         except (LLMProviderError, ValueError):
             yield sse_event({"type": "error", "message": "The video assistant is temporarily unavailable."})
             return
@@ -138,7 +147,7 @@ async def create_chat_message(
                 ChatMessage(user_id=user.id, conversation_id=conversation_id, role="assistant", body=response_text),
             ])
             await session.execute(update(Conversation).where(Conversation.id == conversation_id).values(updated_at=func.now()))
-        yield sse_event({"type": "done", "conversation_id": str(conversation_id)})
+        yield sse_event({"type": "done", "conversation_id": str(conversation_id), **llm.credits_snapshot()})
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={
         "Cache-Control": "no-cache, no-transform",

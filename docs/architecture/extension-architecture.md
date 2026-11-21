@@ -71,8 +71,11 @@ All endpoints are under `/api/v1` and authenticated with `Authorization: Bearer 
 | Messages | GET `/chat/conversations/{id}` | — | `{id, title, messages[{id,role,body,created_at}]}` | required | `chat.api.getConversationMessages` |
 | | POST `/chat/{content_id}/messages` (SSE) | `{conversation_id?, body}` | `delta`, `done{conversation_id}`, `error` | required | `chat.api.sendChatMessage` |
 | Profile | GET `/auth/me` | — | `{id, display_name, avatar_url, created_at}` — identity only | required | — |
-| Preferences | GET `/auth/preferences` | — | the 11 preference fields | required | `preferences.service.fetchPreferences` |
-| | PUT `/auth/preferences` | any subset of the 11 preference fields | saved preferences (same shape as GET) | required | `preferences.service.updatePreferences` |
+| Preferences | GET `/auth/preferences` | — | the 7 preference fields (the AI model is not one of them) | required | `preferences.service.fetchPreferences` |
+| | PUT `/auth/preferences` | any subset of the 7 preference fields | saved preferences (same shape as GET) | required | `preferences.service.updatePreferences` |
+| AI models | GET `/models` | — | `{plan, default, models[{id, display_name, provider, description, context_window, capabilities, is_premium, is_default, locked, required_plan, credits_per_typical_request}]}`; `locked` is display-only | optional (guests see the free plan) | `models.service.fetchModelCatalog` |
+| Credits | GET `/billing/me` | — | `{plan, status, period_end, credits{balance, monthly_allowance}, premium{used, cap}?}` | required | `models.service.fetchBillingOverview` |
+| | GET `/billing/usage` | `?limit&before` | `{items[{created_at, route, model, status, input_tokens, output_tokens, credits}], has_more}` | required | — |
 | Notion | GET `/integrations/notion` | — | `{connected, workspace_name, target_page_id, target_page_name}` | required | `preferences.service.fetchNotionConnection` |
 | | GET `/integrations/notion/pages`, PUT `/integrations/notion/target` | `{target_page_id, target_page_name}` | pages / ok | required | `AccountSettings`, web preferences page |
 | Exports | POST `/exports/notion` | `{content_id, content_type}` | `{page_url}` | required | `export.service.exportToNotion` |
@@ -85,8 +88,8 @@ All endpoints are under `/api/v1` and authenticated with `Authorization: Bearer 
 - No PATCH for highlights; color changes reuse the POST upsert.
 - No endpoint to delete or hide a saved selection summary; "remove" hides it in the panel only.
 - No endpoint lists summaries per type/language; `GET /content/*` returns the summary for the user's *saved* preferences only.
-- `summaries.model` exists in the schema but is not returned, so the client cannot key summaries by model; it uses `SUMMARY_GENERATION_VERSION` instead.
-- `exports` and `usage_events` tables have no extension-facing endpoints.
+- `summaries.model` is now recorded for every generated summary, but it is not returned and cached summaries are not keyed by model. Switching model does not regenerate an existing summary; the user regenerates explicitly. The client keys summaries by `SUMMARY_GENERATION_VERSION`.
+- The `exports` table has no extension-facing endpoint.
 - Guest webpage highlights/notes have no bulk import endpoint; they are uploaded one by one through the normal highlight/note endpoints (guest *videos* use `/content/import`).
 
 ## 3. Data ownership
@@ -205,6 +208,21 @@ Other formats:
 - Chat history is fetched when the Chat tab opens, not on every content load.
 - A transcript stream that ends without a result no longer triggers an endless reload loop.
 - A failed webpage note delete restores the note in the UI.
+
+### AI models, plans and credits
+
+The backend is the only authority. The extension displays what `GET /models` and `GET /billing/me` return and never decides entitlement.
+
+- **Registry.** Models, per-1M-token prices, credit multipliers, plans and plan access live in the database (`ai_models`, `plans`, `plan_models`, `billing_settings`), seeded from `apps/backend/app/services/billing/catalog.json` by `python -m app.services.billing.seed`. Changing a price, multiplier, plan access or default is a data edit and a re-seed; the catalog cache refreshes within 60 seconds and no frontend change is needed. A model with no prices stays inactive (a DB constraint refuses to activate it). While no model is active, AI calls fall back to the legacy env-configured provider, unmetered.
+- **Request path.** Every AI route calls `authorize_ai_call` before streaming: it resolves the model (the `X-Noetix-Model` request header, else the plan default; a header naming a model outside the plan is refused), grants the period's allowance lazily, and refuses with `402 insufficient_credits` / `402 premium_cap_reached` / `403 model_not_in_plan`. `MeteredLLM.stream_chat` then reserves a worst-case hold, streams, and settles at the provider-reported usage in a `finally`, so a disconnect or provider failure still settles: unused credits are refunded and a failed request that produced nothing is free. Ledger writes use a system session; users can read but never write `credit_grants`, `credit_ledger` or `usage_events`.
+- **Credits.** Stored as integer micro-credits. `provider cost (input, cache read/write, output at their own prices) x model multiplier x safety factor / EGP per credit`. Buckets are spent soonest-expiry first. The ledger is append-only and per-user advisory-locked, so concurrent requests cannot double-spend.
+- **Subscriptions.** `apply_event` (`subscriptions.py`) takes provider-agnostic lifecycle events (created, upgraded, downgraded, renewed, cancelled, expired, payment failed). No payment provider is integrated; a future adapter only maps its webhooks to these events. No subscription row means the free plan on a calendar month.
+- **The chosen model is per request, not a preference.** The extension keeps the choice on the device (`chrome.storage.local`) and sends it as `X-Noetix-Model` on every AI request (`withSelectedModel`); nothing is stored server-side, so switching costs no network call and what is selected is exactly what runs. A refused model (plan change) resets the choice to Auto and refreshes the list.
+- **No polling for plan data.** `model-store` keeps one shared copy of the catalog (10 minute TTL, also in `chrome.storage` so a reopened panel paints instantly) and the balance (5 minute TTL), with a single in-flight request per user. Every AI response returns the remaining balance (`credits.balance` on the SSE `done` event or JSON body), which the API layer publishes through `credit-events` and the store applies with no request.
+- **Client errors.** `ApiRequestError` carries `code` and `requiredPlan`. In-stream SSE error events with a billing code keep their status and code, and `UpgradeNotice` shows a plan or credits link next to the ordinary error text.
+- **Plan features and limits.** Each plan carries numeric caps (`limits`: saved highlights, saved notes; null means unlimited) and on/off `features` (`export_obsidian`, `export_notion`), exposed by the public `GET /plans` and, for the signed-in user, `GET /billing/me`. Highlight and note creation are refused with `402 plan_limit_reached`, and Notion export with `403 feature_not_in_plan`, both naming the cheapest plan that fixes it. Obsidian, Markdown and TXT files are generated inside the extension, so the Obsidian lock is enforced in the export dialog only; it protects the user's own data, not a server resource.
+- **Plan sizing rule.** The worst case (every credit spent at multiplier 1.0) must cost at most 20% of the plan price, so revenue is at least 5x provider cost; a test fails the build if a catalog edit breaks this. Free is capped at 1.5 EGP of provider cost per user per month.
+- **Known gaps.** A crash between reserve and settle leaves that request's hold charged (a stale-hold sweeper is not built). Guests use the free default model with a per-IP limit and no ledger. Rollover is supported (`plans.rollover_max`) but set to 0 for every plan.
 
 ## 8. Remaining issues
 

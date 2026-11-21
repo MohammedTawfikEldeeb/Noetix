@@ -31,9 +31,18 @@ def test_guest_processing_is_public_but_account_data_requires_bearer_token(monke
 
 
 def test_guest_summary_stream_does_not_require_login(monkeypatch):
-    async def stream_summary(_request, _output_language=None):
+    authorized: list[tuple[object, str]] = []
+
+    async def authorize(user_id, route, _request=None, requested_model=None):
+        authorized.append((user_id, route))
+        from app.services.billing.metering import UnmeteredLLM
+
+        return UnmeteredLLM()
+
+    async def stream_summary(_request, _output_language=None, llm=None):
         yield "Guest summary"
 
+    monkeypatch.setattr("app.routes.summaries.authorize_ai_call", authorize)
     monkeypatch.setattr("app.routes.summaries.stream_video_summary", stream_summary)
     response = TestClient(app).post("/api/v1/summaries/stream", json={
         "video_title": "Guest video",
@@ -42,6 +51,23 @@ def test_guest_summary_stream_does_not_require_login(monkeypatch):
     })
     assert response.status_code == 200
     assert "Guest summary" in response.text
+    assert authorized == [(None, "video_summary")]
+
+
+def test_billing_refusals_become_structured_http_errors(monkeypatch):
+    from app.services.billing.errors import InsufficientCreditsError
+
+    async def refuse(*_args, **_kwargs):
+        raise InsufficientCreditsError()
+
+    monkeypatch.setattr("app.routes.summaries.authorize_ai_call", refuse)
+    response = TestClient(app).post("/api/v1/summaries/stream", json={
+        "video_title": "Guest video",
+        "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "transcript": [{"text": "Guest segment", "start_seconds": 0}],
+    })
+    assert response.status_code == 402
+    assert response.json()["error"]["code"] == "insufficient_credits"
 
 
 def test_phone_otp_routes_normalize_and_delegate_to_supabase(monkeypatch):

@@ -19,6 +19,8 @@ from app.schemas.imports import ImportContentRequest
 from app.schemas.library import HighlightCreate, NoteCreate, NoteDraftCreate, NoteUpdate, WebPageCreate, WebPageNoteDraftCreate
 from app.schemas.content import ProcessContentRequest
 from app.schemas.errors import error_payload
+from app.services.billing.limits import enforce_limit
+from app.services.billing.metering import authorize_ai_call, requested_model_header
 from app.services.content_store import save_transcript, transcript_for_content, upsert_youtube_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
 from app.services.notes import draft_timestamped_note, draft_webpage_note
@@ -325,6 +327,8 @@ async def create_note(
 ) -> dict[str, object]:
     if await db.scalar(select(ContentItem.id).where(ContentItem.id == content_id, ContentItem.user_id == user.id)) is None:
         raise HTTPException(status_code=404, detail="Video is not in your library.")
+    saved_notes = await db.scalar(select(func.count()).select_from(Note).where(Note.user_id == user.id))
+    await enforce_limit(db, user.id, "notes", int(saved_notes or 0))
     note = Note(
         user_id=user.id,
         content_id=content_id,
@@ -372,6 +376,7 @@ async def draft_note(
     request: NoteDraftCreate,
     user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_authenticated_db),
+    requested_model: str | None = Depends(requested_model_header),
 ) -> dict[str, object]:
     content = await db.scalar(select(ContentItem).where(
         ContentItem.id == content_id,
@@ -396,11 +401,12 @@ async def draft_note(
     )[:12_000]
     preference = await db.get(UserPreference, user.id)
     output_language = preference.language if preference else None
+    llm = await authorize_ai_call(user.id, "note_draft", requested_model=requested_model)
     try:
-        body = await draft_timestamped_note(content.title, request.start_seconds, source_text, request.instruction, output_language)
+        body = await draft_timestamped_note(content.title, request.start_seconds, source_text, request.instruction, output_language, llm=llm)
     except (LLMProviderError, ValueError) as error:
         raise HTTPException(status_code=503, detail="AI note drafting is temporarily unavailable.") from error
-    return {"body": body, "source_text": source_text}
+    return {"body": body, "source_text": source_text, **llm.credits_snapshot()}
 
 
 @router.post("/webpage-note-draft")
@@ -408,7 +414,8 @@ async def draft_webpage_note_route(
     request: WebPageNoteDraftCreate,
     user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_authenticated_db),
-) -> dict[str, str]:
+    requested_model: str | None = Depends(requested_model_header),
+) -> dict[str, object]:
     content = await db.scalar(select(ContentItem).where(
         ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage",
     ))
@@ -420,11 +427,12 @@ async def draft_webpage_note_route(
     source_text = request.selected_text.strip() if request.selected_text else page.extracted_text[:12_000]
     preference = await db.get(UserPreference, user.id)
     language = preference.language if preference else None
+    llm = await authorize_ai_call(user.id, "note_draft", requested_model=requested_model)
     try:
-        body = await draft_webpage_note(content.title, source_text, request.instruction, language)
+        body = await draft_webpage_note(content.title, source_text, request.instruction, language, llm=llm)
     except (LLMProviderError, ValueError) as error:
         raise HTTPException(status_code=503, detail="AI note drafting is temporarily unavailable.") from error
-    return {"body": body, "source_text": source_text}
+    return {"body": body, "source_text": source_text, **llm.credits_snapshot()}
 
 
 @router.delete("/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -464,6 +472,8 @@ async def create_highlight(
         existing.color = request.color
         await db.flush()
         return {"id": str(existing.id), "selected_text": existing.selected_text, "color": existing.color, "anchor_data": existing.anchor_data}
+    saved = await db.scalar(select(func.count()).select_from(Highlight).where(Highlight.user_id == user.id))
+    await enforce_limit(db, user.id, "highlights", int(saved or 0))
     highlight = Highlight(user_id=user.id, content_id=content_id, **request.model_dump())
     db.add(highlight)
     await db.flush()
