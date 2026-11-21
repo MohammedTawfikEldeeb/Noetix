@@ -103,7 +103,11 @@ async def billing_overview(user: AuthenticatedUser = Depends(get_current_user)) 
             "id": plan.id,
             "name": plan.name,
             "price_usd_monthly": float(plan.price_usd_monthly) if plan.price_usd_monthly is not None else None,
+            "price_egp_monthly": float(plan.price_egp_monthly) if plan.price_egp_monthly is not None else None,
         },
+        "subscription": None
+        if subscription is None
+        else {"provider": subscription.provider, "manage_url": subscription.provider_manage_url},
         "limits": {
             "highlights": {"used": highlights_used, "limit": plan.limit("highlights")},
             "notes": {"used": notes_used, "limit": plan.limit("notes")},

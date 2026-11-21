@@ -18,7 +18,7 @@ const catalog: ModelCatalog = {
   models: [{ id: 'a', display_name: 'A', provider: 'openai', description: null, context_window: 131000, capabilities: [], is_premium: false, is_default: true, locked: false, required_plan: null, credits_per_typical_request: 1 }],
 };
 const billing = (balance: number): BillingOverview => ({
-  plan: { id: 'free', name: 'Free', price_egp_monthly: null }, status: 'active', cancel_at_period_end: false, period_end: '2026-12-01T00:00:00Z',
+  plan: { id: 'free', name: 'Free', price_egp_monthly: null, price_usd_monthly: null }, status: 'active', cancel_at_period_end: false, period_end: '2026-12-01T00:00:00Z',
   credits: { balance, monthly_allowance: 20 }, premium: null, features: {}, required_plans: {}, limits: {},
 });
 

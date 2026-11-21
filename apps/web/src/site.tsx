@@ -10,7 +10,8 @@ import wordmark from '../../../assets/fullword_notix_withoutbackground.png';
 import appIcon from '../../../assets/n_icon_withoutbackground.png';
 import videoPreview from '../../../assets/youtube-learning-thumbnail.png';
 import { PreferencesPage, getApiBase } from './PreferencesPage';
-import { PlanComparison, PlanGrid } from './Pricing';
+import { PlanComparison, PlanGrid, PlansProvider } from './Pricing';
+import { useCheckout } from './checkout';
 
 declare global {
   interface Window {
@@ -168,8 +169,8 @@ function HomePage({ session }: { session: Session | null }) {
       <ProductPreview/>
       <section className="section wrap" id="features"><div className="section-kicker">CAPABILITIES</div><h2 className="section-title">Engineered for deep study, not surface scanning.</h2><p className="section-lead">A focused companion that captures high-signal ideas while you watch, then turns them into useful notes.</p><div className="capability-grid"><article className="capability-card"><div className="cap-icon"><Play size={21}/></div><h3>YouTube intelligence</h3><p>Turn a video into a clear, structured summary and jump back to pivotal moments.</p><ul><li><Check/>Timestamped transcript and highlights</li><li><Check/>Contextual questions about the video</li><li><Check/>Key takeaways and concepts</li></ul><span className="card-note"><Clock3/> Source-linked insights</span></article><article className="capability-card"><div className="cap-icon"><Highlighter size={21}/></div><h3>Focused review</h3><p>Keep important passages and your own notes together with the source video.</p><ul><li><Check/>Save transcript highlights</li><li><Check/>Write notes as you review</li><li><Check/>Return to timestamped moments</li></ul><span className="card-note"><Bookmark/> Your notes stay with the video</span></article><article className="capability-card"><div className="cap-icon"><ArrowDownToLine size={21}/></div><h3>Export anywhere</h3><p>Take your structured notes to the tools you already use.</p><ul><li><Check/>Markdown and plain text downloads</li><li><Check/>Notion export</li><li><Check/>Obsidian-compatible Markdown</li></ul><span className="card-note"><FileText/> Open formats, ready to keep</span></article></div></section>
       <section className="workflow-section" id="how-it-works"><div className="wrap section"><div className="section-kicker">CALM WORKFLOW</div><h2 className="section-title">How Noetix transforms browsing into understanding</h2><p className="section-lead">Three effortless steps that integrate with your daily learning rhythm without breaking your flow.</p><div className="workflow-grid"><article><div className="workflow-card-head"><span className="step-number">01</span><Play className="workflow-icon"/></div><h3>Capture</h3><p>Open a YouTube video in your browser. The Noetix companion rests silently until summoned.</p><span className="workflow-note">Open the Noetix side panel</span></article><article><div className="workflow-card-head"><span className="step-number">02</span><Sparkles className="workflow-icon"/></div><h3>Understand</h3><p>Let Noetix AI generate summaries, extract timestamps, and clarify key ideas in seconds.</p><span className="workflow-note">Real-time contextual synthesis</span></article><article><div className="workflow-card-head"><span className="step-number">03</span><Bookmark className="workflow-icon"/></div><h3>Keep It</h3><p>Save your notes and highlights, then export structured content to the tools you use.</p><span className="workflow-note">Markdown · Notion · Obsidian</span></article></div></div></section>
-      <section className="pricing-section" id="pricing"><div className="wrap section"><div className="section-kicker">FAIR &amp; TRANSPARENT</div><h2 className="section-title">Simple plans for curious minds.</h2><p className="section-lead">Start free, then upgrade for more AI credits, stronger models, Obsidian and Notion export, and more room for highlights and notes.</p><PlanGrid signedIn={Boolean(session)} storeUrl={storeUrl}/><a className="pricing-details-link" href="/pricing">View full pricing &amp; feature comparison<ArrowRight size={15}/></a></div></section>
-      <section className="faq-section wrap section" id="faq"><div className="section-kicker">FAQ</div><h2 className="section-title">Frequently asked questions</h2><p className="section-lead">Everything you need to know before you start.</p><div className="faq-list"><details><summary>What can I do before signing in?<ChevronDown/></summary><p>Process one video per extension installation and review its transcript and summary. Sign in when you want to save or export.</p></details><details><summary>Where does my saved content go?<ChevronDown/></summary><p>Your transcripts and summaries are attached to your Noetix account after you sign in. Notion exports require connecting your workspace.</p></details><details><summary>Are paid plans available?<ChevronDown/></summary><p>Not yet. Plan information is a preview; checkout and subscription billing are disabled.</p></details><details><summary>Do you store my YouTube history?<ChevronDown/></summary><p>No. Noetix processes the specific video you choose. It does not scan your browsing or YouTube history.</p></details></div></section>
+      <section className="pricing-section" id="pricing"><div className="wrap section"><div className="section-kicker">FAIR &amp; TRANSPARENT</div><h2 className="section-title">Simple plans for curious minds.</h2><p className="section-lead">Start free, then upgrade for more AI credits, stronger models, Obsidian and Notion export, and more room for highlights and notes.</p><AccountPlans session={session}/><a className="pricing-details-link" href="/pricing">View full pricing &amp; feature comparison<ArrowRight size={15}/></a></div></section>
+      <section className="faq-section wrap section" id="faq"><div className="section-kicker">FAQ</div><h2 className="section-title">Frequently asked questions</h2><p className="section-lead">Everything you need to know before you start.</p><div className="faq-list"><details><summary>What can I do before signing in?<ChevronDown/></summary><p>Process one video per extension installation and review its transcript and summary. Sign in when you want to save or export.</p></details><details><summary>Where does my saved content go?<ChevronDown/></summary><p>Your transcripts and summaries are attached to your Noetix account after you sign in. Notion exports require connecting your workspace.</p></details><details><summary>Are paid plans available?<ChevronDown/></summary><p>Yes. Pick a plan above and pay on a secure checkout page with a Visa or Mastercard, Apple Pay or Google Pay. Cancel any time and keep access until the end of the period.</p></details><details><summary>Do you store my YouTube history?<ChevronDown/></summary><p>No. Noetix processes the specific video you choose. It does not scan your browsing or YouTube history.</p></details></div></section>
       <section className="closing-cta wrap"><div><span className="section-kicker">UNDERSTAND MORE. REMEMBER BETTER.</span><h2>Keep the ideas that matter.</h2><p>Start with a video and see what you can take away.</p></div><a className="button button-primary" href={storeUrl || '/login'}>{storeUrl ? 'Get Started Free' : 'Get Started'}<ArrowRight size={16}/></a></section>
     </main><footer className="site-footer"><div className="wrap footer-content"><Brand/><span>Understand More. Remember Better.</span><a href="/login">Account sign in</a></div></footer>
   </>;
@@ -209,39 +210,105 @@ function GoogleMark() { return <svg className="google-mark" viewBox="0 0 24 24" 
 interface BillingOverview {
   plan: { id: string; name: string };
   period_end: string;
+  status?: string;
+  cancel_at_period_end?: boolean;
+  subscription?: { provider: string | null; manage_url: string | null } | null;
   credits: { balance: number; monthly_allowance: number };
 }
 
-function useBilling(session: Session | null): BillingOverview | null {
+const PAYMENT_POLL_MS = 2000;
+const PAYMENT_POLL_TRIES = 10;
+
+/**
+ * The signed-in user's plan and credits. After a checkout the paid plan arrives by webhook a
+ * moment later, so with `awaitPlan` it keeps asking until the plan matches (or gives up).
+ */
+function useBilling(session: Session | null, awaitPlan: string | null = null): { billing: BillingOverview | null; timedOut: boolean } {
   const [billing, setBilling] = useState<BillingOverview | null>(null);
+  const [timedOut, setTimedOut] = useState(false);
   const token = session?.access_token;
   useEffect(() => {
     if (!token) return;
     let active = true;
-    fetch(`${getApiBase()}/billing/me`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body: BillingOverview | null) => { if (active && body?.plan && body.credits) setBilling(body); })
-      .catch(() => undefined);
-    return () => { active = false; };
-  }, [token]);
-  return billing;
+    let tries = 0;
+    let timer: number | undefined;
+    const retry = () => {
+      if (!awaitPlan) return;
+      if (++tries < PAYMENT_POLL_TRIES) timer = window.setTimeout(() => void load(), PAYMENT_POLL_MS);
+      else setTimedOut(true);
+    };
+    const load = async () => {
+      try {
+        const res = await fetch(`${getApiBase()}/billing/me`, { headers: { Authorization: `Bearer ${token}` } });
+        const body = res.ok ? ((await res.json()) as BillingOverview | null) : null;
+        if (!active) return;
+        if (body?.plan && body.credits) setBilling(body);
+        if (body?.plan?.id !== awaitPlan) retry();
+      } catch {
+        if (active) retry();
+      }
+    };
+    void load();
+    return () => { active = false; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [token, awaitPlan]);
+  return { billing, timedOut };
+}
+
+/** Someone on a renewing paid plan changes plans through their subscription, never a second checkout. */
+const renewsOnPaidPlan = (billing: BillingOverview | null) =>
+  Boolean(billing && billing.plan.id !== 'free' && billing.status !== 'cancelled' && !billing.cancel_at_period_end);
+
+function Plans({ session, billing, assumeFree = false }: { session: Session | null; billing: BillingOverview | null; assumeFree?: boolean }) {
+  const checkout = useCheckout(session);
+  const manageUrl = billing?.subscription?.manage_url ?? null;
+  return (
+    <PlanGrid
+      signedIn={Boolean(session)}
+      currentPlanId={session ? billing?.plan.id ?? (assumeFree ? 'free' : undefined) : null}
+      storeUrl={storeUrl}
+      checkout={checkout}
+      change={renewsOnPaidPlan(billing) ? { url: manageUrl } : undefined}
+    />
+  );
+}
+
+function AccountPlans({ session }: { session: Session | null }) {
+  const { billing } = useBilling(session);
+  return <Plans session={session} billing={billing} />;
 }
 
 const formatCredits = (credits: number) => (credits >= 100 ? Math.round(credits).toLocaleString('en-US') : String(Math.round(credits * 10) / 10));
 
 function BillingPage({ session }: { session: Session | null }) {
-  const billing = useBilling(session);
+  const returned = new URLSearchParams(window.location.search).get('checkout') === 'success' ? new URLSearchParams(window.location.search).get('plan') : null;
+  const awaitPlan = returned && /^[a-z0-9_-]{1,32}$/.test(returned) ? returned : null;
+  const { billing, timedOut } = useBilling(session, awaitPlan);
   if (!session) return <LoginPage handoff={false} session={null} authError="Sign in to view your account."/>;
-  return <main className="account-page wrap"><div className="section-kicker">YOUR ACCOUNT</div><h1>Billing &amp; plans</h1><p className="account-email">Signed in as <strong>{session.user.email}</strong></p><section className="billing-current"><div><span className="section-kicker">CURRENT PLAN</span><h2>{billing ? `${billing.plan.name} plan` : 'Free account'}</h2><p>Paid subscriptions are not available yet. You can use your account to save summaries and export them.</p>{billing && <p className="billing-credits"><strong>{formatCredits(billing.credits.balance)}</strong> of {formatCredits(billing.credits.monthly_allowance)} credits left · resets {new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p>}</div><span className="account-status"><i/>{billing && billing.plan.id !== 'free' ? 'Active subscription' : 'No active subscription'}</span></section><div className="account-plans"><div className="section-kicker">PLANS</div><h2>More room to learn.</h2><PlanGrid signedIn currentPlanId={billing?.plan.id ?? 'free'} storeUrl={storeUrl}/></div><button className="button button-outline signout-button" onClick={async () => { await supabase.auth.signOut(); window.location.assign('/'); }}>Sign out</button></main>;
+  const paid = Boolean(billing && billing.plan.id !== 'free');
+  const endsOn = billing ? new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const cancelling = Boolean(billing?.cancel_at_period_end || billing?.status === 'cancelled');
+  const manageUrl = billing?.subscription?.manage_url ?? null;
+  const confirming = Boolean(awaitPlan) && billing?.plan.id !== awaitPlan;
+  const notice = awaitPlan
+    ? confirming
+      ? (timedOut ? 'Payment received. Your plan will update in a moment; refresh this page shortly.' : 'Confirming your payment…')
+      : `You’re all set. Welcome to the ${billing?.plan.name} plan.`
+    : null;
+  const planBlurb = !billing ? 'Loading your plan…'
+    : !paid ? 'You’re on the Free plan. Upgrade any time for more AI credits, stronger models and more room for highlights and notes.'
+    : cancelling ? `Your subscription is cancelled and stays active until ${endsOn}.`
+    : billing.status === 'past_due' ? 'Your last payment did not go through. Update your payment method to keep your plan.'
+    : `Your subscription renews on ${endsOn}.`;
+  return <main className="account-page wrap"><div className="section-kicker">YOUR ACCOUNT</div><h1>Billing &amp; plans</h1><p className="account-email">Signed in as <strong>{session.user.email}</strong></p><section className="billing-current"><div><span className="section-kicker">CURRENT PLAN</span><h2>{billing ? `${billing.plan.name} plan` : 'Free account'}</h2>{notice && <p className={`billing-notice${confirming ? '' : ' is-done'}`} role="status">{notice}</p>}<p>{planBlurb}</p>{paid && manageUrl && <p><a className="billing-manage" href={manageUrl} target="_blank" rel="noreferrer">Manage subscription</a></p>}{billing && <p className="billing-credits"><strong>{formatCredits(billing.credits.balance)}</strong> of {formatCredits(billing.credits.monthly_allowance)} credits left · resets {new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p>}</div><span className="account-status"><i/>{paid ? (cancelling ? `Ends ${endsOn}` : 'Active subscription') : 'No active subscription'}</span></section><div className="account-plans"><div className="section-kicker">PLANS</div><h2>More room to learn.</h2><Plans session={session} billing={billing} assumeFree/></div><button className="button button-outline signout-button" onClick={async () => { await supabase.auth.signOut(); window.location.assign('/'); }}>Sign out</button></main>;
 }
 
 function PricingPage({ session, currentPath }: { session: Session | null; currentPath?: string }) {
   return <><Navigation session={session} currentPath={currentPath || '/pricing'}/><main className="pricing-route">
-    <section className="wrap pricing-route-heading"><div className="section-kicker"><i/> PRICING PLANS</div><h1>Predictable pricing for curious minds</h1><p>Start free, then pick the plan that fits how much you learn. Higher plans add more AI credits, stronger models, Obsidian and Notion export, and more room for highlights and notes.</p><div className="pricing-note"><LockKeyhole size={14}/> Paid checkout is being finalized. Plans and prices below are what is coming.</div></section>
-    <section className="wrap"><PlanGrid signedIn={Boolean(session)} storeUrl={storeUrl}/></section>
+    <section className="wrap pricing-route-heading"><div className="section-kicker"><i/> PRICING PLANS</div><h1>Predictable pricing for curious minds</h1><p>Start free, then pick the plan that fits how much you learn. Higher plans add more AI credits, stronger models, Obsidian and Notion export, and more room for highlights and notes.</p></section>
+    <section className="wrap"><AccountPlans session={session}/></section>
     <section className="wrap comparison-section"><div className="section-kicker">FULL COMPARISON</div><h2>Compare every plan</h2><p>See exactly what each plan includes, from monthly AI credits to the models you can choose.</p><PlanComparison/></section>
     <section className="wrap integration-detail"><div className="integration-copy"><span className="section-kicker">NATIVE INTEGRATIONS</span><h2>Take your notes to your second brain</h2><p>Export a clean Markdown file, create a Notion page, or keep an Obsidian-compatible note. Noetix keeps the source video and timestamps with your takeaways.</p><div className="integration-tags"><span>#Markdown</span><span>#Notion</span><span>#Obsidian</span></div></div><div className="integration-code"><div><span>video-notes.md</span><span className="ready-dot">READY</span></div><pre>{`---\ntitle: "Attention Mechanisms"\nsource: "youtube.com/watch?v=..."\ntags: [learning, ai]\n---\n\n## Key takeaways\n- Review ideas with timestamps.\n- Keep the source beside your notes.`}</pre></div></section>
-    <section className="wrap pricing-faq"><div className="section-kicker">QUESTIONS</div><h2>Pricing, plans, and your content</h2><div className="faq-list"><details><summary>How much do the paid plans cost?<ChevronDown/></summary><p>Starter is $3 a month, Pro is $7, Max is $15 and Ultimate is $20. Free is free forever. Prices are in US dollars.</p></details><details><summary>Can I subscribe today?<ChevronDown/></summary><p>Not yet. Paid checkout is being finalized, so everyone is on Free for now. Your account will be upgradable right from this page.</p></details><details><summary>What are AI credits?<ChevronDown/></summary><p>Each summary, chat reply or note draft uses credits based on the model and the length of the text. Lighter models use very few; premium models use more. Credits refresh every month.</p></details><details><summary>How do exports work?<ChevronDown/></summary><p>Download Markdown or TXT, export to a connected Notion workspace, or create an Obsidian-compatible Markdown file.</p></details><details><summary>Does Noetix store my YouTube history?<ChevronDown/></summary><p>No. Noetix processes only the specific video you choose and does not scan your browsing history.</p></details></div></section>
+    <section className="wrap pricing-faq"><div className="section-kicker">QUESTIONS</div><h2>Pricing, plans, and your content</h2><div className="faq-list"><details><summary>How much do the paid plans cost?<ChevronDown/></summary><p>Starter is $3 a month, Pro is $7, Max is $15 and Ultimate is $20. Free is free forever. Cards are charged in US dollars; the Egyptian pound amounts shown are estimates. If you pay from Egypt, use a card enabled for online payments, Apple Pay or Google Pay.</p></details><details><summary>Can I subscribe today?<ChevronDown/></summary><p>Yes. Sign in, choose a plan and pay on a secure checkout page with a Visa or Mastercard, Apple Pay or Google Pay. Your plan activates within moments, and you can cancel any time.</p></details><details><summary>What are AI credits?<ChevronDown/></summary><p>Each summary, chat reply or note draft uses credits based on the model and the length of the text. Lighter models use very few; premium models use more. Credits refresh every month.</p></details><details><summary>How do exports work?<ChevronDown/></summary><p>Download Markdown or TXT, export to a connected Notion workspace, or create an Obsidian-compatible Markdown file.</p></details><details><summary>Does Noetix store my YouTube history?<ChevronDown/></summary><p>No. Noetix processes only the specific video you choose and does not scan your browsing history.</p></details></div></section>
     <section className="wrap pricing-cta"><div><span className="section-kicker">GET STARTED</span><h2>Keep the ideas that matter.</h2><p>Add the Noetix companion and start with a video.</p></div><a className="button button-primary" href={storeUrl || (session ? '/account/billing' : '/login')}>Get started free<ArrowRight size={15}/></a></section>
   </main><footer className="site-footer"><div className="wrap footer-content"><Brand/><span>Understand More. Remember Better.</span><a href="/login">Account sign in</a></div></footer></>;
 }
@@ -366,5 +433,5 @@ export function App() {
   else if (path === '/account/billing') page = <><Navigation session={session} currentPath={path}/><BillingPage session={session}/></>;
   else page = <><Navigation session={session} currentPath={path}/><HomePage session={session}/></>;
 
-  return <div className="route-transition" key={path}>{page}</div>;
+  return <PlansProvider><div className="route-transition" key={path}>{page}</div></PlansProvider>;
 }

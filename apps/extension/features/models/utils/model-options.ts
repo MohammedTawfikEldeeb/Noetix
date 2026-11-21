@@ -142,7 +142,7 @@ export function normalizeBillingOverview(raw: unknown): BillingOverview | null {
     ? { used: raw.premium.used as number, cap: raw.premium.cap as number }
     : null;
   return {
-    plan: { id: planId, name: str(raw.plan.name) ?? planId, price_egp_monthly: num(raw.plan.price_egp_monthly) },
+    plan: { id: planId, name: str(raw.plan.name) ?? planId, price_egp_monthly: num(raw.plan.price_egp_monthly), price_usd_monthly: num(raw.plan.price_usd_monthly) },
     status: str(raw.status) ?? 'active',
     cancel_at_period_end: raw.cancel_at_period_end === true,
     period_end: str(raw.period_end) ?? '',

@@ -78,7 +78,7 @@ def test_a_user_burning_the_whole_allowance_still_leaves_the_margin_floor():
     catalog = load_catalog()
     settings = catalog["settings"]
     cogs_per_credit = settings["egp_per_credit"] / settings["safety_factor"]
-    egp_per_usd = 59.18  # the rate implied by the gateway's price list
+    egp_per_usd = settings["egp_per_usd"]  # the rate implied by the gateway's price list
     for plan in catalog["plans"]:
         worst_cogs = plan["monthly_credits"] * cogs_per_credit
         if plan["price_usd_monthly"]:
@@ -123,3 +123,14 @@ def test_priced_models_activate_and_prices_are_decimals():
     assert row["input_cost_per_million"] == Decimal("2.5")
     assert row["cache_read_cost_per_million"] == Decimal(0)
     assert model_row({**entry, "is_active": False})["is_active"] is False
+
+
+def test_every_paid_plan_shows_an_egp_price_close_to_its_dollar_price():
+    catalog = load_catalog()
+    rate = catalog["settings"]["egp_per_usd"]
+    for plan in catalog["plans"]:
+        if not plan["price_usd_monthly"]:
+            assert plan["price_egp_monthly"] == 0
+            continue
+        exact = plan["price_usd_monthly"] * rate
+        assert exact <= plan["price_egp_monthly"] <= exact * 1.02, plan["id"]

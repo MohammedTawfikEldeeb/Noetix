@@ -92,10 +92,10 @@ describe('untrusted payloads', () => {
 
   it('parses the billing overview and rejects broken ones', () => {
     const overview = normalizeBillingOverview({
-      plan: { id: 'pro', name: 'Pro', price_egp_monthly: null }, status: 'active', period_end: '2026-12-01T00:00:00+00:00',
+      plan: { id: 'pro', name: 'Pro', price_egp_monthly: 415, price_usd_monthly: 7 }, status: 'active', period_end: '2026-12-01T00:00:00+00:00',
       credits: { balance: 40.5, monthly_allowance: 100 }, premium: { used: 1, cap: 10 },
     });
-    expect(overview).toMatchObject({ credits: { balance: 40.5, monthly_allowance: 100 }, premium: { used: 1, cap: 10 } });
+    expect(overview).toMatchObject({ plan: { price_egp_monthly: 415, price_usd_monthly: 7 }, credits: { balance: 40.5, monthly_allowance: 100 }, premium: { used: 1, cap: 10 } });
     expect(normalizeBillingOverview({ plan: { id: 'pro' }, credits: { balance: 'lots' } })).toBeNull();
     expect(normalizeBillingOverview(null)).toBeNull();
   });

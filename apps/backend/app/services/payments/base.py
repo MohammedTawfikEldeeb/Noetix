@@ -1,0 +1,82 @@
+"""The contract a payment provider implements.
+
+Billing code (plans, credits, entitlements) never learns who is paying: a provider only turns
+its own webhooks into `SubscriptionEvent`s and starts checkouts. Adding another provider
+(for example an Egyptian card/wallet processor) means one new package plus an entry in
+`registry.PROVIDERS`; nothing in `services/billing` changes.
+"""
+
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from app.services.billing.registry import Catalog
+from app.services.billing.subscriptions import SubscriptionEvent
+
+
+class PaymentError(Exception):
+    """A provider call failed or the provider is not configured. `status_code` is what we answer with."""
+
+    def __init__(self, code: str, message: str, status_code: int):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
+class InvalidWebhookError(Exception):
+    """The delivery could not be authenticated."""
+
+
+class IgnoredEvent(Exception):
+    """A valid delivery that carries no plan change (or one we cannot act on). The reason is logged."""
+
+
+@dataclass(frozen=True)
+class CheckoutRequest:
+    user_id: uuid.UUID
+    plan_id: str
+    success_url: str
+
+
+@dataclass(frozen=True)
+class CheckoutSession:
+    provider: str
+    checkout_url: str
+    plan_id: str
+
+
+@dataclass(frozen=True)
+class WebhookDelivery:
+    """An authenticated webhook: its unique delivery id, type and parsed JSON body."""
+
+    id: str
+    type: str
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ResolvedEvent:
+    event: SubscriptionEvent
+    user_id: uuid.UUID | None  # None: the provider could not say who, look up by the ids below
+    provider_customer_id: str | None = None
+    manage_url: str | None = None
+
+
+class PaymentProvider(Protocol):
+    name: str
+
+    async def create_checkout(self, request: CheckoutRequest) -> CheckoutSession: ...
+
+    def verify_webhook(self, body: bytes, headers: Mapping[str, str]) -> WebhookDelivery:
+        """Authenticate and parse. Raises InvalidWebhookError."""
+        ...
+
+    def to_event(self, delivery: WebhookDelivery, catalog: Catalog) -> ResolvedEvent:
+        """The lifecycle change this delivery means. Raises IgnoredEvent when there is none."""
+        ...
+
+    async def fetch_state(self, provider_subscription_id: str, catalog: Catalog) -> ResolvedEvent:
+        """Current state straight from the provider, for reconciliation after missed webhooks."""
+        ...

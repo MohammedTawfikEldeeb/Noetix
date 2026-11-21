@@ -24,7 +24,7 @@ export interface ModelCatalog {
 
 /** GET /billing/me. Credit amounts are whole credits with up to two decimals. */
 export interface BillingOverview {
-  plan: { id: string; name: string; price_egp_monthly: number | null };
+  plan: { id: string; name: string; price_egp_monthly: number | null; price_usd_monthly: number | null };
   status: string;
   cancel_at_period_end: boolean;
   period_end: string;

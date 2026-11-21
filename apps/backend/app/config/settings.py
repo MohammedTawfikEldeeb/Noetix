@@ -1,4 +1,11 @@
+from typing import Literal
+
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_EXTENSION_ORIGIN = r"chrome-extension://[a-p]{32}"
+_DEV_ORIGINS = r"http://localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?"
+_PROD_ORIGINS = r"https://noetix\.app"
 
 
 class Settings(BaseSettings):
@@ -7,7 +14,8 @@ class Settings(BaseSettings):
     app_name: str = "Noetix API"
     app_version: str = "0.1.0"
     api_prefix: str = "/api/v1"
-    cors_origin_regex: str = r"^(chrome-extension://[a-p]{32}|http://localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?|https://noetix\.app)$"
+    environment: Literal["development", "production"] = Field(default="development", validation_alias="NOETIX_ENV")
+    cors_origin_regex: str | None = None
     database_url: str | None = None
     migration_database_url: str | None = None
     supabase_url: str | None = None
@@ -31,6 +39,25 @@ class Settings(BaseSettings):
     sovereigneg_api_key: str | None = None
     sovereigneg_model: str = "gpt-oss-20b"
     notion_api_version: str = "2026-03-11"
+    payments_provider: str = "whop"
+    whop_api_base: str = "https://api.whop.com/api/v1"
+    whop_api_version_date: str = "2026-11-20"
+    whop_api_key: str | None = None
+    whop_webhook_secret: str | None = None
+    whop_account_id: str | None = None
+    whop_plan_variants: dict[str, str] = {}
+    web_app_base_url: str = "https://noetix.app"
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+    @property
+    def cors_origins(self) -> str:
+        if self.cors_origin_regex:
+            return self.cors_origin_regex
+        origins = [_EXTENSION_ORIGIN, _PROD_ORIGINS] if self.is_production else [_EXTENSION_ORIGIN, _DEV_ORIGINS, _PROD_ORIGINS]
+        return f"^({'|'.join(origins)})$"
 
 
 settings = Settings()

@@ -1,0 +1,109 @@
+"""Whop as a payment provider: hosted checkout, webhook verification and reconciliation reads."""
+
+from collections.abc import Mapping
+from typing import Any
+
+import httpx
+
+from app.config.settings import settings
+from app.services.billing.registry import Catalog
+from app.services.payments.base import (
+    CheckoutRequest,
+    CheckoutSession,
+    IgnoredEvent,
+    PaymentError,
+    ResolvedEvent,
+    WebhookDelivery,
+)
+from app.services.payments.whop import mapper
+from app.services.payments.whop.webhook import verify_delivery
+
+TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+
+
+class WhopProvider:
+    name = "whop"
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        account_id: str | None = None,
+        webhook_secret: str | None = None,
+        plan_variants: Mapping[str, str] | None = None,
+        api_base: str | None = None,
+        api_version_date: str | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ):
+        self.api_key = api_key if api_key is not None else settings.whop_api_key
+        self.account_id = account_id if account_id is not None else settings.whop_account_id
+        self.webhook_secret = webhook_secret if webhook_secret is not None else settings.whop_webhook_secret
+        self.plan_variants = dict(plan_variants if plan_variants is not None else settings.whop_plan_variants)
+        self.api_base = (api_base or settings.whop_api_base).rstrip("/")
+        self.api_version_date = api_version_date or settings.whop_api_version_date
+        self._transport = transport
+
+    @property
+    def plan_by_variant(self) -> dict[str, str]:
+        return {variant: plan for plan, variant in self.plan_variants.items()}
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.api_key}", "Api-Version-Date": self.api_version_date}
+
+    async def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        if not self.api_key:
+            raise PaymentError("payments_not_configured", "Payments are not configured.", 503)
+        try:
+            async with httpx.AsyncClient(timeout=TIMEOUT, transport=self._transport) as client:
+                response = await client.request(method, f"{self.api_base}{path}", headers=self._headers(), **kwargs)
+        except httpx.HTTPError as error:
+            raise PaymentError("payment_provider_unreachable", "The payment provider could not be reached.", 502) from error
+        if response.status_code >= 400:
+            raise PaymentError("payment_provider_error", "The payment provider rejected the request.", 502)
+        try:
+            body = response.json()
+        except ValueError as error:
+            raise PaymentError("payment_provider_error", "The payment provider sent an unreadable reply.", 502) from error
+        return body if isinstance(body, dict) else {}
+
+    async def create_checkout(self, request: CheckoutRequest) -> CheckoutSession:
+        if not self.account_id:
+            raise PaymentError("payments_not_configured", "Payments are not configured.", 503)
+        variant_id = self.plan_variants.get(request.plan_id)
+        if not variant_id:
+            raise PaymentError("plan_not_purchasable", "This plan cannot be purchased online.", 400)
+        # The buyer is identified by metadata set here, on the server. Client-supplied metadata
+        # could be edited by anyone, so the browser only ever receives the resulting URL.
+        body = await self._request(
+            "POST",
+            "/checkout_configurations",
+            json={
+                "account_id": self.account_id,
+                "variant_id": variant_id,
+                "metadata": {"noetix_user_id": str(request.user_id), "noetix_plan_id": request.plan_id},
+                "redirect_url": request.success_url,
+            },
+        )
+        url = body.get("purchase_url")
+        if not isinstance(url, str) or not url.startswith("https://"):
+            raise PaymentError("payment_provider_error", "The payment provider returned no checkout link.", 502)
+        return CheckoutSession(provider=self.name, checkout_url=url, plan_id=request.plan_id)
+
+    def verify_webhook(self, body: bytes, headers: Mapping[str, str]) -> WebhookDelivery:
+        if not self.webhook_secret:
+            raise PaymentError("payments_not_configured", "Payments are not configured.", 503)
+        return verify_delivery(body, headers, self.webhook_secret)
+
+    def to_event(self, delivery: WebhookDelivery, catalog: Catalog) -> ResolvedEvent:
+        resolved = mapper.to_event(delivery, self.plan_by_variant)
+        plan_id = resolved.event.plan_id
+        if plan_id is not None and plan_id not in catalog.plans:
+            raise IgnoredEvent(f"Plan '{plan_id}' is not in the catalog.")
+        return resolved
+
+    async def fetch_state(self, provider_subscription_id: str, catalog: Catalog) -> ResolvedEvent:
+        data = await self._request("GET", f"/memberships/{provider_subscription_id}")
+        resolved = mapper.membership_to_event(data, activated=False, plan_by_variant=self.plan_by_variant)
+        plan_id = resolved.event.plan_id
+        if plan_id is not None and plan_id not in catalog.plans:
+            raise IgnoredEvent(f"Plan '{plan_id}' is not in the catalog.")
+        return resolved

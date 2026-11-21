@@ -215,3 +215,109 @@ async def test_the_database_refuses_to_activate_an_unpriced_model(billing_user):
     with pytest.raises(DBAPIError):
         async with get_system_session() as session:
             await session.execute(text("UPDATE ai_models SET is_active = true, input_cost_per_million = 0 WHERE id = 'gpt-oss-20b'"))
+
+
+# ---- payment-provider webhooks (app/services/payments) ----------------------------------------
+
+
+def _membership_delivery(user_id, message_id, kind="membership.activated", **data):
+    from app.services.payments.base import WebhookDelivery
+
+    membership = {
+        "id": "mem_" + message_id, "status": "active", "user_id": "user_buyer", "variant_id": "plan_pro",
+        "current_period_start": (NOW - timedelta(days=1)).isoformat(), "current_period_end": (NOW + timedelta(days=29)).isoformat(),
+        "cancel_at_period_end": False, "metadata": {"noetix_user_id": str(user_id)}, "manage_url": "https://whop.com/manage/x",
+        **data,
+    }
+    return WebhookDelivery(id=message_id, type=kind, payload={"type": kind, "data": membership})
+
+
+async def _provider_event(message_id):
+    from app.db.models import ProviderEvent
+
+    async with get_system_session() as session:
+        return await session.get(ProviderEvent, ("whop", message_id))
+
+
+@pytest.mark.asyncio
+async def test_a_paid_membership_webhook_upgrades_the_user_grants_credits_and_a_replay_changes_nothing(billing_user):
+    from app.services.payments.webhooks import process_webhook
+    from app.services.payments.whop.provider import WhopProvider
+
+    provider = WhopProvider(plan_variants={"pro": "plan_pro"})
+    message_id = f"msg_{uuid4().hex}"
+    delivery = _membership_delivery(billing_user, message_id)
+
+    assert await process_webhook(provider, delivery, NOW) == "applied"
+    async with get_system_session() as session:
+        sub = await session.get(Subscription, billing_user)
+        assert (sub.plan_id, sub.status, sub.provider, sub.provider_customer_id) == ("pro", "active", "whop", "user_buyer")
+        assert sub.provider_subscription_id == "mem_" + message_id and sub.provider_manage_url
+        grants = (await session.scalars(select(CreditGrant).where(CreditGrant.user_id == billing_user, CreditGrant.source == "monthly"))).all()
+    assert len(grants) == 1 and grants[0].amount > 0
+    assert (await _provider_event(message_id)).status == "applied"
+
+    balance = await _balance(billing_user)
+    assert await process_webhook(provider, delivery, NOW) == "duplicate"
+    assert await _balance(billing_user) == balance
+
+
+@pytest.mark.asyncio
+async def test_a_webhook_for_a_buyer_we_cannot_identify_is_recorded_and_ignored_not_retried(billing_user):
+    from app.services.payments.webhooks import process_webhook
+    from app.services.payments.whop.provider import WhopProvider
+
+    provider = WhopProvider(plan_variants={"pro": "plan_pro"})
+    message_id = f"msg_{uuid4().hex}"
+    delivery = _membership_delivery(billing_user, message_id, metadata={}, user_id="user_nobody_knows")
+    assert await process_webhook(provider, delivery, NOW) == "ignored"
+    event = await _provider_event(message_id)
+    assert event.status == "ignored" and event.user_id is None and event.payload["data"]["id"] == "mem_" + message_id
+
+
+@pytest.mark.asyncio
+async def test_later_events_find_the_user_through_the_stored_membership_even_without_metadata(billing_user):
+    from app.services.payments.webhooks import process_webhook
+    from app.services.payments.whop.provider import WhopProvider
+
+    provider = WhopProvider(plan_variants={"pro": "plan_pro"})
+    first = f"msg_{uuid4().hex}"
+    await process_webhook(provider, _membership_delivery(billing_user, first), NOW)
+    cancel = _membership_delivery(billing_user, f"msg_{uuid4().hex}", "membership.updated", id="mem_" + first, metadata={}, cancel_at_period_end=True)
+    assert await process_webhook(provider, cancel, NOW) == "applied"
+    async with get_system_session() as session:
+        sub = await session.get(Subscription, billing_user)
+    assert (sub.status, sub.cancel_at_period_end, sub.plan_id) == ("cancelled", True, "pro")
+
+
+@pytest.mark.asyncio
+async def test_a_failure_is_recorded_and_the_retry_of_the_same_delivery_is_processed(billing_user, monkeypatch):
+    from app.services.payments import webhooks
+    from app.services.payments.webhooks import process_webhook
+    from app.services.payments.whop.provider import WhopProvider
+
+    provider = WhopProvider(plan_variants={"pro": "plan_pro"})
+    message_id = f"msg_{uuid4().hex}"
+    delivery = _membership_delivery(billing_user, message_id)
+    real = webhooks.apply_event
+
+    async def boom(*_args, **_kwargs):
+        raise RuntimeError("database hiccup")
+
+    monkeypatch.setattr(webhooks, "apply_event", boom)
+    with pytest.raises(RuntimeError):
+        await process_webhook(provider, delivery, NOW)
+    failed = await _provider_event(message_id)
+    assert failed.status == "failed" and "database hiccup" in failed.error
+
+    monkeypatch.setattr(webhooks, "apply_event", real)
+    assert await process_webhook(provider, delivery, NOW) == "applied"
+    assert (await _provider_event(message_id)).status == "applied"
+
+
+@pytest.mark.asyncio
+async def test_users_cannot_read_the_webhook_log(billing_user):
+    from app.db.models import ProviderEvent
+
+    async with get_user_session(billing_user) as session:
+        assert (await session.scalars(select(ProviderEvent))).all() == []

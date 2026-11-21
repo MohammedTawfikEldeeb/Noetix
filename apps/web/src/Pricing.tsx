@@ -1,6 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, Crown, Lock, Minus, Rocket, Sparkles, Zap } from 'lucide-react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { ArrowRight, Check, Crown, Loader2, Minus, Rocket, Sparkles, Zap } from 'lucide-react';
 import { getApiBase } from './PreferencesPage';
+import type { CheckoutState } from './checkout';
+import { alternatePrice, priceParts, priceText, useCurrency, type Currency } from './currency';
 import './pricing.css';
 
 /** One entry of GET /plans. Everything on the page comes from here, so a catalog change needs no frontend edit. */
@@ -10,6 +12,7 @@ export interface PlanCardData {
   description: string | null;
   badge: string | null;
   price_usd_monthly: number | null;
+  price_egp_monthly: number | null;
   monthly_credits: number;
   premium_credit_cap: number | null;
   limits: { highlights: number | null; notes: number | null };
@@ -19,8 +22,11 @@ export interface PlanCardData {
   models: { total: number; premium: number; providers: string[]; new_in_this_plan: string[]; premium_names: string[] };
 }
 
-export function usePlans(): { plans: PlanCardData[] | null; failed: boolean } {
-  const [state, setState] = useState<{ plans: PlanCardData[] | null; failed: boolean }>({ plans: null, failed: false });
+type PlansState = { plans: PlanCardData[] | null; failed: boolean };
+const PlansCtx = createContext<PlansState>({ plans: null, failed: false });
+
+export function PlansProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<PlansState>({ plans: null, failed: false });
   useEffect(() => {
     let active = true;
     fetch(`${getApiBase()}/plans`)
@@ -31,7 +37,11 @@ export function usePlans(): { plans: PlanCardData[] | null; failed: boolean } {
       .catch(() => { if (active) setState({ plans: null, failed: true }); });
     return () => { active = false; };
   }, []);
-  return state;
+  return <PlansCtx.Provider value={state}>{children}</PlansCtx.Provider>;
+}
+
+export function usePlans(): PlansState {
+  return useContext(PlansCtx);
 }
 
 const n = (value: number) => Math.round(value).toLocaleString('en-US');
@@ -73,22 +83,71 @@ function PlanSkeleton() {
   );
 }
 
+function CurrencyToggle({ plans }: { plans: PlanCardData[] }) {
+  const [currency, setCurrency] = useCurrency();
+  if (!plans.some((plan) => plan.price_egp_monthly != null)) return null;
+  return (
+    <div className="currency-toggle" role="group" aria-label="Show prices in">
+      {(['USD', 'EGP'] as const).map((code) => (
+        <button key={code} type="button" aria-pressed={currency === code} className={currency === code ? 'is-active' : undefined} onClick={() => setCurrency(code)}>
+          {code === 'USD' ? '$ USD' : 'EGP'}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export interface PlanChange { url: string | null }
+
 /**
- * The four plan cards. Paid checkout does not exist yet, so paid plans say so instead of
- * linking to a payment that cannot happen.
+ * The plan cards. Paid plans start a hosted checkout (Whop: cards, Apple Pay, Google Pay).
+ * `change` is set for someone already on a renewing paid plan: switching then goes through
+ * their subscription page, because a second checkout would bill them twice.
  */
-export function PlanGrid({ currentPlanId, signedIn, storeUrl }: { currentPlanId?: string | null; signedIn: boolean; storeUrl?: string }) {
+export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change }: {
+  currentPlanId?: string | null; signedIn: boolean; storeUrl?: string; checkout?: CheckoutState; change?: PlanChange;
+}) {
   const { plans, failed } = usePlans();
+  const [currency] = useCurrency();
   if (failed) return <p className="plan-error" role="alert">We couldn’t load the plans just now. Please refresh in a moment.</p>;
   if (!plans) return <PlanSkeleton />;
+  const currentIndex = plans.findIndex((plan) => plan.id === currentPlanId);
   return (
     <>
+      <CurrencyToggle plans={plans} />
       <div className="plan-grid">
         {plans.map((plan, index) => {
           const Icon = ICONS[index % ICONS.length]!;
           const free = price(plan) === 0;
           const current = currentPlanId === plan.id;
           const featured = plan.badge === 'Most popular';
+          const shown = priceParts(plan, currency);
+          const alternate = free ? null : alternatePrice(plan, shown.code);
+          const pending = checkout?.pendingPlanId === plan.id;
+          const tone = featured ? 'is-primary' : 'is-outline';
+          const verb = currentIndex >= 0 && index < currentIndex ? 'Switch to' : 'Upgrade to';
+          let cta;
+          if (current) {
+            cta = <span className="plan-cta is-disabled"><Check size={14} /> Your current plan</span>;
+          } else if (free) {
+            cta = (
+              <a className="plan-cta is-outline" href={storeUrl || (signedIn ? '/account/billing' : '/login')}>
+                {signedIn ? 'Switch to Free' : 'Get started free'} <ArrowRight size={14} />
+              </a>
+            );
+          } else if (!signedIn) {
+            cta = <a className={`plan-cta ${tone}`} href="/login?next=%2Fpricing">Sign in to get {plan.name} <ArrowRight size={14} /></a>;
+          } else if (change) {
+            cta = change.url
+              ? <a className={`plan-cta ${tone}`} href={change.url} target="_blank" rel="noreferrer">Change plan <ArrowRight size={14} /></a>
+              : <span className={`plan-cta ${tone} is-disabled`} aria-disabled="true">Change in your subscription</span>;
+          } else {
+            cta = (
+              <button type="button" className={`plan-cta ${tone}${pending ? ' is-loading' : ''}`} disabled={Boolean(checkout?.pendingPlanId)} aria-busy={pending} onClick={() => checkout?.start(plan.id)}>
+                {pending ? <><Loader2 size={14} className="spin" /> Opening checkout…</> : <>{verb} {plan.name} <ArrowRight size={14} /></>}
+              </button>
+            );
+          }
           return (
             <article key={plan.id} className={`plan-card${featured ? ' is-featured' : ''}${current ? ' is-current' : ''}`}>
               {plan.badge && <span className="plan-ribbon">{featured && <Sparkles size={11} />} {plan.badge}</span>}
@@ -98,20 +157,11 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl }: { currentPlanId?
               </div>
               <p className="plan-tagline">{plan.description}</p>
               <div className="plan-price">
-                <span className="plan-currency">$</span><strong>{free ? '0' : price(plan)}</strong>
+                <span className="plan-currency">{shown.symbol}</span><strong>{free ? '0' : shown.amount}</strong>
                 <span className="plan-period">{free ? 'forever' : '/ month'}</span>
               </div>
-              {current ? (
-                <span className="plan-cta is-disabled"><Check size={14} /> Your current plan</span>
-              ) : free ? (
-                <a className="plan-cta is-outline" href={storeUrl || (signedIn ? '/account/billing' : '/login')}>
-                  {signedIn ? 'Switch to Free' : 'Get started free'} <ArrowRight size={14} />
-                </a>
-              ) : (
-                <span className={`plan-cta ${featured ? 'is-primary' : 'is-outline'} is-disabled`} aria-disabled="true">
-                  <Lock size={13} /> Checkout coming soon
-                </span>
-              )}
+              <p className="plan-alt">{alternate ?? ' '}</p>
+              {cta}
               <ul className="plan-features">
                 {features(plan, plans[index - 1]).map((item, i) => <li key={i} className={item.off ? 'is-off' : undefined}>{item.off ? <Minus size={14} /> : <Check size={14} />}<span>{item.node}</span></li>)}
               </ul>
@@ -119,16 +169,18 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl }: { currentPlanId?
           );
         })}
       </div>
+      {checkout?.error && <p className="plan-error" role="alert">{checkout.error}</p>}
       <p className="plan-footnote">
         Estimates assume a long video (about 25,000 tokens of transcript) on each plan’s default model. Premium models use credits
-        faster, so they have their own allowance. Prices are in US dollars.
+        faster, so they have their own allowance. Cards are charged in US dollars; EGP amounts are estimates at today’s rate and your
+        bank may convert slightly differently. Paying from Egypt? Use a Visa or Mastercard enabled for online payments, Apple Pay or Google Pay.
       </p>
     </>
   );
 }
 
-const rows: { label: string; hint?: string; cell: (plan: PlanCardData) => ReactNode }[] = [
-  { label: 'Price', cell: (p) => (price(p) === 0 ? 'Free' : `$${price(p)} / month`) },
+const rows: { label: string; hint?: string; cell: (plan: PlanCardData, currency: Currency) => ReactNode }[] = [
+  { label: 'Price', cell: (p, currency) => (price(p) === 0 ? 'Free' : `${priceText(p, currency)} / month`) },
   { label: 'AI credits per month', cell: (p) => n(p.monthly_credits) },
   { label: 'Video summaries', hint: 'Standard models, up to', cell: (p) => (p.estimates.summaries ? `~${n(p.estimates.summaries)}` : '—') },
   { label: 'Chat replies', hint: 'Standard models, up to', cell: (p) => (p.estimates.chat_messages ? `~${n(p.estimates.chat_messages)}` : '—') },
@@ -145,6 +197,7 @@ const rows: { label: string; hint?: string; cell: (plan: PlanCardData) => ReactN
 
 export function PlanComparison() {
   const { plans } = usePlans();
+  const [currency] = useCurrency();
   if (!plans?.length) return null;
   return (
     <div className="comparison-wrap">
@@ -159,7 +212,7 @@ export function PlanComparison() {
           {rows.map((row) => (
             <tr key={row.label}>
               <th scope="row">{row.label}{row.hint && <small>{row.hint}</small>}</th>
-              {plans.map((plan) => <td key={plan.id} className={plan.badge === 'Most popular' ? 'is-featured' : ''}>{row.cell(plan)}</td>)}
+              {plans.map((plan) => <td key={plan.id} className={plan.badge === 'Most popular' ? 'is-featured' : ''}>{row.cell(plan, currency)}</td>)}
             </tr>
           ))}
         </tbody>

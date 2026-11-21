@@ -61,6 +61,7 @@ def build_plan_cards(catalog: Catalog) -> list[dict[str, object]]:
             "description": plan.description,
             "badge": plan.badge,
             "price_usd_monthly": float(plan.price_usd_monthly) if plan.price_usd_monthly is not None else None,
+            "price_egp_monthly": float(plan.price_egp_monthly) if plan.price_egp_monthly is not None else None,
             "monthly_credits": allowance,
             "premium_credit_cap": plan.premium_credit_cap / CREDIT_SCALE if plan.premium_credit_cap is not None else None,
             "limits": {key: plan.limit(key) for key in ("highlights", "notes")},
