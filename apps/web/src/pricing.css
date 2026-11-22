@@ -184,9 +184,6 @@ button.plan-cta:disabled { cursor: not-allowed; opacity: 0.7; }
 a.plan-cta.is-primary:hover { filter: brightness(1.06); }
 .spin { animation: plan-spin 0.9s linear infinite; }
 @keyframes plan-spin { to { transform: rotate(360deg); } }
-.currency-toggle { display: flex; width: max-content; margin: 0 auto 22px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--white); }
-.currency-toggle button { padding: 6px 16px; border: 0; border-radius: 999px; background: none; color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
-.currency-toggle button.is-active { background: var(--ink); color: #fff; }
 .plan-error { text-align: center; }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 

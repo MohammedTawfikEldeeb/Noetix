@@ -1,10 +1,11 @@
-import { useSyncExternalStore } from 'react';
-
 export type Currency = 'USD' | 'EGP';
 
-const KEY = 'noetix.currency';
-
-/** Egypt first by time zone, then by browser language; everyone else sees dollars. */
+/** Egypt first by time zone, then by browser language; everyone else sees dollars.
+ *
+ * This is the only thing that decides what a visitor sees: no toggle, no stored override.
+ * What actually gets charged is separate and unaffected by this — card payments (Whop) always
+ * charge price_usd_monthly regardless of the displayed currency; a future EGP-native payment
+ * method would charge price_egp_monthly to the same Egypt-detected visitors this selects. */
 export function detectCurrency(): Currency {
   try {
     if (Intl.DateTimeFormat().resolvedOptions().timeZone === 'Africa/Cairo') return 'EGP';
@@ -13,28 +14,11 @@ export function detectCurrency(): Currency {
   return languages.some((language) => /-EG$/i.test(language ?? '')) ? 'EGP' : 'USD';
 }
 
-function readInitial(): Currency {
-  try {
-    const saved = localStorage.getItem(KEY);
-    if (saved === 'USD' || saved === 'EGP') return saved;
-  } catch { /* storage blocked: detect instead */ }
-  return detectCurrency();
-}
+const detected: Currency = detectCurrency();
 
-let current: Currency = readInitial();
-const listeners = new Set<() => void>();
-
-export function setCurrency(next: Currency): void {
-  current = next;
-  try { localStorage.setItem(KEY, next); } catch { /* the choice just will not persist */ }
-  listeners.forEach((listener) => listener());
-}
-
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
-
-/** Shared across every price on the page, so the toggle moves them all together. */
-export function useCurrency(): [Currency, (next: Currency) => void] {
-  return [useSyncExternalStore(subscribe, () => current, () => 'USD' as Currency), setCurrency];
+/** The visitor's currency. Decided once from their locale; every price on the page shares it. */
+export function useCurrency(): Currency {
+  return detected;
 }
 
 export interface Priced { price_usd_monthly: number | null; price_egp_monthly: number | null }

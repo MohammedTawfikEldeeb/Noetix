@@ -104,20 +104,6 @@ function PlanSkeleton() {
   );
 }
 
-function CurrencyToggle({ plans }: { plans: PlanCardData[] }) {
-  const [currency, setCurrency] = useCurrency();
-  if (!plans.some((plan) => plan.price_egp_monthly != null)) return null;
-  return (
-    <div className="currency-toggle" role="group" aria-label="Show prices in">
-      {(['USD', 'EGP'] as const).map((code) => (
-        <button key={code} type="button" aria-pressed={currency === code} className={currency === code ? 'is-active' : undefined} onClick={() => setCurrency(code)}>
-          {code === 'USD' ? '$ USD' : 'EGP'}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export interface PlanChange { url: string | null }
 
 /**
@@ -132,13 +118,12 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
   chosenPlanId?: string | null;
 }) {
   const { plans, failed } = usePlans();
-  const [currency] = useCurrency();
+  const currency = useCurrency();
   if (failed) return <p className="plan-error" role="alert">We couldn’t load the plans just now. Please refresh in a moment.</p>;
   if (!plans) return <PlanSkeleton />;
   const currentIndex = plans.findIndex((plan) => plan.id === currentPlanId);
   return (
     <>
-      <CurrencyToggle plans={plans} />
       <div className="plan-grid">
         {plans.map((plan, index) => {
           const Icon = ICONS[index % ICONS.length]!;
@@ -257,7 +242,7 @@ function comparisonRows(plans: PlanCardData[]): Row[] {
 
 export function PlanComparison() {
   const { plans } = usePlans();
-  const [currency] = useCurrency();
+  const currency = useCurrency();
   if (!plans?.length) return null;
   const rows = comparisonRows(plans);
   return (
