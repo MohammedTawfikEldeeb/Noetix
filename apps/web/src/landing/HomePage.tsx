@@ -1,8 +1,8 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
-  ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, Download, FileText, Globe, Highlighter,
-  Languages, ListVideo, Loader2, MessageCircle, Play, Puzzle, Search, Send, Sparkles, Zap,
+  ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, Crown, Download, FileText, Globe, Highlighter,
+  Languages, ListVideo, Loader2, MessageCircle, Play, Puzzle, Rocket, Search, Send, Sparkles, Zap,
 } from 'lucide-react';
 import { ChromeIcon, YouTubeIcon, sendSessionToExtension, storeUrl } from '../shared';
 import { ExportDemo, ModelDemo, WebDemo, YouTubeDemo } from './mockups';
@@ -111,12 +111,14 @@ const MARQUEE = [
 ] as const;
 
 /** Headline figure per plan: summaries, the thing people actually count. `id` is the real
- *  plan id, so a click goes straight to that plan on the billing page, not a generic link. */
+ *  plan id, so a click goes straight to that plan on the billing page, not a generic link.
+ *  `icon` matches the order the real pricing cards use (Sparkles, Zap, Rocket, Crown), so the
+ *  teaser reads as a compact version of the same card, not a different design. */
 const PLANS = [
-  { id: 'free', name: 'Free', summaries: 3, unit: 'summaries / day', line: 'Try it on everyday reading' },
-  { id: 'starter', name: 'Starter', summaries: 200, unit: 'summaries / month', line: 'Unlimited transcripts and highlights' },
-  { id: 'pro', name: 'Pro', summaries: 800, unit: 'summaries / month', line: 'Adds the deep models', hot: true },
-  { id: 'ultimate', name: 'Ultimate', summaries: 0, unit: 'summaries', line: 'Unlimited everyday use, the most advanced models' },
+  { id: 'free', name: 'Free', icon: Sparkles, summaries: 3, unit: 'summaries / day', line: 'Try it on everyday reading' },
+  { id: 'starter', name: 'Starter', icon: Zap, summaries: 200, unit: 'summaries / month', line: 'Unlimited transcripts and highlights' },
+  { id: 'pro', name: 'Pro', icon: Rocket, summaries: 800, unit: 'summaries / month', line: 'Adds the deep models', hot: true },
+  { id: 'ultimate', name: 'Ultimate', icon: Crown, summaries: 0, unit: 'summaries', line: 'Unlimited everyday use, the most advanced models' },
 ];
 
 const STYLES = [
@@ -267,8 +269,25 @@ export function HomePage({ session }: { session: Session | null }) {
     <section className="lp-section wrap" id="plans">
       <SectionHead center kicker="PLANS" title="Start free. Upgrade when you need more." lead="No credits to budget. Each plan gives you a plain number of summaries, chat messages and transcripts, and every plan exports to Markdown, Obsidian and Notion."/>
       {/* Each card goes straight to its plan on the billing page, not a generic pricing link,
-          so a click is one step from paying rather than just another brief overview. */}
-      <ul className="lp-plans">{PLANS.map((p, n) => <li key={p.name} data-reveal style={stagger(n)}><a className={`spot${p.hot ? ' hot' : ''}`} href={`/account/billing?plan=${p.id}`} aria-label={`Choose the ${p.name} plan`}>{p.hot && <em>Popular</em>}<b>{p.name}</b><strong>{p.summaries ? <CountUp to={p.summaries}/> : 'Unlimited'}</strong><small>{p.unit}</small><span>{p.line}</span></a></li>)}</ul>
+          so a click is one step from paying rather than just another brief overview. A compact
+          version of the real plan card: same icon, a headline figure in place of the price, and
+          the same "see the full plan" cue in place of the checkout button. */}
+      <ul className="lp-plans">{PLANS.map((p, n) => {
+        const Icon = p.icon;
+        return (
+          <li key={p.name} data-reveal style={stagger(n)}>
+            <a className={`spot${p.hot ? ' hot' : ''}`} href={`/account/billing?plan=${p.id}`} aria-label={`${p.name} plan: see details and choose`}>
+              {p.hot && <em>Popular</em>}
+              <span className="lp-plan-icon"><Icon size={15}/></span>
+              <b>{p.name}</b>
+              <strong>{p.summaries ? <CountUp to={p.summaries}/> : 'Unlimited'}</strong>
+              <small>{p.unit}</small>
+              <span className="lp-plan-line">{p.line}</span>
+              <span className="lp-plan-more">See full plan details<ArrowRight size={12}/></span>
+            </a>
+          </li>
+        );
+      })}</ul>
       <div className="lp-center" data-reveal><a className="button button-primary" href="/pricing">Compare plans and prices<ArrowRight size={15}/></a></div>
     </section>
 
