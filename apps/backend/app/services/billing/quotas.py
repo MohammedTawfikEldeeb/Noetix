@@ -43,9 +43,14 @@ QUOTA_KEYS = (
     "transcripts",
     "highlights",
     "notes",
+    "exports",
 )
 
-FEATURE_KEYS = ("export_markdown", "export_obsidian", "export_notion", "priority_support")
+FEATURE_KEYS = ("export_markdown", "priority_support")
+
+# The shared daily ceiling below is invisible fine print, not a plan-card row: it does not
+# live in any plan's `limits`, so it carries no upgrade recommendation (see `_refuse`).
+AI_ACTIONS_FAIR_USE_KEY = "ai_actions"
 
 # Shown when a quota runs out. Reads as "You have used your 20 chat messages for this month."
 QUOTA_LABELS = {
@@ -57,7 +62,8 @@ QUOTA_LABELS = {
     "transcripts": "YouTube transcripts",
     "highlights": "saved highlights",
     "notes": "saved notes",
-    "ai_actions": "AI actions",
+    "exports": "Notion and Obsidian exports",
+    AI_ACTIONS_FAIR_USE_KEY: "AI actions",
 }
 
 PERIOD_LABELS = {"day": "today", "week": "this week", "month": "this month", "total": "in total"}
@@ -157,15 +163,16 @@ class Quotas:
     async def snapshot(self, keys: tuple[str, ...] = QUOTA_KEYS) -> dict[str, dict[str, object]]:
         return {key: (await self.state(key)).payload() for key in keys}
 
-    def _refuse(self, key: str, quota: Quota, used: int) -> None:
+    def _refuse(self, key: str, quota: Quota, used: int, recommend_upgrade: bool = True) -> None:
+        required_plan = self.catalog.plan_with_room(self.plan_id, key, used) if recommend_upgrade else None
         raise QuotaExceededError(
             key=key,
             label=QUOTA_LABELS.get(key, key),
             limit=quota.limit or 0,
             period=quota.period,
             used=used,
-            required_plan=self.catalog.plan_with_room(self.plan_id, key, used),
-            required_plan_name=self._plan_name(self.catalog.plan_with_room(self.plan_id, key, used)),
+            required_plan=required_plan,
+            required_plan_name=self._plan_name(required_plan),
         )
 
     def _plan_name(self, plan_id: str | None) -> str | None:
@@ -191,18 +198,18 @@ class Quotas:
         await self._consume(self.quota(key), amount)
 
     async def consume_fair_use(self, limit: int) -> None:
-        """A daily ceiling across all AI actions, applied only where the plan itself is
-        unlimited. It keeps "Unlimited" true for any real person while stopping one account
-        from running without bound."""
-        await self._consume(Quota("ai_actions", limit, "day"), 1)
+        """A hard daily ceiling across summaries + chat messages + note drafts combined, on
+        top of each one's own monthly cap. It is fine print, not a plan-card row, so running
+        out never suggests an upgrade — no plan lifts this ceiling."""
+        await self._consume(Quota(AI_ACTIONS_FAIR_USE_KEY, limit, "day"), 1, recommend_upgrade=False)
 
-    async def _consume(self, quota: Quota, amount: int) -> None:
+    async def _consume(self, quota: Quota, amount: int, recommend_upgrade: bool = True) -> None:
         """Atomic: the cap lives in the statement's WHERE, so two concurrent requests can
         never both take the last unit."""
         if quota.unlimited:
             return
         if not quota.included or amount > (quota.limit or 0):
-            self._refuse(quota.key, quota, await self.used(quota.key, quota))
+            self._refuse(quota.key, quota, await self.used(quota.key, quota), recommend_upgrade)
         start, _ = self._window(quota)
         statement = (
             insert(FeatureUsage)
@@ -215,13 +222,20 @@ class Quotas:
             .returning(FeatureUsage.used)
         )
         if await self.session.scalar(statement) is None:
-            self._refuse(quota.key, quota, await self.used(quota.key, quota))
+            self._refuse(quota.key, quota, await self.used(quota.key, quota), recommend_upgrade)
 
     async def refund(self, key: str, amount: int = 1) -> None:
         """Give back units a request reserved but never used (the provider produced nothing)."""
         if self.quota(key).unlimited:
             return
-        start, _ = self._window(self.quota(key))
+        await self._refund_at(key, self._window(self.quota(key))[0], amount)
+
+    async def refund_fair_use(self, amount: int = 1) -> None:
+        """Give back a unit of the shared daily ceiling (not a real plan quota), using the
+        same "today" window `consume_fair_use` wrote to."""
+        await self._refund_at(AI_ACTIONS_FAIR_USE_KEY, self._window(Quota(AI_ACTIONS_FAIR_USE_KEY, None, "day"))[0], amount)
+
+    async def _refund_at(self, key: str, start: datetime, amount: int) -> None:
         await self.session.execute(
             text(
                 "UPDATE feature_usage SET used = GREATEST(used - :amount, 0), updated_at = now() "
@@ -252,7 +266,3 @@ async def quotas_for(session: AsyncSession, user_id: uuid.UUID, now: datetime | 
 async def enforce_rows(session: AsyncSession, user_id: uuid.UUID, key: str, used: int) -> None:
     """Guard a stored-row quota (saved highlights, saved notes) before inserting one more."""
     await (await quotas_for(session, user_id)).check_rows(key, used)
-
-
-async def enforce_feature(session: AsyncSession, user_id: uuid.UUID, feature: str, label: str) -> None:
-    (await quotas_for(session, user_id)).require_feature(feature, label)

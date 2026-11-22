@@ -23,14 +23,14 @@ CATALOG = make_catalog(
     },
     plans={
         "free": plan("free", 0, "cheap", price_usd=0, highlights=25, basic_summaries=(3, "day"),
-                     advanced_actions=(1, "week"), deep_actions=0,
-                     features={"export_notion": True, "priority_support": False}),
+                     advanced_actions=(1, "week"), deep_actions=0, exports=0,
+                     features={"export_markdown": True, "priority_support": False}),
         "pro": plan("pro", 1, "mid", price_usd=15, badge="Most popular", highlights=2000,
-                    basic_summaries=800, advanced_actions=60, deep_actions=10,
-                    features={"export_notion": True, "priority_support": True}),
+                    basic_summaries=800, advanced_actions=60, deep_actions=10, exports=300,
+                    features={"export_markdown": True, "priority_support": True}),
         "ultimate": plan("ultimate", 2, "mid", price_usd=26, highlights=None,
-                         basic_summaries=None, advanced_actions=200, deep_actions=40,
-                         features={"export_notion": True, "priority_support": True}),
+                         basic_summaries=None, advanced_actions=200, deep_actions=40, exports=None,
+                         features={"export_markdown": True, "priority_support": True}),
     },
     plan_models={"free": {"cheap"}, "pro": {"cheap", "mid", "big"}, "ultimate": {"cheap", "mid", "big"}},
 )
@@ -91,6 +91,13 @@ def test_a_tier_the_plan_does_not_include_reads_as_not_included():
     assert error.value.extra["required_plan"] == "pro"
 
 
+def test_a_feature_the_plan_does_not_include_reads_as_not_included():
+    with pytest.raises(QuotaExceededError) as error:
+        quotas_for_plan("free")._refuse("exports", Quota("exports", 0, "month"), 0)
+    assert "not included in your plan" in error.value.message
+    assert error.value.extra["required_plan"] == "pro"
+
+
 def test_the_refusal_message_names_the_period_the_cap_applies_to():
     free = quotas_for_plan("free")
     with pytest.raises(QuotaExceededError) as daily:
@@ -105,17 +112,17 @@ def test_features_are_on_off_and_name_the_cheapest_plan_that_has_them():
     gated = make_catalog(
         models=CATALOG.models,
         plans={
-            "free": plan("free", 0, "cheap", features={"export_notion": False}),
-            "pro": plan("pro", 1, "mid", features={"export_notion": True}),
-            "ultimate": plan("ultimate", 2, "mid", features={"export_notion": True}),
+            "free": plan("free", 0, "cheap", features={"priority_support": False}),
+            "pro": plan("pro", 1, "mid", features={"priority_support": True}),
+            "ultimate": plan("ultimate", 2, "mid", features={"priority_support": True}),
         },
         plan_models={k: set(v) for k, v in CATALOG.plan_models.items()},
     )
-    quotas_for_plan("pro", gated).require_feature("export_notion", "Notion export")
+    quotas_for_plan("pro", gated).require_feature("priority_support", "Priority support")
     with pytest.raises(PlanFeatureError) as error:
-        quotas_for_plan("free", gated).require_feature("export_notion", "Notion export")
+        quotas_for_plan("free", gated).require_feature("priority_support", "Priority support")
     body = error.value.payload()["error"]
-    assert (body["code"], body["feature"], body["required_plan"]) == ("feature_not_in_plan", "export_notion", "pro")
+    assert (body["code"], body["feature"], body["required_plan"]) == ("feature_not_in_plan", "priority_support", "pro")
     # A feature a plan never declared is off, not on.
     with pytest.raises(PlanFeatureError):
         quotas_for_plan("free", gated).require_feature("something_unknown", "That")
@@ -139,6 +146,7 @@ def test_cards_are_ordered_and_carry_price_badge_and_every_quota():
     assert rows["basic_summaries"]["text"] == "800 / month"
     assert rows["highlights"]["text"] == "2,000"
     assert rows["advanced_actions"]["limit"] == 60 and rows["advanced_actions"]["period"] == "month"
+    assert rows["exports"]["limit"] == 300 and rows["exports"]["period"] == "month"
     free_rows = {row["key"]: row for row in cards[0]["quotas"]}
     assert free_rows["basic_summaries"]["text"] == "3 / day"
     assert free_rows["deep_actions"]["text"] == "Not included"
@@ -159,7 +167,7 @@ def test_cards_report_which_features_each_plan_includes():
     free, pro, _ = build_plan_cards(CATALOG)
     assert {f["key"]: f["included"] for f in free["features"]}["priority_support"] is False
     assert {f["key"]: f["included"] for f in pro["features"]}["priority_support"] is True
-    assert {f["label"] for f in pro["features"]} >= {"Notion export", "Priority support"}
+    assert {f["label"] for f in pro["features"]} >= {"Markdown & TXT export", "Priority support"}
 
 
 def test_cards_group_the_models_a_plan_reaches_by_tier():

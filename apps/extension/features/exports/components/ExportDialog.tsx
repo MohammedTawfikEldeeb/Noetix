@@ -79,14 +79,12 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
     if (userId) void fetchEntitlements(apiBase).then(setEntitlements).catch(() => undefined);
   }, [apiBase, userId]);
 
-  // Only Obsidian and Notion are plan features; Markdown and text are always included.
-  const featureFor = (option: ExportDestination) => (option === 'obsidian' ? 'export_obsidian' : option === 'notion' ? 'export_notion' : null);
+  // Notion and Obsidian share one allowance; Markdown and text are always included.
   const lockedPlan = (option: ExportDestination) => {
-    const key = featureFor(option);
-    if (!key || !entitlements) return undefined;
-    const feature = entitlements.features.find((entry) => entry.key === key);
-    if (!feature || feature.included) return undefined;
-    return feature.required_plan?.name ?? 'a paid plan';
+    if ((option !== 'obsidian' && option !== 'notion') || !entitlements) return undefined;
+    const quota = entitlements.quotas.find((entry) => entry.key === 'exports');
+    if (!quota || quota.included) return undefined;
+    return quota.required_plan?.name ?? 'a paid plan';
   };
 
   // Opened straight onto a destination the plan does not include: fall back and say why.

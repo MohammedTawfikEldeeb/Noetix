@@ -4,7 +4,9 @@
 ordinary HTTP error rather than a half-written stream. It spends exactly one unit of the
 quota the action belongs to — which quota depends on the route and on the tier of the model
 the user picked, so a summary on Claude Sonnet draws on the advanced allowance while the same
-summary on GPT-OSS draws on the basic one.
+summary on GPT-OSS draws on the basic one. A basic-tier action also spends a shared daily
+"ai_actions" ceiling (summaries + chat + note drafts combined), on top of its own monthly cap,
+so Starter/Pro/Ultimate's higher numbers still have a hard daily top.
 
 `MeteredLLM.stream_chat` is a drop-in for the provider's `stream_chat`. A call that produces
 nothing at all gives its unit back, so a provider outage never costs the user an action.
@@ -24,7 +26,7 @@ from app.db.models import UsageEvent
 from app.db.session import get_system_session
 from app.services.billing.entitlements import default_model, resolve_model
 from app.services.billing.pricing import estimate_input_tokens, provider_cost_egp
-from app.services.billing.quotas import Quotas, quotas_for
+from app.services.billing.quotas import quotas_for
 from app.services.billing.registry import Catalog, ModelSpec, catalog_cache
 from app.services.llm.base import TokenUsage
 from app.services.llm.factory import get_llm_provider
@@ -45,6 +47,10 @@ ROUTE_QUOTAS: dict[str, str | None] = {
 
 # Above the basic tier the model, not the route, decides: one pooled allowance per tier.
 TIER_QUOTAS = {"advanced": "advanced_actions", "deep": "deep_actions"}
+
+# Basic-tier buckets whose spend also counts against the shared daily "ai_actions" ceiling —
+# advanced/deep actions have their own monthly allowance instead, so they are not part of this.
+FAIR_USE_ROUTE_KEYS = frozenset(key for key in ROUTE_QUOTAS.values() if key)
 
 
 def _now() -> datetime:
@@ -90,6 +96,7 @@ class MeteredLLM:
     user_id: uuid.UUID | None
     max_output_tokens: int
     quota_key: str | None = None
+    fair_use_spent: bool = False
     provider_factory: Callable = field(default=get_llm_provider, repr=False)
     quota_after: dict[str, object] | None = field(default=None, init=False)
 
@@ -147,8 +154,11 @@ class MeteredLLM:
         try:
             async with get_system_session(self.user_id) as session:
                 quotas = await quotas_for(session, self.user_id)
-                if self.quota_key and produced_nothing:
-                    await quotas.refund(self.quota_key)
+                if produced_nothing:
+                    if self.quota_key:
+                        await quotas.refund(self.quota_key)
+                    if self.fair_use_spent:
+                        await quotas.refund_fair_use()
                 if self.quota_key:
                     self.quota_after = (await quotas.state(self.quota_key)).payload()
                 session.add(
@@ -183,16 +193,6 @@ def _is_priced(catalog: Catalog) -> bool:
     return any(model.is_active for model in catalog.models.values())
 
 
-async def _spend(quotas: Quotas, key: str, fair_use_limit: int) -> None:
-    """Take one unit of `key`. Where the plan says unlimited, a shared daily ceiling applies
-    instead, so "Unlimited" stays true for any real person and no single account can run
-    without bound."""
-    if quotas.quota(key).unlimited:
-        await quotas.consume_fair_use(fair_use_limit)
-    else:
-        await quotas.consume(key)
-
-
 async def authorize_ai_call(
     user_id: uuid.UUID | None,
     route: str,
@@ -221,6 +221,13 @@ async def authorize_ai_call(
         quotas = await quotas_for(session, user_id, _now())
         model = resolve_model(catalog, quotas.plan_id, requested=requested_model)
         key = quota_key_for(route, model.tier)
+        fair_use_spent = False
         if key:
-            await _spend(quotas, key, catalog.fair_use_daily_actions)
-    return MeteredLLM(model, quotas.plan_id, route, user_id, catalog.max_output_for(model), quota_key=key)
+            await quotas.consume(key)
+            if key in FAIR_USE_ROUTE_KEYS:
+                await quotas.consume_fair_use(catalog.fair_use_daily_actions)
+                fair_use_spent = True
+    return MeteredLLM(
+        model, quotas.plan_id, route, user_id, catalog.max_output_for(model),
+        quota_key=key, fair_use_spent=fair_use_spent,
+    )

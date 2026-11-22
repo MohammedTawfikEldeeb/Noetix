@@ -1,4 +1,4 @@
-import { readJson } from '../../../infrastructure/api/api-errors';
+import { ensureOk, readJson } from '../../../infrastructure/api/api-errors';
 import { authenticatedFetch } from '../../auth/services/auth.service';
 import { flatFileName, type ExportPlan } from './export-plan';
 import type { ExportKind, ExportScope } from './markdown-export';
@@ -48,6 +48,13 @@ export async function exportToNotion(apiBase: string, input: {
   const result = await readJson<{ page_url?: string; documents?: Array<{ kind: ExportKind; page_url: string }> }>(response, 'Notion export failed');
   if (!result.page_url) throw new Error('Notion export failed.');
   return { page_url: result.page_url, documents: result.documents };
+}
+
+/** POST /exports/obsidian — Obsidian itself is a local hand-off; this only spends the shared
+ *  Notion/Obsidian export allowance, so a plan that has run out refuses before it opens. */
+export async function trackObsidianExport(apiBase: string): Promise<void> {
+  const response = await authenticatedFetch(apiBase, '/exports/obsidian', { method: 'POST' });
+  await ensureOk(response, 'Obsidian export failed');
 }
 
 /** Copies Markdown and opens Obsidian's "new note from clipboard" link at a vault-relative path. */
@@ -120,6 +127,7 @@ export async function runExport(plan: ExportPlan, context: { apiBase: string; co
         return { message: `Saved ${count} ${plan.destination === 'txt' ? 'text' : 'Markdown'} file${count > 1 ? 's' : ''} to ${where}.` };
       }
       case 'obsidian': {
+        await trackObsidianExport(context.apiBase);
         const document = plan.documents[0]!;
         await openInObsidian(document.content, document.path, gesture.handoffWindow);
         return { message: `Opening “${document.path}” in Obsidian. Allow Chrome to open the app if prompted.` };

@@ -29,12 +29,11 @@ QUOTA_COPY: dict[str, dict[str, str]] = {
     "transcripts": {"label": "YouTube transcripts", "noun": "YouTube transcripts"},
     "highlights": {"label": "Saved highlights", "noun": "saved highlights"},
     "notes": {"label": "Saved notes", "noun": "saved notes"},
+    "exports": {"label": "Exports to Notion / Obsidian", "noun": "Notion/Obsidian exports"},
 }
 
 FEATURE_COPY = {
     "export_markdown": "Markdown & TXT export",
-    "export_obsidian": "Obsidian export",
-    "export_notion": "Notion export",
     "priority_support": "Priority support",
 }
 

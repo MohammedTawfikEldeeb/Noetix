@@ -56,7 +56,8 @@ def test_higher_plans_inherit_lower_plan_models():
     assert ("ultimate", "gpt-oss-20b") in pairs
     assert ("free", "claude-opus-5.5") not in pairs
     assert ("starter", "claude-opus-5.5") not in pairs
-    assert ("pro", "claude-opus-5.5") in pairs
+    # Deep models are Ultimate-only now — Pro reaches basic + advanced, not deep.
+    assert ("pro", "claude-opus-5.5") not in pairs
     assert ("ultimate", "claude-opus-5.5") in pairs
 
 
@@ -99,13 +100,15 @@ def test_catalog_spans_the_requested_providers_and_free_offers_a_real_choice():
     providers = {m["provider"] for m in catalog["models"]}
     assert {"openai", "anthropic", "google", "qwen", "meta", "mistral", "glm"} <= providers
     free = [m for m in catalog["models"] if m["min_plan"] == "free"]
-    assert len(free) >= 6 and len({m["provider"] for m in free} - {"anthropic"}) >= 5
-    # Free's everyday models are the cheap end of the list. One advanced model is reachable as a
-    # taste of the paid tiers, and the weekly advanced allowance is what keeps it affordable.
-    assert all(m["output_cost_per_million"] <= 30 for m in free if m["tier"] == "basic")
+    # Free is fast-models-only: a small, cheap taste of the catalog with no advanced or deep
+    # access at all — that starts at Starter.
+    assert 2 <= len(free) <= 4
+    assert len({m["provider"] for m in free}) >= 2
+    assert all(m["tier"] == "basic" for m in free)
+    assert all(m["output_cost_per_million"] <= 30 for m in free)
     free_plan = next(p for p in catalog["plans"] if p["id"] == "free")
-    assert len([m for m in free if m["tier"] != "basic"]) <= 1
-    assert free_plan["limits"]["advanced_actions"]["period"] == "week"
+    assert free_plan["limits"]["advanced_actions"]["limit"] == 0
+    assert free_plan["limits"]["deep_actions"]["limit"] == 0
 
 
 def test_an_everyday_model_is_never_cheaper_on_a_higher_plan_than_on_free():
@@ -129,23 +132,27 @@ def test_every_plan_default_model_is_priced_so_billing_can_turn_on():
 def worst_case_cogs_egp(catalog: dict, plan: dict) -> float:
     """What a plan costs to serve if one user drains every allowance on its priciest model.
 
-    A ceiling, not an expectation: real usage runs at a small fraction of it. Unlimited
-    allowances are bounded by the shared fair-use pool, not counted once per allowance.
+    A ceiling, not an expectation: real usage runs at a small fraction of it. The shared daily
+    fair-use ceiling is a hard cap on basic-tier actions regardless of the per-bucket monthly
+    numbers, not just a fallback for a literally-unlimited bucket, so it clamps the monthly
+    total here too. Advanced/deep actions keep their own separate monthly allowance.
     """
     models = reachable(catalog, plan)
     dearest = {
         tier: max((summary_cost_egp(m) for m in models if m["tier"] == tier), default=0.0)
         for tier in ("basic", "advanced", "deep")
     }
-    limits, total, any_unlimited = plan["limits"], 0.0, False
+    limits = plan["limits"]
+    fair_use_monthly = catalog["settings"]["fair_use_daily_ai_actions"] * 30
+    monthly_sum, any_unlimited = 0.0, False
     for key in ("basic_summaries", "chat_messages", "note_drafts"):
         monthly = monthly_cap(limits, key)
         if monthly is None:
             any_unlimited = True
         else:
-            total += monthly * dearest["basic"]
-    if any_unlimited:
-        total += catalog["settings"]["fair_use_daily_ai_actions"] * 30 * dearest["basic"]
+            monthly_sum += monthly
+    basic_actions = fair_use_monthly if any_unlimited else min(monthly_sum, fair_use_monthly)
+    total = basic_actions * dearest["basic"]
     total += (monthly_cap(limits, "advanced_actions") or 0) * dearest["advanced"]
     total += (monthly_cap(limits, "deep_actions") or 0) * dearest["deep"]
     return total

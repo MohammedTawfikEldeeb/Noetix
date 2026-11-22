@@ -62,6 +62,9 @@ class FakeQuotas:
     async def refund(self, key, amount=1):
         self.refunded.append(key)
 
+    async def refund_fair_use(self, amount=1):
+        self.refunded.append("ai_actions")
+
     async def state(self, key):
         return QuotaState(self.quota(key), len(self.consumed) - len(self.refunded), None)
 
@@ -243,7 +246,7 @@ async def _resolve(value):
 
 
 @pytest.mark.asyncio
-async def test_an_unlimited_quota_falls_back_to_the_shared_daily_ceiling(monkeypatch):
+async def test_a_basic_tier_action_also_spends_the_shared_daily_ceiling(monkeypatch):
     quotas = FakeQuotas("pro", CATALOG)
 
     @asynccontextmanager
@@ -256,9 +259,10 @@ async def test_an_unlimited_quota_falls_back_to_the_shared_daily_ceiling(monkeyp
     monkeypatch.setattr(metering, "get_system_session", fake_system_session)
     monkeypatch.setattr(metering, "quotas_for", lambda *a, **k: _resolve(quotas))
     monkeypatch.setattr(metering.catalog_cache, "get", get)
-    # Pro's chat messages are unlimited, so the fair-use ceiling is what gets spent.
+    # Pro's chat messages are unlimited by number, but a basic-tier action still spends the
+    # shared daily ceiling on top of its own monthly cap.
     await metering.authorize_ai_call(USER, "chat")
-    assert quotas.consumed == [] and quotas.fair_use == [CATALOG.fair_use_daily_actions]
+    assert quotas.consumed == ["chat_messages"] and quotas.fair_use == [CATALOG.fair_use_daily_actions]
 
 
 @pytest.mark.asyncio
