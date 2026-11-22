@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Profile, ProviderEvent, Subscription
 from app.db.session import get_system_session
-from app.services.billing.ledger import CreditLedger
 from app.services.billing.registry import Catalog, catalog_cache
 from app.services.billing.subscriptions import apply_event
 from app.services.payments.base import IgnoredEvent, PaymentProvider, ResolvedEvent, WebhookDelivery
@@ -122,7 +121,7 @@ async def apply_delivery(
     if reason:
         return "ignored", user_id, reason
 
-    await apply_event(CreditLedger(session), catalog, user_id, resolved.event, now)
+    await apply_event(session, catalog, user_id, resolved.event, now)
     sub = await session.get(Subscription, user_id)
     if sub is not None:
         if resolved.provider_customer_id:

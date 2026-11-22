@@ -9,6 +9,7 @@ from app.auth.security import AuthenticatedUser, get_optional_user
 from app.db.models import ContentItem
 from app.db.session import get_user_session
 from app.schemas.errors import error_payload
+from app.services.billing.quotas import quotas_for
 from app.services.content_store import save_transcript, transcript_for_content, upsert_youtube_content
 from app.services.transcripts import TranscriptProviderError, get_youtube_transcript
 from app.utils.sse import sse_event
@@ -81,9 +82,17 @@ async def get_youtube_transcript_stream(
                     }
                     content_id = content.id
     if data is None:
+        # Only a transcript we have to go and fetch counts against the plan; re-reading one the
+        # user already loaded is free, so revisiting a video never costs them twice.
+        if user:
+            async with get_user_session(user.id) as db:
+                await (await quotas_for(db, user.id)).consume("transcripts")
         try:
             data = await get_youtube_transcript(video_id, lang)
         except TranscriptProviderError as error:
+            if user:
+                async with get_user_session(user.id) as db:
+                    await (await quotas_for(db, user.id)).refund("transcripts")
             return StreamingResponse(_failed_events(error), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
         title = str(data.get("title") or "YouTube video")[:500]
         segments = list(data["segments"])

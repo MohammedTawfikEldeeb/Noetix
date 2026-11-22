@@ -1,38 +1,25 @@
-from decimal import Decimal
-
 import pytest
 
 from app.services.billing.entitlements import default_model, is_entitled, resolve_model
 from app.services.billing.errors import ModelNotInPlanError, NoModelAvailableError, UnknownModelError
-from app.services.billing.pricing import CreditRates, ModelPricing
-from app.services.billing.registry import Catalog, CatalogCache, ModelSpec, PlanSpec
-
-PRICE = ModelPricing(input_per_million=Decimal(1), output_per_million=Decimal(2))
+from app.services.billing.registry import CatalogCache
+from tests.billing_factories import catalog as make_catalog, model, plan
 
 
-def model(model_id: str, *, active: bool = True, premium: bool = False, order: int = 0) -> ModelSpec:
-    return ModelSpec(model_id, model_id.upper(), "qwen", model_id, None, None, None, PRICE, (), active, premium, order)
-
-
-def plan(plan_id: str, order: int, default: str | None) -> PlanSpec:
-    return PlanSpec(plan_id, plan_id.title(), None, 1000, None, 0, None, default, order, True)
-
-
-def catalog() -> Catalog:
-    return Catalog(
+def catalog():
+    return make_catalog(
         models={
             "small": model("small", order=1),
             "mid": model("mid", order=2),
-            "big": model("big", premium=True, order=3),
+            "big": model("big", tier="advanced", order=3),
             "retired": model("retired", active=False, order=4),
         },
         plans={"free": plan("free", 0, "small"), "pro": plan("pro", 1, "mid"), "ultimate": plan("ultimate", 2, "big")},
         plan_models={
-            "free": frozenset({"small"}),
-            "pro": frozenset({"small", "mid", "retired"}),
-            "ultimate": frozenset({"small", "mid", "big", "retired"}),
+            "free": {"small"},
+            "pro": {"small", "mid", "retired"},
+            "ultimate": {"small", "mid", "big", "retired"},
         },
-        rates=CreditRates(egp_per_credit=Decimal("0.01")),
     )
 
 
@@ -80,17 +67,16 @@ def test_explicit_request_beats_preference():
 
 def test_missing_plan_default_falls_back_to_first_entitled_model():
     cat = catalog()
-    broken = Catalog(
+    broken = make_catalog(
         models=cat.models,
         plans={**cat.plans, "pro": plan("pro", 1, "big")},
-        plan_models=cat.plan_models,
-        rates=cat.rates,
+        plan_models={key: set(value) for key, value in cat.plan_models.items()},
     )
     assert default_model(broken, "pro").id == "small"
 
 
 def test_no_available_model_is_a_503():
-    empty = Catalog(models={}, plans={"free": plan("free", 0, None)}, plan_models={}, rates=catalog().rates)
+    empty = make_catalog(plans={"free": plan("free", 0, None)})
     with pytest.raises(NoModelAvailableError) as error:
         resolve_model(empty, "free")
     assert error.value.status_code == 503

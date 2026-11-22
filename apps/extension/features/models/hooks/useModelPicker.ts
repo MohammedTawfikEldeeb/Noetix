@@ -4,7 +4,7 @@ import { readSelectedModel, subscribeToSelectedModel, writeSelectedModel } from 
 import type { ModelOption } from '../utils/model-options';
 
 /**
- * What every model picker shows: the user's plan catalog and credits (shared and cached, see
+ * What every model picker shows: the user's plan catalog and allowances (shared and cached, see
  * model-store) and the locally chosen model. Choosing costs no network call: the choice is
  * stored on this device and sent with each AI request.
  */
@@ -58,7 +58,7 @@ export function useModelPicker(apiBase: string, userId?: string) {
   const state = userId ? getModelState(userId) : null;
   return {
     catalog: state?.catalog ?? null,
-    billing: state?.billing ?? null,
+    entitlements: state?.entitlements ?? null,
     failed: state?.failed ?? false,
     selected,
     error,

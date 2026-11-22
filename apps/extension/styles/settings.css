@@ -470,28 +470,30 @@
 .account-settings-drawer .settings-notice.upgrade { margin-top: 10px; background: #fff8e8; color: #7a5314; }
 .account-settings-drawer .settings-notice.upgrade a { color: inherit; font-weight: 650; text-decoration: underline; }
 
-/* Credit balance (features/models/components/CreditMeter.tsx) */
-.credit-meter { margin-top: 12px; padding-top: 12px; border-top: 1px solid #f0ede7; }
+/* What is left of each allowance (features/models/components/UsageMeter.tsx) */
+.usage-meter { margin-top: 12px; padding-top: 12px; border-top: 1px solid #f0ede7; display: grid; gap: 9px; }
 
-.credit-meter-row {
+.usage-row-head {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 8px;
   color: #73736d;
   font-size: 10.5px;
 }
 
-.credit-meter-balance { color: #1c1c19; font-weight: 650; }
+.usage-row-label { color: #1c1c19; font-weight: 650; }
+.usage-row-value { flex: none; font-variant-numeric: tabular-nums; }
 
-.credit-meter-bar {
-  height: 6px;
-  margin-top: 7px;
+.usage-row-bar {
+  height: 5px;
+  margin-top: 5px;
   overflow: hidden;
   border-radius: 999px;
   background: #eceae4;
 }
 
-.credit-meter-bar span {
+.usage-row-bar span {
   display: block;
   height: 100%;
   border-radius: inherit;
@@ -499,12 +501,13 @@
   transition: width .3s ease;
 }
 
-.credit-meter.is-low .credit-meter-bar span { background: #d98a1f; }
-.credit-meter.is-empty .credit-meter-bar span { background: #d0554a; }
-.credit-meter.is-empty .credit-meter-balance { color: #93443b; }
-.credit-meter-note { margin: 6px 0 0; color: #8a8b84; font-size: 10px; }
+.usage-row.is-low .usage-row-bar span { background: #d98a1f; }
+.usage-row.is-low .usage-row-value { color: #9a6212; }
+.usage-row.is-empty .usage-row-bar span { background: #d0554a; }
+.usage-row.is-empty .usage-row-value { color: #93443b; }
+.usage-meter-note { margin: 2px 0 0; color: #8a8b84; font-size: 10px; }
 
-.credit-meter-link,
+.usage-meter-link,
 .upgrade-notice-link {
   display: inline-flex;
   align-items: center;
@@ -516,13 +519,13 @@
   text-decoration: none;
 }
 
-.credit-meter-link:hover,
+.usage-meter-link:hover,
 .upgrade-notice-link:hover { text-decoration: underline; }
 .upgrade-notice-link { margin-top: 6px; }
 button.upgrade-notice-link { padding: 0; border: 0; background: none; font-family: var(--font-ui); cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) {
-  .credit-meter-bar span { transition: none; }
+  .usage-row-bar span { transition: none; }
 }
 
 /* Export format segmented control */
@@ -583,7 +586,7 @@ button.upgrade-notice-link { padding: 0; border: 0; background: none; font-famil
 .model-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-chip-auto { flex: none; padding: 1px 6px; border-radius: 999px; background: #eef3ff; color: #315bb3; font-size: 9px; font-weight: 650; }
 
-.model-chip-credits {
+.model-chip-left {
   flex: none;
   padding: 1px 7px;
   border-radius: 999px;
@@ -593,8 +596,8 @@ button.upgrade-notice-link { padding: 0; border: 0; background: none; font-famil
   font-weight: 650;
 }
 
-.model-chip-credits.is-low { background: #fff4e0; color: #9a6212; }
-.model-chip-credits.is-empty { background: #fff1ef; color: #93443b; }
+.model-chip-left.is-low { background: #fff4e0; color: #9a6212; }
+.model-chip-left.is-empty { background: #fff1ef; color: #93443b; }
 .model-chip-chevron { flex: none; color: #6d7790; transition: transform .18s ease; }
 .model-chip.is-open .model-chip-chevron { transform: rotate(180deg); }
 
@@ -651,7 +654,7 @@ button.upgrade-notice-link { padding: 0; border: 0; background: none; font-famil
 .model-pop .settings-notice.error { background: #fff1ef; color: #93443b; }
 .model-pop .settings-notice.upgrade { background: #fff8e8; color: #7a5314; }
 .model-pop .settings-notice.upgrade a { color: inherit; font-weight: 650; text-decoration: underline; }
-.model-pop .credit-meter { margin-top: 10px; }
+.model-pop .usage-meter { margin-top: 10px; }
 
 @media (prefers-reduced-motion: reduce) {
   .model-pop { animation: none; }

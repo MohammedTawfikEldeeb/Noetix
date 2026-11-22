@@ -1,29 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { publishCreditsFrom, publishModelRejected } from '../infrastructure/api/credit-events';
+import { publishModelRejected, publishUsageFrom } from '../infrastructure/api/usage-events';
 import { readApiError } from '../infrastructure/api/api-errors';
 import { readSseStream } from '../infrastructure/api/sse';
-import type { BillingOverview, ModelCatalog } from '../features/models/types/models.types';
+import type { Entitlements, ModelCatalog } from '../features/models/types/models.types';
 
 vi.mock('../features/models/services/models.service', () => ({
   fetchModelCatalog: vi.fn(),
-  fetchBillingOverview: vi.fn(),
+  fetchEntitlements: vi.fn(),
 }));
 
-import { fetchBillingOverview, fetchModelCatalog } from '../features/models/services/models.service';
+import { fetchEntitlements, fetchModelCatalog } from '../features/models/services/models.service';
 import { BILLING_TTL, CATALOG_TTL, clearModelData, getModelState, loadModelState } from '../features/models/services/model-store';
 import { parseSelectedModel } from '../features/models/services/model-selection';
 
 const catalog: ModelCatalog = {
   plan: { id: 'free', name: 'Free' }, default: 'a', selected: null,
-  models: [{ id: 'a', display_name: 'A', provider: 'openai', description: null, context_window: 131000, capabilities: [], is_premium: false, is_default: true, locked: false, required_plan: null, credits_per_typical_request: 1 }],
+  models: [{ id: 'a', display_name: 'A', provider: 'openai', description: null, context_window: 131000, capabilities: [], tier: 'basic', is_premium: false, is_default: true, locked: false, required_plan: null, quota_key: null }],
 };
-const billing = (balance: number): BillingOverview => ({
-  plan: { id: 'free', name: 'Free', price_egp_monthly: null, price_usd_monthly: null }, status: 'active', cancel_at_period_end: false, period_end: '2026-12-01T00:00:00Z',
-  credits: { balance, monthly_allowance: 20 }, premium: null, features: {}, required_plans: {}, limits: {},
+const entitlements = (used: number): Entitlements => ({
+  plan: { id: 'free', name: 'Free' },
+  quotas: [{
+    key: 'chat_messages', label: 'AI chat messages', noun: 'messages', text: '20 / month',
+    limit: 20, period: 'month', used, remaining: 20 - used, unlimited: false, included: true,
+    resets_at: '2026-12-01T00:00:00Z', required_plan: null,
+  }],
+  features: [],
 });
 
 const catalogFetch = vi.mocked(fetchModelCatalog);
-const billingFetch = vi.mocked(fetchBillingOverview);
+const billingFetch = vi.mocked(fetchEntitlements);
 let user = 0;
 let now = 1_000_000;
 
@@ -32,14 +37,14 @@ beforeEach(() => {
   now = 1_000_000;
   vi.spyOn(Date, 'now').mockImplementation(() => now);
   catalogFetch.mockReset().mockResolvedValue(catalog);
-  billingFetch.mockReset().mockResolvedValue(billing(20));
+  billingFetch.mockReset().mockResolvedValue(entitlements(0));
 });
 afterEach(() => vi.restoreAllMocks());
 
 const id = () => `user-${user}`;
 
-describe('shared model and credit state', () => {
-  it('fetches the catalog and the balance once, then serves every panel from the cache', async () => {
+describe('shared model and usage state', () => {
+  it('fetches the catalog and the allowances once, then serves every panel from the cache', async () => {
     await loadModelState('api', id());
     await loadModelState('api', id());
     await loadModelState('api', id());
@@ -72,26 +77,35 @@ describe('shared model and credit state', () => {
     expect(billingFetch).toHaveBeenCalledTimes(2);
   });
 
-  it('updates the balance from the one returned with an AI response, with no request', async () => {
+  const chatQuota = (userId: string) => getModelState(userId).entitlements?.quotas.find((q) => q.key === 'chat_messages');
+
+  it('updates what is left from the figure returned with an AI response, with no request', async () => {
     await loadModelState('api', id());
-    publishCreditsFrom({ type: 'done', credits: { balance: 17.25 } });
-    expect(getModelState(id()).billing?.credits.balance).toBe(17.25);
+    publishUsageFrom({ type: 'done', usage: { chat_messages: { used: 3, remaining: 17 } } });
+    expect(chatQuota(id())).toMatchObject({ used: 3, remaining: 17 });
     expect(billingFetch).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores responses that carry no balance, or a malformed one', async () => {
+  it('leaves allowances the response did not mention alone', async () => {
     await loadModelState('api', id());
-    publishCreditsFrom({ type: 'done' });
-    publishCreditsFrom({ credits: { balance: 'lots' } });
-    publishCreditsFrom(null);
-    expect(getModelState(id()).billing?.credits.balance).toBe(20);
+    publishUsageFrom({ type: 'done', usage: { basic_summaries: { used: 9, remaining: 1 } } });
+    expect(chatQuota(id())).toMatchObject({ used: 0, remaining: 20 });
   });
 
-  it('reads a balance straight out of an SSE stream', async () => {
+  it('ignores responses that carry no usage, or a malformed one', async () => {
     await loadModelState('api', id());
-    const frames = [{ type: 'delta', text: 'hi' }, { type: 'done', credits: { balance: 3.5 } }];
+    publishUsageFrom({ type: 'done' });
+    publishUsageFrom({ usage: 'lots' });
+    publishUsageFrom({ usage: { chat_messages: 'nope' } });
+    publishUsageFrom(null);
+    expect(chatQuota(id())).toMatchObject({ used: 0, remaining: 20 });
+  });
+
+  it('reads usage straight out of an SSE stream', async () => {
+    await loadModelState('api', id());
+    const frames = [{ type: 'delta', text: 'hi' }, { type: 'done', usage: { chat_messages: { used: 5, remaining: 15 } } }];
     await readSseStream(new Response(frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join('')), () => undefined);
-    expect(getModelState(id()).billing?.credits.balance).toBe(3.5);
+    expect(chatQuota(id())).toMatchObject({ used: 5, remaining: 15 });
   });
 
   it('marks a failed first load without losing the chance to retry', async () => {

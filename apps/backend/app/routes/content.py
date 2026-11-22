@@ -19,7 +19,7 @@ from app.schemas.imports import ImportContentRequest
 from app.schemas.library import HighlightCreate, NoteCreate, NoteDraftCreate, NoteUpdate, WebPageCreate, WebPageNoteDraftCreate
 from app.schemas.content import ProcessContentRequest
 from app.schemas.errors import error_payload
-from app.services.billing.limits import enforce_limit
+from app.services.billing.quotas import enforce_rows
 from app.services.billing.metering import authorize_ai_call, requested_model_header
 from app.services.content_store import save_transcript, transcript_for_content, upsert_youtube_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
@@ -328,7 +328,7 @@ async def create_note(
     if await db.scalar(select(ContentItem.id).where(ContentItem.id == content_id, ContentItem.user_id == user.id)) is None:
         raise HTTPException(status_code=404, detail="Video is not in your library.")
     saved_notes = await db.scalar(select(func.count()).select_from(Note).where(Note.user_id == user.id))
-    await enforce_limit(db, user.id, "notes", int(saved_notes or 0))
+    await enforce_rows(db, user.id, "notes", int(saved_notes or 0))
     note = Note(
         user_id=user.id,
         content_id=content_id,
@@ -406,7 +406,7 @@ async def draft_note(
         body = await draft_timestamped_note(content.title, request.start_seconds, source_text, request.instruction, output_language, llm=llm)
     except (LLMProviderError, ValueError) as error:
         raise HTTPException(status_code=503, detail="AI note drafting is temporarily unavailable.") from error
-    return {"body": body, "source_text": source_text, **llm.credits_snapshot()}
+    return {"body": body, "source_text": source_text, **llm.usage_snapshot()}
 
 
 @router.post("/webpage-note-draft")
@@ -432,7 +432,7 @@ async def draft_webpage_note_route(
         body = await draft_webpage_note(content.title, source_text, request.instruction, language, llm=llm)
     except (LLMProviderError, ValueError) as error:
         raise HTTPException(status_code=503, detail="AI note drafting is temporarily unavailable.") from error
-    return {"body": body, "source_text": source_text, **llm.credits_snapshot()}
+    return {"body": body, "source_text": source_text, **llm.usage_snapshot()}
 
 
 @router.delete("/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -473,7 +473,7 @@ async def create_highlight(
         await db.flush()
         return {"id": str(existing.id), "selected_text": existing.selected_text, "color": existing.color, "anchor_data": existing.anchor_data}
     saved = await db.scalar(select(func.count()).select_from(Highlight).where(Highlight.user_id == user.id))
-    await enforce_limit(db, user.id, "highlights", int(saved or 0))
+    await enforce_rows(db, user.id, "highlights", int(saved or 0))
     highlight = Highlight(user_id=user.id, content_id=content_id, **request.model_dump())
     db.add(highlight)
     await db.flush()

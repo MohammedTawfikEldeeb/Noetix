@@ -2,19 +2,20 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, ChevronUp, Sparkles } from 'lucide-react';
 import { noetixWebBase } from '../../auth/services/web-app';
 import { useModelPicker } from '../hooks/useModelPicker';
-import { buildModelOptions, creditHealth, formatCredits, selectedOptionValue } from '../utils/model-options';
-import { CreditMeter } from './CreditMeter';
+import { buildModelOptions, quotaForModel, quotaHealth, quotaShortText, selectedOptionValue } from '../utils/model-options';
+import { UsageMeter } from './UsageMeter';
 import { ModelLockBadge, ModelOptionContent } from './ModelOption';
 
 /**
- * A slim bar above the panel footer: the model in use and the credits left. Opening it lists
- * every model for switching on the spot, with locked ones pointing at the plan that unlocks them.
+ * A slim bar above the panel footer: the model in use and what is left of the allowance it
+ * spends. Opening it lists every model for switching on the spot, with locked ones pointing at
+ * the plan that unlocks them.
  *
  * It reads shared, cached state: opening it makes no request unless the data is stale, and the
- * credit count follows the balance returned with each AI response.
+ * remaining count follows what the backend returns with each AI response.
  */
 export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: string }) {
-  const { catalog, billing, failed, selected, error, locked, refresh, choose, showLocked, clearLocked } = useModelPicker(apiBase, userId);
+  const { catalog, entitlements, failed, selected, error, locked, refresh, choose, showLocked, clearLocked } = useModelPicker(apiBase, userId);
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -50,7 +51,11 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
 
   const value = selectedOptionValue(catalog, selected);
   const active = value === 'auto' ? catalog.models.find((model) => model.id === catalog.default) : catalog.models.find((model) => model.id === value);
-  const health = billing ? creditHealth(billing.credits.balance, billing.credits.monthly_allowance) : 'ok';
+  // The chip reports the allowance this model actually draws on, so switching to an advanced
+  // model shows the advanced count rather than a figure that does not apply.
+  const activeQuota = quotaForModel(entitlements, active);
+  const remaining = quotaShortText(activeQuota);
+  const health = activeQuota ? quotaHealth(activeQuota) : 'ok';
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape') { setOpen(false); rootRef.current?.querySelector<HTMLElement>('.model-chip')?.focus(); return; }
@@ -74,7 +79,7 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
         <Sparkles size={12} aria-hidden="true" />
         <span className="model-chip-name" dir="auto">{active?.display_name ?? 'Auto'}</span>
         {value === 'auto' && <span className="model-chip-auto">Auto</span>}
-        {billing && <span className={`model-chip-credits is-${health}`}>{formatCredits(billing.credits.balance)} credits</span>}
+        {remaining && <span className={`model-chip-left is-${health}`}>{remaining}</span>}
         <ChevronUp size={12} className="model-chip-chevron" aria-hidden="true" />
       </button>
 
@@ -82,7 +87,7 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
         <div className="model-pop" role="dialog" aria-label="Choose AI model">
           <div className="model-pop-head">
             <strong>AI model</strong>
-            <span className="plan-pill">{billing?.plan.name ?? catalog.plan.name}</span>
+            <span className="plan-pill">{entitlements?.plan.name ?? catalog.plan.name}</span>
           </div>
           <div className="model-pop-list" role="radiogroup" aria-label="AI model" ref={listRef}>
             {options.map((option, index) => {
@@ -116,7 +121,7 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
               <a href={`${noetixWebBase}/pricing`} target="_blank" rel="noreferrer" onClick={clearLocked}>See plans</a>
             </p>
           )}
-          {billing && <CreditMeter billing={billing} canUpgrade={catalog.models.some((model) => model.locked)} />}
+          {entitlements && <UsageMeter entitlements={entitlements} canUpgrade={catalog.models.some((model) => model.locked)} />}
         </div>
       )}
     </div>

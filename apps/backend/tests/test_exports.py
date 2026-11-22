@@ -236,19 +236,37 @@ class FakeSession:
         self.executed.append(statement)
 
 
-def _client_with_session(monkeypatch, rows):
+class FakeQuotas:
+    """Stands in for `Quotas`: `.consume("exports")` either succeeds or refuses."""
+
+    def __init__(self, refuse_with: Exception | None = None):
+        self.refuse_with = refuse_with
+        self.consumed: list[str] = []
+        self.refunded: list[str] = []
+
+    async def consume(self, key, amount=1):
+        if self.refuse_with is not None:
+            raise self.refuse_with
+        self.consumed.append(key)
+
+    async def refund(self, key, amount=1):
+        self.refunded.append(key)
+
+
+def _client_with_session(monkeypatch, rows, quotas: "FakeQuotas | None" = None):
     session = FakeSession(rows)
+    session.quotas = quotas or FakeQuotas()
 
     @asynccontextmanager
     async def user_session(_user_id):
         yield session
 
-    async def allow_notion(*_args, **_kwargs):
-        return None
+    async def fake_quotas_for(_session, _user_id):
+        return session.quotas
 
     user_id = uuid4()
     monkeypatch.setattr(export_routes, "get_user_session", user_session)
-    monkeypatch.setattr(export_routes, "enforce_feature", allow_notion)
+    monkeypatch.setattr(export_routes, "quotas_for", fake_quotas_for)
     app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(id=user_id, claims={"sub": str(user_id)}, access_token="t")
     return TestClient(app), session
 
@@ -259,23 +277,18 @@ def _clear_overrides():
     app.dependency_overrides.pop(get_current_user, None)
 
 
-def test_notion_export_is_refused_when_the_plan_does_not_include_it(monkeypatch):
-    from app.services.billing.errors import PlanFeatureError
+def test_notion_export_is_refused_when_the_plan_has_no_room_left(monkeypatch):
+    from app.services.billing.errors import QuotaExceededError
 
-    client, session = _client_with_session(monkeypatch, [])
-    seen = []
-
-    async def deny(_db, _user_id, feature, label):
-        seen.append(feature)
-        raise PlanFeatureError(feature, label, "pro")
-
-    monkeypatch.setattr(export_routes, "enforce_feature", deny)
+    content = SimpleNamespace(id=uuid4(), source_type="youtube", source_url="https://example.com")
+    connection = SimpleNamespace(target_page_id=ROOT, encrypted_access_token="enc")
+    refusal = QuotaExceededError("exports", "Notion and Obsidian exports", 0, "month", 0, "pro", "Pro")
+    client, session = _client_with_session(monkeypatch, [content, connection], FakeQuotas(refuse_with=refusal))
     response = client.post("/api/v1/exports/notion", json=_request())
 
-    assert response.status_code == 403
+    assert response.status_code == 402
     error = response.json()["error"]
-    assert (error["code"], error["required_plan"]) == ("feature_not_in_plan", "pro")
-    assert seen == ["export_notion"]
+    assert (error["code"], error["required_plan"]) == ("plan_limit_reached", "pro")
     assert session.added == []  # nothing is recorded or sent to Notion
 
 
@@ -314,3 +327,22 @@ def test_route_records_scope_and_passes_client_markdown(monkeypatch):
     assert session.added[0].content_type == "summary"
     assert captured["documents"] == [("summary", "x")]
     assert captured["source_type"] == "youtube"
+    assert session.quotas.consumed == ["exports"]
+
+
+def test_obsidian_export_spends_the_shared_allowance(monkeypatch):
+    client, session = _client_with_session(monkeypatch, [])
+    response = client.post("/api/v1/exports/obsidian")
+    assert response.status_code == 204
+    assert session.quotas.consumed == ["exports"]
+
+
+def test_obsidian_export_is_refused_when_the_plan_has_no_room_left(monkeypatch):
+    from app.services.billing.errors import QuotaExceededError
+
+    refusal = QuotaExceededError("exports", "Notion and Obsidian exports", 0, "month", 0, "pro", "Pro")
+    client, session = _client_with_session(monkeypatch, [], FakeQuotas(refuse_with=refusal))
+    response = client.post("/api/v1/exports/obsidian")
+    assert response.status_code == 402
+    assert response.json()["error"]["code"] == "plan_limit_reached"
+

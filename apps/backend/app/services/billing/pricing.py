@@ -1,13 +1,17 @@
-"""Pure cost and credit math. No I/O, no floats: provider prices are Decimal EGP per 1M tokens."""
+"""Pure provider-cost math. No I/O, no floats: gateway prices are Decimal EGP per 1M tokens.
+
+Users are never charged from these numbers — plans meter plain counts of each feature. The
+cost is recorded on every usage event so we can watch what a plan actually costs to serve,
+and it ranks models so a plan card can name its most capable ones.
+"""
 
 from dataclasses import dataclass
-from decimal import ROUND_CEILING, Decimal
+from decimal import Decimal
 
 from app.services.llm.base import TokenUsage
 
-CREDIT_SCALE = 1_000_000  # credits are stored as integer micro-credits
 TOKENS_PER_MILLION = Decimal(1_000_000)
-# Deliberately pessimistic (real text is ~4 chars/token, CJK/Arabic fewer) so holds are not too small.
+# Deliberately pessimistic (real text is ~4 chars/token, CJK/Arabic fewer).
 CHARS_PER_TOKEN_ESTIMATE = 3
 
 
@@ -17,13 +21,6 @@ class ModelPricing:
     output_per_million: Decimal
     cache_read_per_million: Decimal = Decimal(0)
     cache_write_per_million: Decimal = Decimal(0)
-    credit_multiplier: Decimal = Decimal(1)
-
-
-@dataclass(frozen=True)
-class CreditRates:
-    egp_per_credit: Decimal
-    safety_factor: Decimal = Decimal(1)
 
 
 def provider_cost_egp(pricing: ModelPricing, usage: TokenUsage) -> Decimal:
@@ -46,23 +43,5 @@ def provider_cost_egp(pricing: ModelPricing, usage: TokenUsage) -> Decimal:
     return cost / TOKENS_PER_MILLION
 
 
-def credits_for_cost(cost_egp: Decimal, pricing: ModelPricing, rates: CreditRates) -> int:
-    """Micro-credits to charge for a provider cost. Rounds up so any real cost is never free."""
-    if cost_egp <= 0:
-        return 0
-    credits = cost_egp * pricing.credit_multiplier * rates.safety_factor / rates.egp_per_credit
-    return int((credits * CREDIT_SCALE).to_integral_value(rounding=ROUND_CEILING))
-
-
-def credits_for_usage(pricing: ModelPricing, usage: TokenUsage, rates: CreditRates) -> int:
-    return credits_for_cost(provider_cost_egp(pricing, usage), pricing, rates)
-
-
 def estimate_input_tokens(characters: int) -> int:
     return -(-max(characters, 0) // CHARS_PER_TOKEN_ESTIMATE)
-
-
-def estimate_hold(pricing: ModelPricing, rates: CreditRates, input_characters: int, max_output_tokens: int) -> int:
-    """Worst case for one request: full output allowance and no cache discount."""
-    usage = TokenUsage(input_tokens=estimate_input_tokens(input_characters), output_tokens=max_output_tokens)
-    return credits_for_usage(pricing, usage, rates)

@@ -1,154 +1,192 @@
 from contextlib import asynccontextmanager
-from decimal import Decimal
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.billing.errors import PlanLimitError
-from app.services.billing.limits import check_limit
-from app.services.billing.presentation import build_plan_cards, round_down_nice
-from app.services.billing.pricing import CREDIT_SCALE, CreditRates, ModelPricing
-from app.services.billing.registry import Catalog, ModelSpec, PlanSpec
+from app.services.billing.errors import PlanFeatureError, QuotaExceededError
+from app.services.billing.presentation import build_plan_cards, quota_text
+from app.services.billing.quotas import Quotas
+from app.services.billing.registry import Quota
+from tests.billing_factories import catalog as make_catalog, model, plan, pricing
 
-RATES = CreditRates(egp_per_credit=Decimal("0.05"), safety_factor=Decimal("1.2"))
+NOW = datetime(2026, 3, 10, tzinfo=timezone.utc)
+PERIOD_START = datetime(2026, 3, 1, tzinfo=timezone.utc)
+PERIOD_END = datetime(2026, 4, 1, tzinfo=timezone.utc)
 
-
-def model(model_id, in_price, out_price, premium=False, provider="openai", order=0):
-    pricing = ModelPricing(Decimal(str(in_price)), Decimal(str(out_price)), credit_multiplier=Decimal("1.25") if premium else Decimal(1))
-    return ModelSpec(model_id, model_id.title(), provider, model_id, None, None, None, pricing, (), True, premium, order)
-
-
-def plan(plan_id, order, credits, default, cap=None, usd=None, highlights=None, badge=None, notes=None, features=None):
-    return PlanSpec(plan_id, plan_id.title(), "desc", credits * CREDIT_SCALE, None if cap is None else cap * CREDIT_SCALE, 0, None,
-                    default, order, True, Decimal(str(usd)) if usd is not None else None,
-                    {"highlights": highlights, "notes": notes}, badge, features or {})
-
-
-CATALOG = Catalog(
+CATALOG = make_catalog(
     models={
-        "cheap": model("cheap", 2, 10, order=1),
-        "mid": model("mid", 15, 120, provider="google", order=2),
-        "big": model("big", 118, 592, premium=True, provider="anthropic", order=3),
+        "cheap": model("cheap", order=1, price=pricing(10, 2)),
+        "mid": model("mid", tier="advanced", provider="google", order=2, price=pricing(120, 15)),
+        "big": model("big", tier="deep", provider="anthropic", order=3, price=pricing(592, 118)),
     },
     plans={
-        "free": plan("free", 0, 100, "cheap", usd=0, highlights=25),
-        "pro": plan("pro", 1, 3300, "mid", cap=2000, usd=7, highlights=2000, badge="Most popular"),
-        "max": plan("max", 2, 8500, "mid", cap=5000, usd=15, highlights=None),
+        "free": plan("free", 0, "cheap", price_usd=0, highlights=25, basic_summaries=(3, "day"),
+                     advanced_actions=(1, "week"), deep_actions=0, exports=0,
+                     features={"export_markdown": True, "priority_support": False}),
+        "pro": plan("pro", 1, "mid", price_usd=15, badge="Most popular", highlights=2000,
+                    basic_summaries=800, advanced_actions=60, deep_actions=10, exports=300,
+                    features={"export_markdown": True, "priority_support": True}),
+        "ultimate": plan("ultimate", 2, "mid", price_usd=26, highlights=None,
+                         basic_summaries=None, advanced_actions=200, deep_actions=40, exports=None,
+                         features={"export_markdown": True, "priority_support": True}),
     },
-    plan_models={"free": frozenset({"cheap"}), "pro": frozenset({"cheap", "mid", "big"}), "max": frozenset({"cheap", "mid", "big"})},
-    rates=RATES,
+    plan_models={"free": {"cheap"}, "pro": {"cheap", "mid", "big"}, "ultimate": {"cheap", "mid", "big"}},
 )
 
 
-def test_notes_have_their_own_cap_separate_from_highlights():
-    capped = Catalog(CATALOG.models, {**CATALOG.plans, "free": plan("free", 0, 100, "cheap", highlights=25, notes=3)}, CATALOG.plan_models, RATES)
-    check_limit(capped, "free", "highlights", 3)
-    with pytest.raises(PlanLimitError) as error:
-        check_limit(capped, "free", "notes", 3)
-    assert error.value.extra["limit_key"] == "notes" and "notes" in error.value.message
+def quotas_for_plan(plan_id: str, catalog=CATALOG) -> Quotas:
+    """A Quotas with no session: enough for the checks that are pure catalog logic."""
+    return Quotas(None, None, catalog, plan_id, NOW, PERIOD_START, PERIOD_END)
 
 
-def test_features_are_on_off_and_name_the_cheapest_plan_that_has_them():
-    from app.services.billing.errors import PlanFeatureError
-    from app.services.billing.limits import check_feature
-
-    gated = Catalog(
-        CATALOG.models,
-        {
-            "free": plan("free", 0, 100, "cheap", features={"export_notion": False}),
-            "pro": plan("pro", 1, 3300, "mid", features={"export_notion": True}),
-            "max": plan("max", 2, 8500, "mid", features={"export_notion": True}),
-        },
-        CATALOG.plan_models,
-        RATES,
-    )
-    check_feature(gated, "pro", "export_notion", "Notion export")
-    with pytest.raises(PlanFeatureError) as error:
-        check_feature(gated, "free", "export_notion", "Notion export")
-    assert error.value.status_code == 403
-    body = error.value.payload()["error"]
-    assert (body["code"], body["feature"], body["required_plan"]) == ("feature_not_in_plan", "export_notion", "pro")
-    # A feature a plan never declared is off, not on.
-    with pytest.raises(PlanFeatureError):
-        check_feature(gated, "free", "something_unknown", "That")
-
-
-def test_cards_report_which_features_each_plan_includes():
-    cards = build_plan_cards(Catalog(
-        CATALOG.models,
-        {"free": plan("free", 0, 100, "cheap", features={"export_obsidian": False, "export_notion": False}),
-         "pro": plan("pro", 1, 3300, "mid", features={"export_obsidian": True, "export_notion": True})},
-        CATALOG.plan_models, RATES))
-    assert cards[0]["features"] == {"export_obsidian": False, "export_notion": False}
-    assert cards[1]["features"] == {"export_obsidian": True, "export_notion": True}
-
-
-def test_round_down_nice_reads_as_an_estimate_and_never_overpromises():
-    assert [round_down_nice(n) for n in (694, 68, 7, 0, 1234.9, 99.9)] == [690, 65, 7, 0, 1230, 95]
-
-
-def test_cards_are_ordered_and_carry_price_credits_and_limits():
-    cards = build_plan_cards(CATALOG)
-    assert [c["id"] for c in cards] == ["free", "pro", "max"]
-    pro = cards[1]
-    assert pro["price_usd_monthly"] == 7.0 and pro["badge"] == "Most popular"
-    assert pro["monthly_credits"] == 3300 and pro["premium_credit_cap"] == 2000
-    assert pro["limits"] == {"highlights": 2000, "notes": None}
-    assert cards[2]["limits"] == {"highlights": None, "notes": None}
-    assert cards[0]["price_usd_monthly"] == 0.0 and cards[0]["premium_credit_cap"] is None
-
-
-def test_estimates_translate_credits_into_summaries_and_stay_below_the_allowance():
-    free, pro, top = build_plan_cards(CATALOG)
-    estimates = free["estimates"]
-    assert estimates["summaries"] > 0 and estimates["chat_messages"] > estimates["summaries"]
-    assert estimates["premium_summaries"] is None  # no premium model on free
-    assert pro["estimates"]["premium_summaries"] > 0
-    assert top["estimates"]["premium_summaries"] > pro["estimates"]["premium_summaries"]
-
-
-def test_premium_estimate_is_bounded_by_the_cap_not_the_whole_allowance():
-    pro = build_plan_cards(CATALOG)[1]
-    per_summary = 118 * 25_000 / 1e6 + 592 * 2_000 / 1e6  # EGP
-    credits_each = per_summary * 1.25 * 1.2 / 0.05
-    assert pro["estimates"]["premium_summaries"] <= 2000 / credits_each
-
-
-def test_each_plan_lists_only_the_models_it_adds():
-    free, pro, top = build_plan_cards(CATALOG)
-    assert free["models"]["new_in_this_plan"] == ["Cheap"]
-    assert pro["models"]["new_in_this_plan"] == ["Big", "Mid"]  # most capable first
-    assert top["models"]["new_in_this_plan"] == []
-    assert pro["models"]["total"] == 3 and pro["models"]["premium"] == 1
-    assert pro["models"]["providers"] == ["Anthropic", "Google", "OpenAI"]
-    assert pro["default_model"] == {"id": "mid", "display_name": "Mid"}
-
-
-def test_highlight_cap_blocks_the_next_item_and_names_the_plan_with_room():
-    check_limit(CATALOG, "free", "highlights", 24)
-    with pytest.raises(PlanLimitError) as error:
-        check_limit(CATALOG, "free", "highlights", 25)
+def test_a_stored_row_cap_blocks_the_next_item_and_names_the_plan_with_room():
+    with pytest.raises(QuotaExceededError) as error:
+        quotas_for_plan("free")._refuse("highlights", Quota("highlights", 25, "total"), 25)
     body = error.value.payload()["error"]
     assert error.value.status_code == 402
     assert body["code"] == "plan_limit_reached"
-    assert body["limit"] == 25 and body["limit_key"] == "highlights" and body["required_plan"] == "pro"
-    assert "25" in body["message"]
+    assert body["limit"] == 25 and body["limit_key"] == "highlights"
+    assert body["required_plan"] == "pro" and "25" in body["message"]
 
 
-def test_a_plan_without_a_cap_is_unlimited_and_the_top_plan_has_nowhere_to_upgrade():
-    check_limit(CATALOG, "max", "highlights", 10_000_000)
-    capped_top = Catalog(CATALOG.models, {**CATALOG.plans, "max": plan("max", 2, 8500, "mid", highlights=5)}, CATALOG.plan_models, RATES)
-    with pytest.raises(PlanLimitError) as error:
-        check_limit(capped_top, "max", "highlights", 5)
+@pytest.mark.asyncio
+async def test_row_counted_cap_allows_up_to_the_limit_then_refuses():
+    await quotas_for_plan("free").check_rows("highlights", 24)
+    with pytest.raises(QuotaExceededError):
+        await quotas_for_plan("free").check_rows("highlights", 25)
+
+
+@pytest.mark.asyncio
+async def test_an_unlimited_cap_never_refuses_and_the_top_plan_has_nowhere_to_upgrade():
+    await quotas_for_plan("ultimate").check_rows("highlights", 10_000_000)
+    capped = make_catalog(
+        models=CATALOG.models,
+        plans={**CATALOG.plans, "ultimate": plan("ultimate", 2, "mid", highlights=5)},
+        plan_models={k: set(v) for k, v in CATALOG.plan_models.items()},
+    )
+    with pytest.raises(QuotaExceededError) as error:
+        await quotas_for_plan("ultimate", capped).check_rows("highlights", 5)
     assert error.value.extra["required_plan"] is None
 
 
-def test_a_cap_is_only_offered_a_plan_that_actually_has_room():
-    capped = Catalog(CATALOG.models, {**CATALOG.plans, "pro": plan("pro", 1, 3300, "mid", highlights=30)}, CATALOG.plan_models, RATES)
-    with pytest.raises(PlanLimitError) as error:
-        check_limit(capped, "free", "highlights", 40)  # pro's 30 is already exceeded; only "max" has room
-    assert error.value.extra["required_plan"] == "max"
+@pytest.mark.asyncio
+async def test_an_upgrade_is_only_offered_to_a_plan_that_actually_has_room():
+    capped = make_catalog(
+        models=CATALOG.models,
+        plans={**CATALOG.plans, "pro": plan("pro", 1, "mid", highlights=30)},
+        plan_models={k: set(v) for k, v in CATALOG.plan_models.items()},
+    )
+    with pytest.raises(QuotaExceededError) as error:
+        # pro's 30 is already exceeded, so only ultimate is worth offering.
+        await quotas_for_plan("free", capped).check_rows("highlights", 40)
+    assert error.value.extra["required_plan"] == "ultimate"
+
+
+def test_a_tier_the_plan_does_not_include_reads_as_not_included():
+    with pytest.raises(QuotaExceededError) as error:
+        quotas_for_plan("free")._refuse("deep_actions", Quota("deep_actions", 0, "month"), 0)
+    assert "not included in your plan" in error.value.message
+    assert error.value.extra["required_plan"] == "pro"
+
+
+def test_a_feature_the_plan_does_not_include_reads_as_not_included():
+    with pytest.raises(QuotaExceededError) as error:
+        quotas_for_plan("free")._refuse("exports", Quota("exports", 0, "month"), 0)
+    assert "not included in your plan" in error.value.message
+    assert error.value.extra["required_plan"] == "pro"
+
+
+def test_the_refusal_message_names_the_period_the_cap_applies_to():
+    free = quotas_for_plan("free")
+    with pytest.raises(QuotaExceededError) as daily:
+        free._refuse("basic_summaries", free.quota("basic_summaries"), 3)
+    with pytest.raises(QuotaExceededError) as weekly:
+        free._refuse("advanced_actions", free.quota("advanced_actions"), 1)
+    assert "3 summaries a day" in daily.value.message
+    assert "every 7 days" in weekly.value.message
+
+
+def test_features_are_on_off_and_name_the_cheapest_plan_that_has_them():
+    gated = make_catalog(
+        models=CATALOG.models,
+        plans={
+            "free": plan("free", 0, "cheap", features={"priority_support": False}),
+            "pro": plan("pro", 1, "mid", features={"priority_support": True}),
+            "ultimate": plan("ultimate", 2, "mid", features={"priority_support": True}),
+        },
+        plan_models={k: set(v) for k, v in CATALOG.plan_models.items()},
+    )
+    quotas_for_plan("pro", gated).require_feature("priority_support", "Priority support")
+    with pytest.raises(PlanFeatureError) as error:
+        quotas_for_plan("free", gated).require_feature("priority_support", "Priority support")
+    body = error.value.payload()["error"]
+    assert (body["code"], body["feature"], body["required_plan"]) == ("feature_not_in_plan", "priority_support", "pro")
+    # A feature a plan never declared is off, not on.
+    with pytest.raises(PlanFeatureError):
+        quotas_for_plan("free", gated).require_feature("something_unknown", "That")
+
+
+def test_quota_text_is_the_wording_a_plan_card_shows():
+    assert quota_text(Quota("k", None, "month")) == "Unlimited"
+    assert quota_text(Quota("k", 0, "month")) == "Not included"
+    assert quota_text(Quota("k", 3, "day")) == "3 / day"
+    assert quota_text(Quota("k", 1, "week")) == "1 per 7 days"
+    assert quota_text(Quota("k", 1200, "month")) == "1,200 / month"
+    assert quota_text(Quota("k", 30, "total")) == "30"
+
+
+def test_cards_are_ordered_and_carry_price_badge_and_every_quota():
+    cards = build_plan_cards(CATALOG)
+    assert [c["id"] for c in cards] == ["free", "pro", "ultimate"]
+    pro = cards[1]
+    assert pro["price_usd_monthly"] == 15.0 and pro["badge"] == "Most popular"
+    rows = {row["key"]: row for row in pro["quotas"]}
+    assert rows["basic_summaries"]["text"] == "800 / month"
+    assert rows["highlights"]["text"] == "2,000"
+    assert rows["advanced_actions"]["limit"] == 60 and rows["advanced_actions"]["period"] == "month"
+    assert rows["exports"]["limit"] == 300 and rows["exports"]["period"] == "month"
+    free_rows = {row["key"]: row for row in cards[0]["quotas"]}
+    assert free_rows["basic_summaries"]["text"] == "3 / day"
+    assert free_rows["deep_actions"]["text"] == "Not included"
+    assert {row["key"] for row in cards[2]["quotas"] if row["unlimited"]} >= {"basic_summaries", "highlights"}
+
+
+def test_an_allowance_names_the_models_it_buys_rather_than_calling_them_premium():
+    free, pro, _ = build_plan_cards(CATALOG)
+    rows = {row["key"]: row for row in pro["quotas"]}
+    assert rows["advanced_actions"]["models"] == ["Mid"]
+    assert rows["deep_actions"]["models"] == ["Big"]
+    assert rows["advanced_actions"]["models_text"] == "Mid"
+    # Free reaches no advanced model, so there is nothing to name.
+    assert {row["key"]: row for row in free["quotas"]}["deep_actions"]["models"] == []
+
+
+def test_cards_report_which_features_each_plan_includes():
+    free, pro, _ = build_plan_cards(CATALOG)
+    assert {f["key"]: f["included"] for f in free["features"]}["priority_support"] is False
+    assert {f["key"]: f["included"] for f in pro["features"]}["priority_support"] is True
+    assert {f["label"] for f in pro["features"]} >= {"Markdown & TXT export", "Priority support"}
+
+
+def test_cards_group_the_models_a_plan_reaches_by_tier():
+    free, pro, _ = build_plan_cards(CATALOG)
+    tiers = {t["tier"]: t for t in pro["models"]["tiers"]}
+    assert tiers["basic"]["count"] == 1 and tiers["advanced"]["names"] == ["Mid"] and tiers["deep"]["count"] == 1
+    assert pro["models"]["total"] == 3
+    assert pro["models"]["providers"] == ["Anthropic", "Google", "Qwen"]
+    assert pro["default_model"] == {"id": "mid", "display_name": "Mid"}
+    assert {t["tier"]: t["count"] for t in free["models"]["tiers"]} == {"basic": 1, "advanced": 0, "deep": 0}
+
+
+def test_inactive_plans_are_not_offered():
+    retired = make_catalog(
+        models=CATALOG.models,
+        plans={**CATALOG.plans, "max": plan("max", 3, "mid", price_usd=15, active=False)},
+        plan_models={k: set(v) for k, v in CATALOG.plan_models.items()},
+    )
+    assert [c["id"] for c in build_plan_cards(retired)] == ["free", "pro", "ultimate"]
 
 
 def test_plans_endpoint_is_public_and_returns_the_cards(monkeypatch):
@@ -164,5 +202,6 @@ def test_plans_endpoint_is_public_and_returns_the_cards(monkeypatch):
     response = TestClient(app).get("/api/v1/plans")
     assert response.status_code == 200
     plans = response.json()["plans"]
-    assert [p["id"] for p in plans] == ["free", "pro", "max"]
-    assert plans[1]["price_usd_monthly"] == 7.0
+    assert [p["id"] for p in plans] == ["free", "pro", "ultimate"]
+    assert plans[1]["price_usd_monthly"] == 15.0
+    assert all("text" in row for row in plans[0]["quotas"])

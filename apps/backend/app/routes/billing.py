@@ -1,32 +1,22 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.auth.security import AuthenticatedUser, get_current_user, get_optional_user
-from app.db.models import Highlight, Note, UsageEvent
+from app.db.models import UsageEvent
 from app.db.session import get_system_session, get_user_session
 from app.services.billing.entitlements import default_model
-from app.services.billing.ledger import CreditLedger
-from app.services.billing.presentation import build_plan_cards
-from app.services.billing.pricing import CREDIT_SCALE, credits_for_usage
+from app.services.billing.presentation import FEATURE_COPY, QUOTA_COPY, build_plan_cards, quota_text
+from app.services.billing.quotas import QUOTA_KEYS, quotas_for
 from app.services.billing.registry import Catalog, ModelSpec, catalog_cache
-from app.services.billing.subscriptions import current_period, effective_plan_id, get_subscription, refresh_credits
-from app.services.llm.base import TokenUsage
+from app.services.billing.subscriptions import current_period, effective_plan_id, get_subscription
 
 router = APIRouter(tags=["billing"])
 
-# A reference request (a long video summary) so models can be compared in the picker.
-TYPICAL_REQUEST = TokenUsage(input_tokens=20_000, output_tokens=1_000)
-FEATURE_KEYS = ("export_obsidian", "export_notion")
-
 
 def _plan_ref(catalog: Catalog, plan_id: str | None) -> dict[str, str] | None:
-    return {"id": plan_id, "name": catalog.plans[plan_id].name} if plan_id else None
-
-
-def credits(micro: int) -> float:
-    return round(micro / CREDIT_SCALE, 2)
+    return {"id": plan_id, "name": catalog.plans[plan_id].name} if plan_id and plan_id in catalog.plans else None
 
 
 def _locked(catalog: Catalog, plan_id: str, model: ModelSpec) -> bool:
@@ -43,18 +33,20 @@ def _model_payload(catalog: Catalog, plan_id: str, model: ModelSpec, default_id:
         "description": model.description,
         "context_window": model.context_window,
         "capabilities": list(model.capabilities),
+        "tier": model.tier,
         "is_premium": model.is_premium,
         "is_default": model.id == default_id,
         "locked": locked,
-        "required_plan": {"id": required, "name": catalog.plans[required].name} if required else None,
-        "credits_per_typical_request": credits(credits_for_usage(model.pricing, TYPICAL_REQUEST, catalog.rates)),
+        "required_plan": _plan_ref(catalog, required),
+        # Which allowance a request on this model spends, so the picker can show what is left.
+        "quota_key": {"advanced": "advanced_actions", "deep": "deep_actions"}.get(model.tier),
     }
 
 
 @router.get("/models")
 async def list_models(user: AuthenticatedUser | None = Depends(get_optional_user)) -> dict[str, object]:
-    """Every active model with its lock state for the caller's plan. Display only: the
-    backend re-checks entitlement on every AI request."""
+    """Every active model with its lock state and tier for the caller's plan. Display only:
+    the backend re-checks entitlement and quota on every AI request."""
     now = datetime.now(timezone.utc)
     if user:
         async with get_user_session(user.id) as session:
@@ -76,7 +68,8 @@ async def list_models(user: AuthenticatedUser | None = Depends(get_optional_user
 
 @router.get("/plans")
 async def list_plans() -> dict[str, object]:
-    """Public plan catalog for the pricing page: price in USD, allowances, caps and model access."""
+    """Public plan catalog for the pricing page: price, every per-feature limit with the
+    wording to show it, the models each allowance buys, and the included features."""
     async with get_system_session() as session:
         catalog = await catalog_cache.get(session)
     return {"plans": build_plan_cards(catalog)}
@@ -84,45 +77,74 @@ async def list_plans() -> dict[str, object]:
 
 @router.get("/billing/me")
 async def billing_overview(user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, object]:
+    """The user's plan and subscription status. What they may still do is /billing/entitlements."""
     now = datetime.now(timezone.utc)
-    async with get_system_session(user.id) as session:
+    async with get_user_session(user.id) as session:
         catalog = await catalog_cache.get(session)
-        ledger = CreditLedger(session)
-        await ledger.lock_user(user.id)
         subscription = await get_subscription(session, user.id)
-        plan_id = effective_plan_id(subscription, now)
-        plan = catalog.plan(plan_id)
-        period = current_period(subscription, now)
-        await refresh_credits(ledger, user.id, plan, period, now)
-        balance = await ledger.balance(user.id, now)
-        premium_used = await ledger.premium_spent(user.id, period.start) if plan.premium_credit_cap is not None else None
-        highlights_used = int(await session.scalar(select(func.count()).select_from(Highlight).where(Highlight.user_id == user.id)) or 0)
-        notes_used = int(await session.scalar(select(func.count()).select_from(Note).where(Note.user_id == user.id)) or 0)
+    plan_id = effective_plan_id(subscription, now)
+    plan = catalog.plan(plan_id)
+    period = current_period(subscription, now)
     return {
         "plan": {
             "id": plan.id,
             "name": plan.name,
+            "description": plan.description,
             "price_usd_monthly": float(plan.price_usd_monthly) if plan.price_usd_monthly is not None else None,
             "price_egp_monthly": float(plan.price_egp_monthly) if plan.price_egp_monthly is not None else None,
         },
         "subscription": None
         if subscription is None
         else {"provider": subscription.provider, "manage_url": subscription.provider_manage_url},
-        "limits": {
-            "highlights": {"used": highlights_used, "limit": plan.limit("highlights")},
-            "notes": {"used": notes_used, "limit": plan.limit("notes")},
-        },
-        "features": {key: plan.allows(key) for key in FEATURE_KEYS},
-        "required_plans": {
-            key: _plan_ref(catalog, catalog.plan_with_feature(plan_id, key)) for key in FEATURE_KEYS if not plan.allows(key)
-        },
         "status": subscription.status if subscription else "active",
         "cancel_at_period_end": bool(subscription and subscription.cancel_at_period_end),
+        "period_start": period.start.isoformat(),
         "period_end": period.end.isoformat(),
-        "credits": {"balance": credits(balance), "monthly_allowance": credits(plan.monthly_credits)},
-        "premium": None
-        if premium_used is None
-        else {"used": credits(premium_used), "cap": credits(plan.premium_credit_cap or 0)},
+    }
+
+
+@router.get("/billing/entitlements")
+async def billing_entitlements(user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, object]:
+    """Everything the user may still do this period: one row per metered feature with the cap,
+    what is used, what is left and when it resets, plus the boolean features.
+
+    Both the web app and the extension render from this, so no client hard-codes a plan number.
+    """
+    async with get_user_session(user.id) as session:
+        quotas = await quotas_for(session, user.id)
+        snapshot = await quotas.snapshot()
+        catalog, plan_id = quotas.catalog, quotas.plan_id
+        plan = quotas.plan
+        rows = []
+        for key in QUOTA_KEYS:
+            state = snapshot[key]
+            copy = QUOTA_COPY.get(key, {"label": key, "noun": key})
+            rows.append({
+                "key": key,
+                "label": copy["label"],
+                "noun": copy["noun"],
+                "text": quota_text(plan.quota(key)),
+                **state,
+                "required_plan": _plan_ref(
+                    catalog, catalog.plan_with_room(plan_id, key, int(state["used"] or 0))
+                )
+                if not state["unlimited"] and (state["remaining"] or 0) <= 0
+                else None,
+            })
+    return {
+        "plan": {"id": plan.id, "name": plan.name},
+        "quotas": rows,
+        "features": [
+            {
+                "key": key,
+                "label": label,
+                "included": plan.allows(key),
+                "required_plan": _plan_ref(catalog, catalog.plan_with_feature(plan_id, key))
+                if not plan.allows(key)
+                else None,
+            }
+            for key, label in FEATURE_COPY.items()
+        ],
     }
 
 
@@ -146,10 +168,10 @@ async def billing_usage(
                 "created_at": row.created_at.isoformat(),
                 "route": row.route,
                 "model": row.model_id,
+                "tier": row.tier,
                 "status": row.status,
                 "input_tokens": row.input_tokens,
                 "output_tokens": row.output_tokens,
-                "credits": credits(row.credits_charged),
             }
             for row in page
         ],

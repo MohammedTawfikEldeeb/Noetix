@@ -2,7 +2,7 @@ from app.schemas.errors import error_payload
 
 
 class BillingError(Exception):
-    """A request refused for plan or credit reasons. Carries an HTTP status and a stable client code."""
+    """A request refused for plan or allowance reasons. Carries an HTTP status and a stable client code."""
 
     def __init__(self, code: str, message: str, status_code: int, **extra: object):
         super().__init__(message)
@@ -37,23 +37,52 @@ class NoModelAvailableError(BillingError):
         super().__init__("no_model_available", "No AI model is available right now.", 503)
 
 
-class InsufficientCreditsError(BillingError):
-    def __init__(self, message: str = "You have run out of credits for this period."):
-        super().__init__("insufficient_credits", message, 402)
+class QuotaExceededError(BillingError):
+    """A per-feature quota is used up: 3 summaries today, 20 chat messages this month, ...
 
+    The client gets the key, the cap, the period and the cheapest plan that has room, so it
+    can offer the right upgrade without hard-coding any plan copy.
+    """
 
-class PlanLimitError(BillingError):
-    """A per-plan cap (e.g. saved highlights) is full."""
-
-    def __init__(self, key: str, limit: int, required_plan: str | None):
+    def __init__(
+        self,
+        key: str,
+        label: str,
+        limit: int,
+        period: str,
+        used: int,
+        required_plan: str | None,
+        required_plan_name: str | None = None,
+    ):
         super().__init__(
             "plan_limit_reached",
-            f"Your plan includes {limit:,} {key}. Upgrade to save more.",
+            _quota_message(label, limit, period, required_plan_name),
             402,
             limit=limit,
             limit_key=key,
+            period=period,
+            used=used,
             required_plan=required_plan,
+            required_plan_name=required_plan_name,
         )
+
+
+_PERIOD_PHRASES = {
+    "day": "{limit:,} {label} a day",
+    "week": "{limit:,} {label} every 7 days",
+    "month": "{limit:,} {label} a month",
+    "total": "{limit:,} {label}",
+}
+
+
+def _quota_message(label: str, limit: int, period: str, required_plan_name: str | None) -> str:
+    if limit <= 0:
+        allowance = f"{label.capitalize()} are not included in your plan."
+    else:
+        allowance = "You have used your " + _PERIOD_PHRASES.get(period, _PERIOD_PHRASES["month"]).format(
+            limit=limit, label=label
+        ) + "."
+    return f"{allowance} Upgrade to {required_plan_name} for more." if required_plan_name else allowance
 
 
 class PlanFeatureError(BillingError):
@@ -66,13 +95,4 @@ class PlanFeatureError(BillingError):
             403,
             feature=feature,
             required_plan=required_plan,
-        )
-
-
-class PremiumCapReachedError(BillingError):
-    def __init__(self):
-        super().__init__(
-            "premium_cap_reached",
-            "You have used your premium-model allowance for this period. Choose a standard model.",
-            402,
         )

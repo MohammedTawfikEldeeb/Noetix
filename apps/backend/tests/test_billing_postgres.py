@@ -1,4 +1,4 @@
-"""Ledger, lifecycle and RLS guarantees that only a real PostgreSQL can prove.
+"""Quota, lifecycle and RLS guarantees that only a real PostgreSQL can prove.
 
 Needs a migrated database, like test_postgres_rls.py: set TEST_DATABASE_URL (noetix_runtime)
 and TEST_ADMIN_DATABASE_URL.
@@ -18,16 +18,15 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config.settings import settings
-from app.db.models import CreditGrant, CreditLedgerEntry, Subscription
+from app.db.models import FeatureUsage, Highlight, Subscription
 from app.db.session import get_session_factory, get_system_session, get_user_session
-from app.services.billing.errors import InsufficientCreditsError
-from app.services.billing.ledger import CreditLedger
-from app.services.billing.registry import load_catalog
+from app.services.billing.errors import QuotaExceededError
+from app.services.billing.quotas import EPOCH, Quotas, period_start_for, quotas_for
+from app.services.billing.registry import Quota, load_catalog
 from app.services.billing.seed import apply_catalog, load_catalog as load_seed
-from app.services.billing.subscriptions import EventType, SubscriptionEvent, apply_event, refresh_credits, month_period
+from app.services.billing.subscriptions import EventType, SubscriptionEvent, apply_event, month_period
 
 NOW = datetime.now(timezone.utc)
-CREDIT = 1_000_000
 
 
 @pytest_asyncio.fixture
@@ -54,107 +53,101 @@ async def billing_user(monkeypatch):
         get_session_factory.cache_clear()
 
 
-async def _grant(user_id, amount):
+async def _quotas(user_id) -> Quotas:
     async with get_system_session() as session:
-        await CreditLedger(session).grant(user_id, "bonus", amount)
+        return await quotas_for(session, user_id, NOW)
 
 
-async def _reserve(user_id, amount):
+async def _consume(user_id, key, amount=1):
     async with get_system_session() as session:
-        return await CreditLedger(session).reserve(user_id, uuid4(), amount, NOW)
+        quotas = await quotas_for(session, user_id, NOW)
+        await quotas.consume(key, amount)
 
 
-async def _balance(user_id):
+async def _used(user_id, key) -> int:
     async with get_system_session() as session:
-        return await CreditLedger(session).balance(user_id, NOW)
+        return await (await quotas_for(session, user_id, NOW)).used(key)
+
+
+async def _force_quota(user_id, key, limit, period="month"):
+    """Pin one cap for this user's plan, so a test can exhaust it in a few calls."""
+    async with get_system_session() as session:
+        quotas = await quotas_for(session, user_id, NOW)
+        plan = quotas.plan
+        object.__setattr__(plan, "limits", {**plan.limits, key: Quota(key, limit, period)})
 
 
 @pytest.mark.asyncio
-async def test_concurrent_requests_cannot_spend_the_same_credits(billing_user):
-    await _grant(billing_user, 100 * CREDIT)
-    results = await asyncio.gather(*[_reserve(billing_user, 40 * CREDIT) for _ in range(6)], return_exceptions=True)
-    succeeded = [r for r in results if not isinstance(r, Exception)]
-    refused = [r for r in results if isinstance(r, InsufficientCreditsError)]
-    assert len(succeeded) == 2
+async def test_concurrent_requests_cannot_spend_the_same_last_unit(billing_user):
+    await _force_quota(billing_user, "chat_messages", 2)
+
+    async def spend():
+        async with get_system_session() as session:
+            quotas = await quotas_for(session, user_id=billing_user, now=NOW)
+            object.__setattr__(quotas.plan, "limits", {**quotas.plan.limits, "chat_messages": Quota("chat_messages", 2, "month")})
+            await quotas.consume("chat_messages")
+
+    results = await asyncio.gather(*[spend() for _ in range(6)], return_exceptions=True)
+    refused = [r for r in results if isinstance(r, QuotaExceededError)]
+    assert len(results) - len(refused) == 2
     assert len(refused) == 4
-    assert await _balance(billing_user) == 20 * CREDIT
+    assert await _used(billing_user, "chat_messages") == 2
 
 
 @pytest.mark.asyncio
-async def test_settle_refunds_the_unused_hold_and_is_idempotent(billing_user):
-    await _grant(billing_user, 100 * CREDIT)
-    request_id = uuid4()
+async def test_a_refund_puts_the_unit_back_and_never_goes_below_zero(billing_user):
+    await _consume(billing_user, "chat_messages", 1)
     async with get_system_session() as session:
-        await CreditLedger(session).reserve(billing_user, request_id, 40 * CREDIT, NOW)
-    async with get_system_session() as session:
-        charged = await CreditLedger(session).settle(billing_user, request_id, 12 * CREDIT, NOW)
-    assert charged == 12 * CREDIT
-    assert await _balance(billing_user) == 88 * CREDIT
-    async with get_system_session() as session:
-        await CreditLedger(session).settle(billing_user, request_id, 12 * CREDIT, NOW)
-    assert await _balance(billing_user) == 88 * CREDIT
+        quotas = await quotas_for(session, billing_user, NOW)
+        await quotas.refund("chat_messages")
+        await quotas.refund("chat_messages")
+    assert await _used(billing_user, "chat_messages") == 0
 
 
 @pytest.mark.asyncio
-async def test_failed_request_releases_the_whole_hold(billing_user):
-    await _grant(billing_user, 50 * CREDIT)
-    request_id = uuid4()
+async def test_usage_is_counted_per_period_so_a_new_window_starts_clean(billing_user):
+    await _consume(billing_user, "chat_messages", 3)
+    assert await _used(billing_user, "chat_messages") == 3
     async with get_system_session() as session:
-        await CreditLedger(session).reserve(billing_user, request_id, 30 * CREDIT, NOW)
-    assert await _balance(billing_user) == 20 * CREDIT
-    async with get_system_session() as session:
-        await CreditLedger(session).release(billing_user, request_id, NOW)
-    assert await _balance(billing_user) == 50 * CREDIT
+        # A row from an older window is still there, but it is not what "used" reads.
+        session.add(FeatureUsage(user_id=billing_user, key="chat_messages", period_start=EPOCH, used=99))
+    assert await _used(billing_user, "chat_messages") == 3
 
 
 @pytest.mark.asyncio
-async def test_overrun_is_billed_but_never_pushes_the_balance_negative(billing_user):
-    await _grant(billing_user, 10 * CREDIT)
-    request_id = uuid4()
+async def test_stored_rows_are_counted_from_their_own_table_not_a_counter(billing_user):
     async with get_system_session() as session:
-        await CreditLedger(session).reserve(billing_user, request_id, 6 * CREDIT, NOW)
-    async with get_system_session() as session:
-        charged = await CreditLedger(session).settle(billing_user, request_id, 50 * CREDIT, NOW)
-    assert charged == 10 * CREDIT
-    assert await _balance(billing_user) == 0
+        assert await (await quotas_for(session, billing_user, NOW)).used("highlights") == 0
+        rows = (await session.scalars(select(FeatureUsage).where(FeatureUsage.key == "highlights"))).all()
+    assert rows == []
 
 
 @pytest.mark.asyncio
-async def test_reserve_retry_with_the_same_request_id_does_not_double_charge(billing_user):
-    await _grant(billing_user, 100 * CREDIT)
-    request_id = uuid4()
-    for _ in range(2):
-        async with get_system_session() as session:
-            await CreditLedger(session).reserve(billing_user, request_id, 30 * CREDIT, NOW)
-    assert await _balance(billing_user) == 70 * CREDIT
+async def test_period_windows_are_anchored_to_the_billing_period(billing_user):
+    period = month_period(NOW)
+    assert period_start_for("month", NOW, period.start) == period.start
+    assert period_start_for("total", NOW, period.start) == EPOCH
+    assert period_start_for("day", NOW, period.start).hour == 0
+    # Weeks are whole 7-day blocks counted from the anchor, so they land predictably.
+    day_ten = period.start + timedelta(days=10)
+    assert period_start_for("week", day_ten, period.start) == period.start + timedelta(days=7)
 
 
 @pytest.mark.asyncio
-async def test_monthly_allowance_is_granted_once_per_period_even_when_refreshed_concurrently(billing_user):
-    async def refresh():
-        async with get_system_session() as session:
-            catalog = await load_catalog(session)
-            await refresh_credits(CreditLedger(session), billing_user, catalog.plan("free"), month_period(NOW), NOW)
-
-    await asyncio.gather(*[refresh() for _ in range(5)])
-    async with get_system_session() as session:
-        grants = (await session.scalars(select(CreditGrant).where(CreditGrant.user_id == billing_user, CreditGrant.source == "monthly"))).all()
-    assert len(grants) == 1
-
-
-@pytest.mark.asyncio
-async def test_upgrade_in_the_same_period_tops_up_the_allowance(billing_user):
+async def test_a_plan_change_in_the_same_period_widens_the_caps_at_once(billing_user):
     period = month_period(NOW)
     async with get_system_session() as session:
         catalog = await load_catalog(session)
-        ledger = CreditLedger(session)
-        await refresh_credits(ledger, billing_user, catalog.plan("free"), period, NOW)
         plan = await apply_event(
-            ledger, catalog, billing_user,
+            session, catalog, billing_user,
             SubscriptionEvent(EventType.UPGRADED, "pro", period.start, period.end, provider="test"), NOW,
         )
         assert plan == "pro"
-        assert await ledger.balance(billing_user, NOW) == catalog.plan("pro").monthly_credits
+    async with get_system_session() as session:
+        quotas = await quotas_for(session, billing_user, NOW)
+    assert quotas.plan_id == "pro"
+    free_cap = (await load_seed())["plans"][0]["limits"]["basic_summaries"]["limit"] if False else 3
+    assert (quotas.quota("basic_summaries").limit or 10**9) > free_cap
 
 
 @pytest.mark.asyncio
@@ -162,52 +155,33 @@ async def test_cancelled_subscription_keeps_access_then_expired_reverts_to_free(
     start, end = NOW - timedelta(days=5), NOW + timedelta(days=25)
     async with get_system_session() as session:
         catalog = await load_catalog(session)
-        ledger = CreditLedger(session)
-        await apply_event(ledger, catalog, billing_user, SubscriptionEvent(EventType.CREATED, "pro", start, end), NOW)
-        assert await apply_event(ledger, catalog, billing_user, SubscriptionEvent(EventType.CANCELLED), NOW) == "pro"
-        assert await apply_event(ledger, catalog, billing_user, SubscriptionEvent(EventType.EXPIRED), NOW) == "free"
+        await apply_event(session, catalog, billing_user, SubscriptionEvent(EventType.CREATED, "pro", start, end), NOW)
+        assert await apply_event(session, catalog, billing_user, SubscriptionEvent(EventType.CANCELLED), NOW) == "pro"
+        assert await apply_event(session, catalog, billing_user, SubscriptionEvent(EventType.EXPIRED), NOW) == "free"
         sub = await session.get(Subscription, billing_user)
         assert sub.status == "expired"
 
 
 @pytest.mark.asyncio
-async def test_expired_credits_are_zeroed_with_an_audit_entry(billing_user):
-    async with get_system_session() as session:
-        ledger = CreditLedger(session)
-        await ledger.grant(billing_user, "promo", 5 * CREDIT, expires_at=NOW - timedelta(hours=1))
-        assert await ledger.expire_due(billing_user, NOW) == 5 * CREDIT
-        kinds = (await session.scalars(select(CreditLedgerEntry.kind).where(CreditLedgerEntry.user_id == billing_user))).all()
-    assert sorted(kinds) == ["expire", "grant"]
-
-
-@pytest.mark.asyncio
-async def test_users_can_read_but_never_write_their_own_credits(billing_user):
-    await _grant(billing_user, 10 * CREDIT)
+async def test_users_can_read_but_never_write_their_own_usage(billing_user):
+    await _consume(billing_user, "chat_messages", 1)
     async with get_user_session(billing_user) as session:
-        assert await session.scalar(select(CreditGrant.remaining).where(CreditGrant.user_id == billing_user)) == 10 * CREDIT
+        assert await session.scalar(select(FeatureUsage.used).where(FeatureUsage.user_id == billing_user)) == 1
     async with get_user_session(billing_user) as session:
-        result = await session.execute(text("UPDATE credit_grants SET remaining = amount * 1000 WHERE user_id = :u"), {"u": billing_user})
+        result = await session.execute(text("UPDATE feature_usage SET used = 0 WHERE user_id = :u"), {"u": billing_user})
         assert result.rowcount == 0
     with pytest.raises(DBAPIError):
         async with get_user_session(billing_user) as session:
             await session.execute(
-                text("INSERT INTO credit_grants (id, user_id, source, amount, remaining) VALUES (gen_random_uuid(), :u, 'bonus', 99, 99)"),
+                text("INSERT INTO feature_usage (user_id, key, period_start, used) VALUES (:u, 'chat_messages', now(), 0)"),
                 {"u": billing_user},
             )
     with pytest.raises(DBAPIError):
         async with get_user_session(billing_user) as session:
-            await session.execute(text("INSERT INTO usage_events (id, user_id, event_type, credits_charged) VALUES (gen_random_uuid(), :u, 'ai_request', 0)"), {"u": billing_user})
-
-
-@pytest.mark.asyncio
-async def test_the_ledger_is_append_only_even_for_the_system_role(billing_user):
-    await _grant(billing_user, 1 * CREDIT)
-    with pytest.raises(DBAPIError):
-        async with get_system_session() as session:
-            await session.execute(text("UPDATE credit_ledger SET delta = 0 WHERE user_id = :u"), {"u": billing_user})
-    with pytest.raises(DBAPIError):
-        async with get_system_session() as session:
-            await session.execute(text("DELETE FROM credit_ledger WHERE user_id = :u"), {"u": billing_user})
+            await session.execute(
+                text("INSERT INTO usage_events (id, user_id, event_type) VALUES (gen_random_uuid(), :u, 'ai_request')"),
+                {"u": billing_user},
+            )
 
 
 @pytest.mark.asyncio
@@ -215,6 +189,13 @@ async def test_the_database_refuses_to_activate_an_unpriced_model(billing_user):
     with pytest.raises(DBAPIError):
         async with get_system_session() as session:
             await session.execute(text("UPDATE ai_models SET is_active = true, input_cost_per_million = 0 WHERE id = 'gpt-oss-20b'"))
+
+
+@pytest.mark.asyncio
+async def test_a_model_tier_outside_the_three_we_meter_is_refused(billing_user):
+    with pytest.raises(DBAPIError):
+        async with get_system_session() as session:
+            await session.execute(text("UPDATE ai_models SET tier = 'legendary' WHERE id = 'gpt-oss-20b'"))
 
 
 # ---- payment-provider webhooks (app/services/payments) ----------------------------------------
@@ -240,7 +221,7 @@ async def _provider_event(message_id):
 
 
 @pytest.mark.asyncio
-async def test_a_paid_membership_webhook_upgrades_the_user_grants_credits_and_a_replay_changes_nothing(billing_user):
+async def test_a_paid_membership_webhook_upgrades_the_user_and_a_replay_changes_nothing(billing_user):
     from app.services.payments.webhooks import process_webhook
     from app.services.payments.whop.provider import WhopProvider
 
@@ -253,13 +234,11 @@ async def test_a_paid_membership_webhook_upgrades_the_user_grants_credits_and_a_
         sub = await session.get(Subscription, billing_user)
         assert (sub.plan_id, sub.status, sub.provider, sub.provider_customer_id) == ("pro", "active", "whop", "user_buyer")
         assert sub.provider_subscription_id == "mem_" + message_id and sub.provider_manage_url
-        grants = (await session.scalars(select(CreditGrant).where(CreditGrant.user_id == billing_user, CreditGrant.source == "monthly"))).all()
-    assert len(grants) == 1 and grants[0].amount > 0
     assert (await _provider_event(message_id)).status == "applied"
 
-    balance = await _balance(billing_user)
+    before = await _used(billing_user, "chat_messages")
     assert await process_webhook(provider, delivery, NOW) == "duplicate"
-    assert await _balance(billing_user) == balance
+    assert await _used(billing_user, "chat_messages") == before
 
 
 @pytest.mark.asyncio

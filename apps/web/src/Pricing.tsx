@@ -5,6 +5,28 @@ import type { CheckoutState } from './checkout';
 import { alternatePrice, priceParts, priceText, useCurrency, type Currency } from './currency';
 import './pricing.css';
 
+/** One metered feature on a plan, with the wording the backend chose for its cap. */
+export interface PlanQuota {
+  key: string;
+  label: string;
+  noun: string;
+  limit: number | null;
+  period: 'day' | 'week' | 'month' | 'total';
+  unlimited: boolean;
+  included: boolean;
+  /** "800 / month", "3 / day", "Unlimited", "Not included". */
+  text: string;
+  /** The models this allowance buys, named rather than called "premium". */
+  models: string[];
+  models_text: string | null;
+}
+
+export interface PlanFeature {
+  key: string;
+  label: string;
+  included: boolean;
+}
+
 /** One entry of GET /plans. Everything on the page comes from here, so a catalog change needs no frontend edit. */
 export interface PlanCardData {
   id: string;
@@ -13,13 +35,14 @@ export interface PlanCardData {
   badge: string | null;
   price_usd_monthly: number | null;
   price_egp_monthly: number | null;
-  monthly_credits: number;
-  premium_credit_cap: number | null;
-  limits: { highlights: number | null; notes: number | null };
-  features: { export_obsidian: boolean; export_notion: boolean };
-  estimates: { summaries: number | null; chat_messages: number | null; premium_summaries: number | null };
+  quotas: PlanQuota[];
+  features: PlanFeature[];
   default_model: { id: string; display_name: string } | null;
-  models: { total: number; premium: number; providers: string[]; new_in_this_plan: string[]; premium_names: string[] };
+  models: {
+    total: number;
+    providers: string[];
+    tiers: { tier: string; label: string; count: number; names: string[] }[];
+  };
 }
 
 type PlansState = { plans: PlanCardData[] | null; failed: boolean };
@@ -44,34 +67,32 @@ export function usePlans(): PlansState {
   return useContext(PlansCtx);
 }
 
-const n = (value: number) => Math.round(value).toLocaleString('en-US');
 const ICONS = [Sparkles, Zap, Rocket, Crown];
 const price = (plan: PlanCardData) => (plan.price_usd_monthly ?? 0);
-const names = (list: string[], max = 3) => (list.length > max ? `${list.slice(0, max).join(', ')} +${list.length - max} more` : list.join(', '));
-const capLabel = (cap: number | null, noun: string) => (cap === null ? `Unlimited ${noun}` : `${n(cap)} saved ${noun}`);
+const quota = (plan: PlanCardData, key: string) => plan.quotas.find((row) => row.key === key);
 
 interface FeatureItem { node: ReactNode; off?: boolean }
 
-function features(plan: PlanCardData, previous: PlanCardData | undefined): FeatureItem[] {
-  const { estimates, models } = plan;
-  const items: FeatureItem[] = [
-    { node: <><strong>{n(plan.monthly_credits)}</strong> AI credits every month</> },
-  ];
-  if (estimates.summaries) {
-    items.push({ node: <>Up to <strong>~{n(estimates.summaries)}</strong> video summaries or <strong>~{n(estimates.chat_messages ?? 0)}</strong> chat replies</> });
+/**
+ * A card lists every quota as a plain count of the thing itself, then the on/off features.
+ * The label, the number and its wording all come from /plans, so the copy lives in one place.
+ */
+function features(plan: PlanCardData): FeatureItem[] {
+  const items: FeatureItem[] = plan.quotas.map((row) => ({
+    // A row the plan does not include needs no number: the ✗ beside it already says so.
+    node: row.included ? (
+      <>
+        <strong>{row.text}</strong> {row.noun}
+        {row.models_text && <em className="plan-models">{row.models_text}</em>}
+      </>
+    ) : (
+      <>{row.label}</>
+    ),
+    off: !row.included,
+  }));
+  for (const feature of plan.features) {
+    items.push({ node: <>{feature.label}</>, off: !feature.included });
   }
-  items.push({ node: <><strong>{models.total}</strong> AI models from {models.providers.join(', ')}</> });
-  if (models.new_in_this_plan.length) {
-    items.push({ node: <>{previous ? 'Adds' : 'Includes'} {names(models.new_in_this_plan)}</> });
-  }
-  if (estimates.premium_summaries) {
-    items.push({ node: <><strong>~{n(estimates.premium_summaries)}</strong> summaries on premium models</> });
-  }
-  items.push({ node: <strong>{capLabel(plan.limits.highlights, 'highlights')}</strong> });
-  items.push({ node: <strong>{capLabel(plan.limits.notes, 'notes')}</strong> });
-  items.push({ node: <>Markdown &amp; TXT export</> });
-  items.push({ node: <>Obsidian export</>, off: !plan.features.export_obsidian });
-  items.push({ node: <>Notion export</>, off: !plan.features.export_notion });
   return items;
 }
 
@@ -79,20 +100,6 @@ function PlanSkeleton() {
   return (
     <div className="plan-grid" aria-busy="true" aria-label="Loading plans">
       {[0, 1, 2, 3].map((i) => <div key={i} className="plan-card plan-skeleton"><i /><i /><i /><i /><i /></div>)}
-    </div>
-  );
-}
-
-function CurrencyToggle({ plans }: { plans: PlanCardData[] }) {
-  const [currency, setCurrency] = useCurrency();
-  if (!plans.some((plan) => plan.price_egp_monthly != null)) return null;
-  return (
-    <div className="currency-toggle" role="group" aria-label="Show prices in">
-      {(['USD', 'EGP'] as const).map((code) => (
-        <button key={code} type="button" aria-pressed={currency === code} className={currency === code ? 'is-active' : undefined} onClick={() => setCurrency(code)}>
-          {code === 'USD' ? '$ USD' : 'EGP'}
-        </button>
-      ))}
     </div>
   );
 }
@@ -111,13 +118,12 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
   chosenPlanId?: string | null;
 }) {
   const { plans, failed } = usePlans();
-  const [currency] = useCurrency();
+  const currency = useCurrency();
   if (failed) return <p className="plan-error" role="alert">We couldn’t load the plans just now. Please refresh in a moment.</p>;
   if (!plans) return <PlanSkeleton />;
   const currentIndex = plans.findIndex((plan) => plan.id === currentPlanId);
   return (
     <>
-      <CurrencyToggle plans={plans} />
       <div className="plan-grid">
         {plans.map((plan, index) => {
           const Icon = ICONS[index % ICONS.length]!;
@@ -168,7 +174,7 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
               <p className="plan-alt">{alternate ?? ' '}</p>
               {cta}
               <ul className="plan-features">
-                {features(plan, plans[index - 1]).map((item, i) => <li key={i} className={item.off ? 'is-off' : undefined}>{item.off ? <Minus size={14} /> : <Check size={14} />}<span>{item.node}</span></li>)}
+                {features(plan).map((item, i) => <li key={i} className={item.off ? 'is-off' : undefined}>{item.off ? <Minus size={14} /> : <Check size={14} />}<span>{item.node}</span></li>)}
               </ul>
             </article>
           );
@@ -176,34 +182,69 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
       </div>
       {checkout?.error && <p className="plan-error" role="alert">{checkout.error}</p>}
       <p className="plan-footnote">
-        Estimates assume a long video (about 25,000 tokens of transcript) on each plan’s default model. Premium models use credits
-        faster, so they have their own allowance. Cards are charged in US dollars; EGP amounts are estimates at today’s rate and your
-        bank may convert slightly differently. Paying from Egypt? Use a Visa or Mastercard enabled for online payments, Apple Pay or Google Pay.
+        Every limit counts the thing itself, not credits. Monthly allowances run with your billing period and reset when it renews;
+        daily ones reset at midnight UTC. Unlimited means unlimited for normal use, with a fair-use ceiling of 150 AI actions a day.
+        Cards are charged in US dollars; EGP amounts are estimates at today’s rate and your bank may convert slightly differently.
+        Paying from Egypt? Use a Visa or Mastercard enabled for online payments, Apple Pay or Google Pay.
       </p>
     </>
   );
 }
 
-const rows: { label: string; hint?: string; cell: (plan: PlanCardData, currency: Currency) => ReactNode }[] = [
-  { label: 'Price', cell: (p, currency) => (price(p) === 0 ? 'Free' : `${priceText(p, currency)} / month`) },
-  { label: 'AI credits per month', cell: (p) => n(p.monthly_credits) },
-  { label: 'Video summaries', hint: 'Standard models, up to', cell: (p) => (p.estimates.summaries ? `~${n(p.estimates.summaries)}` : '—') },
-  { label: 'Chat replies', hint: 'Standard models, up to', cell: (p) => (p.estimates.chat_messages ? `~${n(p.estimates.chat_messages)}` : '—') },
-  { label: 'AI models', cell: (p) => p.models.total },
-  { label: 'Premium models', cell: (p) => (p.models.premium ? names(p.models.premium_names, 2) : <Minus size={14} className="cmp-none" />) },
-  { label: 'Premium-model summaries', hint: 'Up to', cell: (p) => (p.estimates.premium_summaries ? `~${n(p.estimates.premium_summaries)}` : <Minus size={14} className="cmp-none" />) },
-  { label: 'Saved highlights', cell: (p) => (p.limits.highlights === null ? 'Unlimited' : n(p.limits.highlights)) },
-  { label: 'Saved notes', cell: (p) => (p.limits.notes === null ? 'Unlimited' : n(p.limits.notes)) },
-  { label: 'Markdown & TXT export', cell: () => <Check size={15} className="cmp-yes" /> },
-  { label: 'Obsidian export', cell: (p) => (p.features.export_obsidian ? <Check size={15} className="cmp-yes" /> : <Minus size={14} className="cmp-none" />) },
-  { label: 'Notion export', cell: (p) => (p.features.export_notion ? <Check size={15} className="cmp-yes" /> : <Minus size={14} className="cmp-none" />) },
-  { label: 'Default model', cell: (p) => p.default_model?.display_name ?? '—' },
-];
+interface Row { key: string; label: string; hint?: string; cell: (plan: PlanCardData, currency: Currency) => ReactNode }
+
+const yesNo = (on: boolean) => (on ? <Check size={15} className="cmp-yes" /> : <Minus size={14} className="cmp-none" />);
+
+/**
+ * The comparison rows are built from the first plan's own quota and feature lists, so adding a
+ * metered feature to the catalog adds a row here with no frontend change.
+ *
+ * Each cell carries its own period ("3 / day", "60 / month"), because a plan may meter the
+ * same feature over a different window than the plan beside it.
+ */
+function comparisonRows(plans: PlanCardData[]): Row[] {
+  const first = plans[0];
+  if (!first) return [];
+  const quotaRows: Row[] = first.quotas.map((template) => ({
+    key: `quota:${template.key}`,
+    label: template.label,
+    // Only a row about a model tier needs a hint, and it is the same on every plan that has it.
+    hint: template.key === 'advanced_actions' || template.key === 'deep_actions' ? 'Each use, any action' : undefined,
+    cell: (p) => {
+      const row = quota(p, template.key);
+      if (!row) return <Minus size={14} className="cmp-none" />;
+      return row.included ? row.text : <Minus size={14} className="cmp-none" />;
+    },
+  }));
+  const featureRows: Row[] = first.features.map((template) => ({
+    key: `feature:${template.key}`,
+    label: template.label,
+    cell: (p) => yesNo(p.features.some((f) => f.key === template.key && f.included)),
+  }));
+  // Suffixed, because the quota rows above already use "Advanced models" for the allowance.
+  const tierRows: Row[] = first.models.tiers.map((template) => ({
+    key: `tier:${template.tier}`,
+    label: `${template.label} to choose from`,
+    cell: (p) => {
+      const tier = p.models.tiers.find((t) => t.tier === template.tier);
+      if (!tier?.count) return <Minus size={14} className="cmp-none" />;
+      return <span title={tier.names.join(', ')}>{tier.count}</span>;
+    },
+  }));
+  return [
+    { key: 'price', label: 'Price', cell: (p, currency) => (price(p) === 0 ? 'Free' : `${priceText(p, currency)} / month`) },
+    ...quotaRows,
+    ...tierRows,
+    ...featureRows,
+    { key: 'default-model', label: 'Default model', cell: (p) => p.default_model?.display_name ?? '—' },
+  ];
+}
 
 export function PlanComparison() {
   const { plans } = usePlans();
-  const [currency] = useCurrency();
+  const currency = useCurrency();
   if (!plans?.length) return null;
+  const rows = comparisonRows(plans);
   return (
     <div className="comparison-wrap">
       <table className="comparison-table plan-compare">
@@ -215,7 +256,7 @@ export function PlanComparison() {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.label}>
+            <tr key={row.key}>
               <th scope="row">{row.label}{row.hint && <small>{row.hint}</small>}</th>
               {plans.map((plan) => <td key={plan.id} className={plan.badge === 'Most popular' ? 'is-featured' : ''}>{row.cell(plan, currency)}</td>)}
             </tr>

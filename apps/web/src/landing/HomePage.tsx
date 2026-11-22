@@ -1,8 +1,8 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
-  ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, Download, FileText, Globe, Highlighter,
-  Languages, ListVideo, Loader2, MessageCircle, Play, Puzzle, Search, Send, Sparkles, Zap,
+  ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, Crown, Download, FileText, Globe, Highlighter,
+  Languages, ListVideo, Loader2, MessageCircle, Play, Puzzle, Rocket, Search, Send, Sparkles, Zap,
 } from 'lucide-react';
 import { ChromeIcon, YouTubeIcon, sendSessionToExtension, storeUrl } from '../shared';
 import { ExportDemo, ModelDemo, WebDemo, YouTubeDemo } from './mockups';
@@ -110,12 +110,15 @@ const MARQUEE = [
   [<Languages size={14}/>, 'Arabic and 10+ languages'], [<Zap size={14}/>, '30+ AI models'],
 ] as const;
 
+/** Headline figure per plan: summaries, the thing people actually count. `id` is the real
+ *  plan id, so a click goes straight to that plan on the billing page, not a generic link.
+ *  `icon` matches the order the real pricing cards use (Sparkles, Zap, Rocket, Crown), so the
+ *  teaser reads as a compact version of the same card, not a different design. */
 const PLANS = [
-  { name: 'Free', credits: '20', line: 'Try it on everyday reading' },
-  { name: 'Starter', credits: '800', line: 'Adds Obsidian export' },
-  { name: 'Pro', credits: '1,800', line: 'Adds Notion and top models', hot: true },
-  { name: 'Max', credits: '4,000', line: 'For daily heavy use' },
-  { name: 'Ultimate', credits: '5,500', line: 'Every model, no limits on notes' },
+  { id: 'free', name: 'Free', icon: Sparkles, summaries: 5, unit: 'summaries / week', line: 'Try it on everyday reading' },
+  { id: 'starter', name: 'Starter', icon: Zap, summaries: 300, unit: 'summaries / month', line: 'Unlimited YouTube transcripts' },
+  { id: 'pro', name: 'Pro', icon: Rocket, summaries: 1000, unit: 'summaries / month', line: 'Adds the advanced models', hot: true },
+  { id: 'ultimate', name: 'Ultimate', icon: Crown, summaries: 4000, unit: 'summaries / month', line: 'The highest limits, every model tier' },
 ];
 
 const STYLES = [
@@ -129,7 +132,7 @@ const FAQ = [
   ['Does it work on every website?', 'Noetix works on web pages with readable text, and on YouTube videos that have a transcript. Some browser pages, like the Chrome Web Store, can’t be opened by extensions.'],
   ['Where does my saved content go?', 'Highlights, notes and summaries are saved to your Noetix account after you sign in. Exports go where you choose; Notion and Obsidian need to be connected first.'],
   ['What happens if I export twice?', 'Exporting again with the same name replaces the previous export, so you never end up with duplicates.'],
-  ['What are credits?', 'AI actions use credits based on the model and the length of the text. Lighter models use very few. Credits refresh monthly; see the pricing page for each plan.'],
+  ['How are the limits counted?', 'There are no credits to budget. Each plan gives you a number of summaries, chat messages, transcripts and note drafts, and you spend one each time you use it. See the pricing page for the figures on each plan.'],
   ['Do you store my browsing or YouTube history?', 'No. Noetix only processes the page or video you open it on. It does not scan your browsing or YouTube history.'],
 ];
 
@@ -250,7 +253,7 @@ export function HomePage({ session }: { session: Session | null }) {
       </ul>
     </div></section>
 
-    {/* ---------------- PERSONALISE + CREDITS ---------------- */}
+    {/* ---------------- PERSONALISE + MODELS ---------------- */}
     <section className="lp-section lp-alt" id="personalise"><div className="wrap">
       <SectionHead kicker="MAKE IT YOURS" title="Your style, your language, your model." lead="Set how detailed summaries are, which language they are written in, and which AI model answers. Change it any time."/>
       <div className="lp-pers">
@@ -258,14 +261,33 @@ export function HomePage({ session }: { session: Session | null }) {
           <div className="lp-styles">{STYLES.map((s, n) => <button key={s.title} type="button" className={n === style ? 'on' : ''} onClick={() => setStyle(n)}><span className="lp-style-i">{s.icon}</span><span><b>{s.title}</b><small><span>{s.text}</span></small></span><em>{s.badge}</em></button>)}</div></div>
         <div className="lp-card-col spot" data-reveal style={stagger(1)}><span className="mk-label">Output language</span>
           <div className="lp-langs">{LANGS.map((l, n) => <span key={l} style={stagger(n)}>{l}</span>)}</div><small className="lp-muted">Plus Auto-detect, so Noetix answers in the language of the page.</small></div>
-        <div className="lp-card-col lp-model-col spot" data-reveal style={stagger(2)}><span className="mk-label">AI model and credits</span><ModelDemo/></div>
+        <div className="lp-card-col lp-model-col spot" data-reveal style={stagger(2)}><span className="mk-label">AI model and what is left</span><ModelDemo/></div>
       </div>
     </div></section>
 
     {/* ---------------- PLANS ---------------- */}
     <section className="lp-section wrap" id="plans">
-      <SectionHead center kicker="PLANS & CREDITS" title="Start free. Upgrade when you need more." lead="Every summary, chat reply and note uses a few credits, refreshed monthly. Higher plans add credits, stronger models and more export destinations."/>
-      <ul className="lp-plans">{PLANS.map((p, n) => <li key={p.name} className={`spot${p.hot ? ' hot' : ''}`} data-reveal style={stagger(n)}>{p.hot && <em>Popular</em>}<b>{p.name}</b><strong><CountUp to={Number(p.credits.replace(',', ''))}/></strong><small>credits / month</small><span>{p.line}</span></li>)}</ul>
+      <SectionHead center kicker="PLANS" title="Start free. Upgrade when you need more." lead="No credits to budget. Each plan gives you a plain number of summaries, chat messages and transcripts, and every plan exports to Markdown, Obsidian and Notion."/>
+      {/* Each card goes straight to its plan on the billing page, not a generic pricing link,
+          so a click is one step from paying rather than just another brief overview. A compact
+          version of the real plan card: same icon, a headline figure in place of the price, and
+          the same "see the full plan" cue in place of the checkout button. */}
+      <ul className="lp-plans">{PLANS.map((p, n) => {
+        const Icon = p.icon;
+        return (
+          <li key={p.name} data-reveal style={stagger(n)}>
+            <a className={`spot${p.hot ? ' hot' : ''}`} href={`/account/billing?plan=${p.id}`} aria-label={`${p.name} plan: see details and choose`}>
+              {p.hot && <em>Popular</em>}
+              <span className="lp-plan-icon"><Icon size={15}/></span>
+              <b>{p.name}</b>
+              <strong>{p.summaries ? <CountUp to={p.summaries}/> : 'Unlimited'}</strong>
+              <small>{p.unit}</small>
+              <span className="lp-plan-line">{p.line}</span>
+              <span className="lp-plan-more">See full plan details<ArrowRight size={12}/></span>
+            </a>
+          </li>
+        );
+      })}</ul>
       <div className="lp-center" data-reveal><a className="button button-primary" href="/pricing">Compare plans and prices<ArrowRight size={15}/></a></div>
     </section>
 

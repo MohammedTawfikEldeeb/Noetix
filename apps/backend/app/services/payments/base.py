@@ -1,6 +1,6 @@
 """The contract a payment provider implements.
 
-Billing code (plans, credits, entitlements) never learns who is paying: a provider only turns
+Billing code (plans, quotas, entitlements) never learns who is paying: a provider only turns
 its own webhooks into `SubscriptionEvent`s and starts checkouts. Adding another provider
 (for example an Egyptian card/wallet processor) means one new package plus an entry in
 `registry.PROVIDERS`; nothing in `services/billing` changes.

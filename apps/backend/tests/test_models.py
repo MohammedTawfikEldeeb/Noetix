@@ -52,23 +52,20 @@ def test_domain_checks_are_present():
 
 
 def test_billing_tables_are_declared_with_integrity_checks():
-    from app.db.models import AiModel, CreditGrant, CreditLedgerEntry, Plan, PlanModel, Subscription
+    from app.db.models import AiModel, FeatureUsage, PlanModel, Subscription
 
     checks = lambda model: {c.name for c in model.__table__.constraints if isinstance(c, CheckConstraint)}  # noqa: E731
     assert "ck_ai_models_active_requires_pricing" in checks(AiModel)
-    assert "ck_credit_grants_amounts" in checks(CreditGrant)
-    assert "ck_credit_ledger_kind" in checks(CreditLedgerEntry)
+    assert "ck_ai_models_tier" in checks(AiModel)
+    assert "ck_feature_usage_used_non_negative" in checks(FeatureUsage)
     assert "ck_subscriptions_status" in checks(Subscription)
     assert {c.name for c in PlanModel.__table__.primary_key.columns} == {"plan_id", "model_id"}
-    assert "ck_plans_credits_non_negative" in checks(Plan)
 
 
-def test_credit_ledger_requests_are_idempotent_per_grant_and_kind():
-    from app.db.models import CreditLedgerEntry
+def test_usage_is_one_row_per_user_quota_and_period():
+    from app.db.models import FeatureUsage
 
-    index = next(i for i in CreditLedgerEntry.__table__.indexes if i.name == "uq_credit_ledger_request_grant_kind")
-    assert index.unique
-    assert [c.name for c in index.columns] == ["request_id", "grant_id", "kind"]
+    assert {c.name for c in FeatureUsage.__table__.primary_key.columns} == {"user_id", "key", "period_start"}
 
 
 def test_webpage_summary_style_excludes_the_timestamp_breakdown():

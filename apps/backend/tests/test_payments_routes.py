@@ -2,7 +2,6 @@ import base64
 import json
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
 from uuid import uuid4
 
 import httpx
@@ -12,8 +11,7 @@ from fastapi.testclient import TestClient
 from app.auth.security import AuthenticatedUser, get_current_user
 from app.db.models import Subscription
 from app.main import app
-from app.services.billing.pricing import CreditRates
-from app.services.billing.registry import Catalog, PlanSpec
+from tests.billing_factories import catalog as make_catalog, plan
 from app.services.payments.base import PaymentError
 from app.services.payments.whop.provider import WhopProvider
 from app.services.payments.whop.webhook import sign
@@ -24,15 +22,13 @@ SECRET = "ws_" + base64.b64encode(SECRET_RAW).decode()
 VARIANTS = {"starter": "plan_starter", "pro": "plan_pro"}
 
 
-def plan(plan_id, order, price):
-    return PlanSpec(plan_id, plan_id.title(), None, 1_000_000, None, 0, None, None, order, True, price_usd_monthly=price)
-
-
-CATALOG = Catalog(
-    models={},
-    plans={"free": plan("free", 0, Decimal(0)), "starter": plan("starter", 1, Decimal(3)), "pro": plan("pro", 2, Decimal(7)), "nomap": plan("nomap", 3, Decimal(9))},
-    plan_models={},
-    rates=CreditRates(egp_per_credit=Decimal("0.01")),
+CATALOG = make_catalog(
+    plans={
+        "free": plan("free", 0, price_usd=0),
+        "starter": plan("starter", 1, price_usd=5),
+        "pro": plan("pro", 2, price_usd=15),
+        "nomap": plan("nomap", 3, price_usd=9),
+    },
 )
 
 

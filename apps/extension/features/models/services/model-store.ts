@@ -1,18 +1,18 @@
 import { chromeStorage } from '../../../infrastructure/storage/chrome-storage';
-import { subscribeToBalance, subscribeToModelRejected } from '../../../infrastructure/api/credit-events';
+import { subscribeToModelRejected, subscribeToUsage, type UsageUpdate } from '../../../infrastructure/api/usage-events';
 import { isRecord } from '../../../shared/utils/guards';
-import type { BillingOverview, ModelCatalog } from '../types/models.types';
-import { normalizeBillingOverview, normalizeModelCatalog } from '../utils/model-options';
-import { fetchBillingOverview, fetchModelCatalog } from './models.service';
+import type { Entitlements, ModelCatalog, Quota } from '../types/models.types';
+import { normalizeEntitlements, normalizeModelCatalog } from '../utils/model-options';
+import { fetchEntitlements, fetchModelCatalog } from './models.service';
 import { selectedModelKey, writeSelectedModel } from './model-selection';
 
 /**
- * One shared, cached copy of the user's plan catalog and credit balance for every panel.
+ * One shared, cached copy of the user's plan catalog and remaining allowances for every panel.
  *
  * - The model list only changes with a plan or catalog change, so it is fetched once and kept for
  *   CATALOG_TTL (and across panel reopenings through chrome.storage).
- * - The balance is updated by the balance the backend returns with each AI response, so it is
- *   not polled; it is only re-read from the server when it has not been refreshed for BILLING_TTL.
+ * - Usage is updated from what the backend returns with each AI response, so it is not polled;
+ *   it is only re-read from the server when it has not been refreshed for BILLING_TTL.
  * - Concurrent callers share one in-flight request instead of each making their own.
  */
 
@@ -21,14 +21,14 @@ export const BILLING_TTL = 5 * 60 * 1000;
 
 export interface ModelState {
   catalog: ModelCatalog | null;
-  billing: BillingOverview | null;
+  entitlements: Entitlements | null;
   catalogAt: number;
   billingAt: number;
   /** The last load failed and nothing usable is cached. */
   failed: boolean;
 }
 
-const empty = (): ModelState => ({ catalog: null, billing: null, catalogAt: 0, billingAt: 0, failed: false });
+const empty = (): ModelState => ({ catalog: null, entitlements: null, catalogAt: 0, billingAt: 0, failed: false });
 
 const states = new Map<string, ModelState>();
 const listeners = new Map<string, Set<() => void>>();
@@ -46,7 +46,7 @@ function setState(userId: string, patch: Partial<ModelState>, persist = true) {
   listeners.get(userId)?.forEach((listener) => listener());
   if (persist && next.catalog) {
     void chromeStorage
-      .set({ [stateKey(userId)]: { catalog: next.catalog, billing: next.billing, catalogAt: next.catalogAt, billingAt: next.billingAt } })
+      .set({ [stateKey(userId)]: { catalog: next.catalog, entitlements: next.entitlements, catalogAt: next.catalogAt, billingAt: next.billingAt } })
       .catch(() => undefined);
   }
 }
@@ -69,7 +69,7 @@ async function restore(userId: string) {
     if (current.catalog) return;
     setState(userId, {
       catalog: normalizeModelCatalog(raw.catalog),
-      billing: normalizeBillingOverview(raw.billing),
+      entitlements: normalizeEntitlements(raw.entitlements),
       catalogAt: raw.catalogAt,
       billingAt: typeof raw.billingAt === 'number' ? raw.billingAt : 0,
     }, false);
@@ -92,13 +92,13 @@ export async function loadModelState(apiBase: string, userId: string, options: {
   if (existing) return existing;
 
   const run = (async () => {
-    const [catalog, billing] = await Promise.all([
+    const [catalog, entitlements] = await Promise.all([
       needsCatalog ? fetchModelCatalog(apiBase).catch(() => null) : Promise.resolve(undefined),
-      needsBilling ? fetchBillingOverview(apiBase).catch(() => null) : Promise.resolve(undefined),
+      needsBilling ? fetchEntitlements(apiBase).catch(() => null) : Promise.resolve(undefined),
     ]);
     const patch: Partial<ModelState> = { failed: false };
     if (catalog) { patch.catalog = catalog; patch.catalogAt = Date.now(); }
-    if (billing) { patch.billing = billing; patch.billingAt = Date.now(); }
+    if (entitlements) { patch.entitlements = entitlements; patch.billingAt = Date.now(); }
     patch.failed = !getModelState(userId).catalog && !catalog;
     setState(userId, patch);
   })().finally(() => inFlight.delete(userId));
@@ -106,11 +106,22 @@ export async function loadModelState(apiBase: string, userId: string, options: {
   return run;
 }
 
-/** Applies a balance returned by the backend with an AI response. No request is made. */
-export function applyBalance(userId: string, balance: number): void {
-  const { billing } = getModelState(userId);
-  if (!billing) return;
-  setState(userId, { billing: { ...billing, credits: { ...billing.credits, balance } }, billingAt: Date.now() });
+/** Applies the quota state the backend returned with an AI response. No request is made. */
+export function applyUsage(userId: string, update: UsageUpdate): void {
+  const { entitlements } = getModelState(userId);
+  if (!entitlements) return;
+  let changed = false;
+  const quotas = entitlements.quotas.map((quota): Quota => {
+    const fresh = update[quota.key];
+    if (!fresh) return quota;
+    const used = typeof fresh.used === 'number' ? fresh.used : quota.used;
+    const remaining = typeof fresh.remaining === 'number' ? fresh.remaining : quota.remaining;
+    if (used === quota.used && remaining === quota.remaining) return quota;
+    changed = true;
+    return { ...quota, used, remaining };
+  });
+  if (!changed) return;
+  setState(userId, { entitlements: { ...entitlements, quotas }, billingAt: Date.now() });
 }
 
 export async function clearModelData(userId: string): Promise<void> {
@@ -119,8 +130,8 @@ export async function clearModelData(userId: string): Promise<void> {
   await chromeStorage.remove([stateKey(userId), selectedModelKey(userId)]).catch(() => undefined);
 }
 
-// The API layer reports balances and model refusals; this keeps the store honest without polling.
-subscribeToBalance((balance) => { if (activeUserId) applyBalance(activeUserId, balance); });
+// The API layer reports usage and model refusals; this keeps the store honest without polling.
+subscribeToUsage((update) => { if (activeUserId) applyUsage(activeUserId, update); });
 subscribeToModelRejected(() => {
   if (!activeUserId) return;
   const userId = activeUserId;

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bot, Check, ExternalLink, Languages, LogOut, Settings2, X } from 'lucide-react';
 import { supabase } from '../services/auth.service';
 import { noetixWebBase } from '../services/web-app';
-import { CreditMeter } from '../../models/components/CreditMeter';
+import { UsageMeter } from '../../models/components/UsageMeter';
 import { ModelSelect } from '../../models/components/ModelSelect';
 import { useModelPicker } from '../../models/hooks/useModelPicker';
 import {
@@ -50,7 +50,7 @@ export function AccountSettings({
   const [languageSaving, setLanguageSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { catalog, billing, selected: aiModel, error: modelError, locked: lockedModel, choose, showLocked } = useModelPicker(apiBase, userId);
+  const { catalog, entitlements, selected: aiModel, error: modelError, locked: lockedModel, choose, showLocked } = useModelPicker(apiBase, userId);
 
   useEffect(() => {
     setOutputLanguage(initialOutputLanguage);
@@ -115,10 +115,10 @@ export function AccountSettings({
             <div className="section-title-group">
               <Bot size={15} />
               <h3>AI Model</h3>
-              <span className="plan-pill">{billing?.plan.name ?? catalog.plan.name}</span>
+              <span className="plan-pill">{entitlements?.plan.name ?? catalog.plan.name}</span>
             </div>
             <p className="section-description">
-              Choose the model behind summaries, chat and notes. More capable models use more credits.
+              Choose the model behind summaries, chat and notes. The advanced and deep models draw on their own allowance.
             </p>
             <div className="language-selector-wrap">
               <ModelSelect
@@ -134,7 +134,7 @@ export function AccountSettings({
                 <a href={`${noetixWebBase}/pricing`} target="_blank" rel="noreferrer">See plans</a>
               </p>
             )}
-            {billing && <CreditMeter billing={billing} canUpgrade={catalog.models.some((model) => model.locked)} />}
+            {entitlements && <UsageMeter entitlements={entitlements} canUpgrade={catalog.models.some((model) => model.locked)} />}
           </section>
         )}
 

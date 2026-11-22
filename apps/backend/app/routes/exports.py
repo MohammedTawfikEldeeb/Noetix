@@ -5,17 +5,25 @@ from app.auth.security import AuthenticatedUser, get_current_user
 from app.db.models import ContentItem, Export, IntegrationConnection
 from app.db.session import get_user_session
 from app.schemas.exports import NotionExportRequest, NotionExportResponse
-from app.services.billing.limits import enforce_feature
+from app.services.billing.quotas import quotas_for
 from app.services.exports.notion import NotionExportError, export_to_notion
 from app.services.integrations.token_crypto import decrypt_token
 
 router = APIRouter(prefix="/exports", tags=["exports"])
 
 
+@router.post("/obsidian", status_code=204)
+async def export_obsidian(user: AuthenticatedUser = Depends(get_current_user)) -> None:
+    """Obsidian itself is a local clipboard-and-URL hand-off the extension does on its own; this
+    call only spends the shared Notion/Obsidian export allowance, so the server stays the single
+    place that counts it."""
+    async with get_user_session(user.id) as session:
+        await (await quotas_for(session, user.id)).consume("exports")
+
+
 @router.post("/notion", response_model=NotionExportResponse)
 async def export_notion(request: NotionExportRequest, user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, object]:
     async with get_user_session(user.id) as session:
-        await enforce_feature(session, user.id, "export_notion", "Notion export")
         content = await session.scalar(select(ContentItem).where(ContentItem.id == request.content_id, ContentItem.user_id == user.id))
         if content is None:
             raise HTTPException(status_code=404, detail="This item is not in your library.")
@@ -26,6 +34,8 @@ async def export_notion(request: NotionExportRequest, user: AuthenticatedUser = 
         ))
         if connection is None:
             raise HTTPException(status_code=409, detail="Connect your Notion account before exporting.")
+        # Only spend the allowance once we know the export can actually be attempted.
+        await (await quotas_for(session, user.id)).consume("exports")
         export = Export(
             user_id=user.id,
             content_id=content.id,
@@ -51,6 +61,7 @@ async def export_notion(request: NotionExportRequest, user: AuthenticatedUser = 
     except NotionExportError as error:
         async with get_user_session(user.id) as session:
             await session.execute(update(Export).where(Export.id == export_id, Export.user_id == user.id).values(status="failed"))
+            await (await quotas_for(session, user.id)).refund("exports")
         raise HTTPException(status_code=502, detail=f"Notion export failed: {error}") from error
 
     async with get_user_session(user.id) as session:

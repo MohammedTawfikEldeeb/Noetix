@@ -1,5 +1,5 @@
 import { withSelectedModel } from '../../models/services/model-request';
-import { publishCreditsFrom } from '../../../infrastructure/api/credit-events';
+import { publishUsageFrom } from '../../../infrastructure/api/usage-events';
 import { ensureOk, readJson } from '../../../infrastructure/api/api-errors';
 import { authenticatedFetch } from '../../auth/services/auth.service';
 import type { Note, NoteCreateInput } from '../types/note.types';
@@ -46,7 +46,7 @@ export async function draftVideoNote(apiBase: string, contentId: string, input: 
     body: JSON.stringify({ start_seconds: input.startSeconds, instruction: input.instruction }),
   }));
   const result = await readJson<{ body?: string; source_text?: string }>(response, 'Could not draft this note');
-  publishCreditsFrom(result);
+  publishUsageFrom(result);
   if (!result.body) throw new Error('Could not draft this note.');
   return { body: result.body, source_text: result.source_text };
 }
@@ -58,6 +58,6 @@ export async function draftWebpageNote(apiBase: string, input: { contentId: stri
     body: JSON.stringify({ content_id: input.contentId, selected_text: input.selectedText || null, instruction: input.instruction || undefined }),
   }));
   const result = await readJson<{ body: string; source_text: string }>(response, 'Could not draft this note');
-  publishCreditsFrom(result);
+  publishUsageFrom(result);
   return result;
 }

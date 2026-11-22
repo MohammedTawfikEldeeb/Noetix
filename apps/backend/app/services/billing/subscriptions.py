@@ -1,8 +1,11 @@
 """Plan lifecycle, independent of any payment provider.
 
 A future Stripe/Whop/etc. adapter only translates its webhooks into SubscriptionEvents and
-calls `apply_event`; nothing in the credit or model-access code knows who is paying.
+calls `apply_event`; nothing in the quota or model-access code knows who is paying.
 No subscription row, or one that has expired, means the free plan on a calendar month.
+
+The billing period doubles as the anchor for every quota window, so a renewal resets a
+user's allowances in one move and no separate top-up step exists.
 """
 
 import uuid
@@ -10,12 +13,11 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 
-from sqlalchemy import select
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import CreditGrant, CreditLedgerEntry, Subscription
-from app.services.billing.ledger import CreditLedger
-from app.services.billing.registry import DEFAULT_PLAN_ID, Catalog, PlanSpec
+from app.db.models import Subscription
+from app.services.billing.registry import DEFAULT_PLAN_ID, Catalog
 
 
 @dataclass(frozen=True)
@@ -72,62 +74,22 @@ async def get_subscription(session: AsyncSession, user_id: uuid.UUID) -> Subscri
     return await session.get(Subscription, user_id)
 
 
-async def refresh_credits(
-    ledger: CreditLedger, user_id: uuid.UUID, plan: PlanSpec, period: Period, now: datetime
-) -> None:
-    """Make sure this period's allowance exists, then retire expired buckets.
-
-    Lazy: runs on first use in a period, so no scheduler is required. Safe to repeat.
-    """
-    session = ledger.session
-    monthly = await session.scalar(
-        select(CreditGrant).where(
-            CreditGrant.user_id == user_id, CreditGrant.source == "monthly", CreditGrant.period_start == period.start
-        )
+async def lock_user(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Serialise plan changes for one user, so two webhook deliveries cannot interleave."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"billing:{user_id}"}
     )
-    if monthly is None:
-        carry = 0
-        if plan.rollover_max > 0:
-            previous = await session.scalar(
-                select(CreditGrant)
-                .where(CreditGrant.user_id == user_id, CreditGrant.source == "monthly", CreditGrant.period_start < period.start)
-                .order_by(CreditGrant.period_start.desc())
-                .limit(1)
-                .with_for_update()
-            )
-            if previous and previous.remaining > 0:
-                carry = min(previous.remaining, plan.rollover_max)
-                previous.remaining -= carry
-                session.add(
-                    CreditLedgerEntry(user_id=user_id, grant_id=previous.id, kind="expire", delta=-carry, note="rolled over")
-                )
-        if plan.monthly_credits > 0:
-            await ledger.grant(
-                user_id, "monthly", plan.monthly_credits, expires_at=period.end, period_start=period.start, note=plan.id
-            )
-        if carry:
-            await ledger.grant(
-                user_id, "rollover", carry, expires_at=period.end, period_start=period.start, note="carried over"
-            )
-    elif monthly.amount < plan.monthly_credits:
-        extra = plan.monthly_credits - monthly.amount
-        monthly.amount += extra
-        monthly.remaining += extra
-        session.add(CreditLedgerEntry(user_id=user_id, grant_id=monthly.id, kind="grant", delta=extra, note="plan upgrade top-up"))
-        await session.flush()
-    await ledger.expire_due(user_id, now)
 
 
 async def apply_event(
-    ledger: CreditLedger,
+    session: AsyncSession,
     catalog: Catalog,
     user_id: uuid.UUID,
     event: SubscriptionEvent,
     now: datetime,
 ) -> str:
     """Apply a lifecycle event and return the user's effective plan id afterwards."""
-    session = ledger.session
-    await ledger.lock_user(user_id)
+    await lock_user(session, user_id)
     sub = await session.get(Subscription, user_id, with_for_update=True)
 
     if event.type in _PLAN_CHANGING:
@@ -154,7 +116,4 @@ async def apply_event(
         elif event.type is EventType.PAYMENT_FAILED:
             sub.status = "past_due"
     await session.flush()
-
-    plan_id = effective_plan_id(sub, now)
-    await refresh_credits(ledger, user_id, catalog.plan(plan_id), current_period(sub, now), now)
-    return plan_id
+    return effective_plan_id(sub, now)

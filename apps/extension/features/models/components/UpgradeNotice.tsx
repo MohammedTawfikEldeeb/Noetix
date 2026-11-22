@@ -3,7 +3,7 @@ import { noetixWebBase, openSignIn } from '../../auth/services/web-app';
 import { errorAction } from '../utils/error-action';
 
 /**
- * Call to action next to an error: a plans or credits link for plan and credit refusals, or a
+ * Call to action next to an error: a plans or usage link for plan and allowance refusals, or a
  * sign-in button when a signed-out user hit the guest limit. Renders nothing for any other
  * error, so callers can place it beside their ordinary error text.
  */
