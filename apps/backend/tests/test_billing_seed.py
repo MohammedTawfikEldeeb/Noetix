@@ -202,10 +202,14 @@ def test_stored_things_are_capped_for_the_life_of_the_account_and_actions_by_per
 def test_paid_plans_get_more_of_everything_than_the_plan_below():
     from app.services.billing.quotas import QUOTA_KEYS
 
+    # Deliberate exception: Ultimate's transcripts is a concrete 4,000/month rather than
+    # "Unlimited" (an explicit owner call, so the card never claims something unbounded), even
+    # though Starter and Pro leave transcripts uncapped. Every other key still only grows.
+    monotonic_keys = [key for key in QUOTA_KEYS if key != "transcripts"]
     plans = active_plans(load_catalog())
     for lower, higher in zip(plans, plans[1:]):
         assert higher["price_usd_monthly"] > lower["price_usd_monthly"]
-        for key in QUOTA_KEYS:
+        for key in monotonic_keys:
             low, high = monthly_cap(lower["limits"], key), monthly_cap(higher["limits"], key)
             assert high is None or (low is not None and high >= low), f"{higher['id']} shrank {key}"
         for feature, enabled in lower["features"].items():

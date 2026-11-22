@@ -115,10 +115,10 @@ const MARQUEE = [
  *  `icon` matches the order the real pricing cards use (Sparkles, Zap, Rocket, Crown), so the
  *  teaser reads as a compact version of the same card, not a different design. */
 const PLANS = [
-  { id: 'free', name: 'Free', icon: Sparkles, summaries: 3, unit: 'summaries / day', line: 'Try it on everyday reading' },
-  { id: 'starter', name: 'Starter', icon: Zap, summaries: 200, unit: 'summaries / month', line: 'Unlimited transcripts and highlights' },
-  { id: 'pro', name: 'Pro', icon: Rocket, summaries: 800, unit: 'summaries / month', line: 'Adds the deep models', hot: true },
-  { id: 'ultimate', name: 'Ultimate', icon: Crown, summaries: 0, unit: 'summaries', line: 'Unlimited everyday use, the most advanced models' },
+  { id: 'free', name: 'Free', icon: Sparkles, summaries: 5, unit: 'summaries / week', line: 'Try it on everyday reading' },
+  { id: 'starter', name: 'Starter', icon: Zap, summaries: 300, unit: 'summaries / month', line: 'Unlimited YouTube transcripts' },
+  { id: 'pro', name: 'Pro', icon: Rocket, summaries: 1000, unit: 'summaries / month', line: 'Adds the advanced models', hot: true },
+  { id: 'ultimate', name: 'Ultimate', icon: Crown, summaries: 4000, unit: 'summaries / month', line: 'The highest limits, every model tier' },
 ];
 
 const STYLES = [

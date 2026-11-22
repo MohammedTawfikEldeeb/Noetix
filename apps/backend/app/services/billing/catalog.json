@@ -17,7 +17,7 @@
       "sort_order": 0,
       "is_active": true,
       "limits": {
-        "basic_summaries": {"limit": 20, "period": "month"},
+        "basic_summaries": {"limit": 5, "period": "week"},
         "advanced_actions": {"limit": 0, "period": "month"},
         "deep_actions": {"limit": 0, "period": "month"},
         "chat_messages": {"limit": 20, "period": "month"},
@@ -78,7 +78,7 @@
     {
       "id": "ultimate",
       "name": "Ultimate",
-      "description": "Unlimited everyday use and the largest share of the top models.",
+      "description": "The highest everyday limits and the largest share of the top models.",
       "price_usd_monthly": 26,
       "price_egp_monthly": 1539,
       "badge": "Best value",
@@ -91,7 +91,7 @@
         "deep_actions": {"limit": 40, "period": "month"},
         "chat_messages": {"limit": 4000, "period": "month"},
         "note_drafts": {"limit": 4000, "period": "month"},
-        "transcripts": {"limit": null, "period": "month"},
+        "transcripts": {"limit": 4000, "period": "month"},
         "highlights": {"limit": null, "period": "total"},
         "notes": {"limit": null, "period": "total"},
         "exports": {"limit": null, "period": "month"}
