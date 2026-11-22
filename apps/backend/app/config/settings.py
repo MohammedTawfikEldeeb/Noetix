@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     whop_account_id: str | None = None
     whop_plan_variants: dict[str, str] = {}
     web_app_base_url: str = "https://noetix.app"
+    # How many reverse proxies (load balancer, CDN) sit in front of the API and append to
+    # X-Forwarded-For. 0 trusts only the socket address; never set it higher than the real
+    # number of proxies, or clients can forge their IP and dodge per-IP limits.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
 
     @property
     def is_production(self) -> bool:

@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -5,9 +7,17 @@ from fastapi.responses import JSONResponse
 from app.config.settings import settings
 from app.routes import api_router
 from app.services.billing.errors import BillingError
+from app.utils.http import close_shared_clients
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    yield
+    await close_shared_clients()
+
 
 docs = {} if not settings.is_production else {"docs_url": None, "redoc_url": None, "openapi_url": None}
-app = FastAPI(title=settings.app_name, version=settings.app_version, **docs)
+app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan, **docs)
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=settings.cors_origins,

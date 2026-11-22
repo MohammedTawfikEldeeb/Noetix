@@ -111,28 +111,50 @@ export async function oauthWithProvider(provider: 'google', options: OAuthOption
   return session;
 }
 
+let refreshInFlight: Promise<Session | null> | null = null;
+
+/**
+ * One token refresh shared by every caller. Supabase rotates the refresh token on each use, so
+ * several requests that hit a 401 together and each refreshed on their own would race: the
+ * first wins, the rest present a spent refresh token, fail, and sign the user out.
+ */
+function refreshSessionOnce(): Promise<Session | null> {
+  refreshInFlight ??= supabase.auth.refreshSession()
+    .then((result) => (result.error ? null : result.data.session))
+    .catch(() => null)
+    .finally(() => { refreshInFlight = null; });
+  return refreshInFlight;
+}
+
+/** A session newer than the token that was just rejected: one another request already refreshed, else a fresh one. */
+async function sessionAfterRejected(rejectedToken: string): Promise<Session | null> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session && session.access_token !== rejectedToken) return session;
+  return refreshSessionOnce();
+}
+
 export async function authenticatedFetch(apiBase: string, path: string, init: RequestInit = {}): Promise<Response> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error('Sign in to continue.');
+  const url = `${apiBase.replace(/\/$/, '')}${path}`;
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${session.access_token}`);
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
-  const response = await fetch(`${apiBase.replace(/\/$/, '')}${path}`, { ...init, headers });
-  if (response.status === 401) {
-    const refreshed = await supabase.auth.refreshSession();
-    if (refreshed.error || !refreshed.data.session) {
-      await supabase.auth.signOut({ scope: 'local' });
-      throw new Error('Your session expired. Sign in again.');
-    }
-    headers.set('Authorization', `Bearer ${refreshed.data.session.access_token}`);
-    const retried = await fetch(`${apiBase.replace(/\/$/, '')}${path}`, { ...init, headers });
-    if (retried.status === 401) {
-      await supabase.auth.signOut({ scope: 'local' });
-      throw new Error('Your session is no longer valid. Sign in again.');
-    }
-    return retried;
+  const response = await fetch(url, { ...init, headers });
+  if (response.status !== 401) return response;
+
+  const refreshed = await sessionAfterRejected(session.access_token);
+  if (!refreshed) {
+    await supabase.auth.signOut({ scope: 'local' });
+    throw new Error('Your session expired. Sign in again.');
   }
-  return response;
+  headers.set('Authorization', `Bearer ${refreshed.access_token}`);
+  const retried = await fetch(url, { ...init, headers });
+  if (retried.status === 401) {
+    await supabase.auth.signOut({ scope: 'local' });
+    throw new Error('Your session is no longer valid. Sign in again.');
+  }
+  return retried;
 }
 
 export async function apiFetch(apiBase: string, path: string, init: RequestInit = {}): Promise<Response> {

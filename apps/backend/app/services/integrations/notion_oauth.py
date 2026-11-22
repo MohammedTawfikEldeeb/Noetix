@@ -4,6 +4,7 @@ import httpx
 from fastapi import HTTPException
 
 from app.config.settings import settings
+from app.utils.http import shared_client
 
 NOTION_API = "https://api.notion.com/v1"
 
@@ -50,8 +51,8 @@ async def notion_request(token: str, method: str, path: str, *, payload: dict[st
         "Content-Type": "application/json",
     }
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(20, connect=5)) as client:
-            response = await client.request(method, f"{NOTION_API}/{path.lstrip('/')}", headers=headers, json=payload, params=params)
+        client = shared_client("notion", timeout=httpx.Timeout(20, connect=5))
+        response = await client.request(method, f"{NOTION_API}/{path.lstrip('/')}", headers=headers, json=payload, params=params)
         if response.is_error:
             message = "Notion rejected the request. Check that the destination is shared with the Noetix integration."
             raise HTTPException(status_code=502, detail=message)

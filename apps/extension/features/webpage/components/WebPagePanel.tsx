@@ -207,7 +207,12 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   }, [messages, chatBusy, tab]);
 
   /** Shows a backend page response and mirrors it into the local cache. */
+  // The last page the backend confirmed. Mutations patch this copy with what their own
+  // response returned instead of re-downloading the whole page (text included) every time.
+  const savedPageRef = useRef<WebpageContent | null>(null);
+
   function applySavedPage(saved: WebpageContent, options: { resetSummary?: boolean } = {}) {
+    savedPageRef.current = saved;
     setData(saved);
     if (saved.summary?.text) setSummary(saved.summary.text);
     else if (options.resetSummary) setSummary('');
@@ -373,6 +378,16 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     return saved;
   }
 
+  /** Applies a change the backend already confirmed to the saved page, with no extra request.
+   *  Falls back to a full reload only when there is no confirmed copy to patch yet. */
+  async function updateSavedPage(change: (page: WebpageContent) => WebpageContent): Promise<WebpageContent | null> {
+    const current = savedPageRef.current;
+    if (!current || current.page_id !== data?.page_id) return refreshPage();
+    const next = change(current);
+    applySavedPage(next);
+    return next;
+  }
+
   async function runSummary(selection?: string, force = false) {
     if (!data?.id || !session) { setStatus('Sign in before creating a webpage summary.'); return; }
     setSummaryBusy(true); setAiError(null);
@@ -382,10 +397,13 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       const result = await streamWebpageSummary(apiBase, { contentId: data.id, selectionText: selection, summaryType, forceRegenerate: force }, (delta) => selection
         ? setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, text: row.text + delta } : row))
         : setSummaryDraft((current) => current + delta));
-      if (selection) setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, id: `saved-${Date.now()}`, text: result } : row));
+      const savedId = `saved-${Date.now()}`;
+      if (selection) setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, id: savedId, text: result } : row));
       else { setSummary(result); setSummaryDraft(''); }
       setSummaryBusy(false);
-      await refreshPage();
+      await updateSavedPage((page) => selection
+        ? { ...page, selection_summaries: [{ id: savedId, selected_text: selection, text: result }, ...page.selection_summaries.filter((row) => row.selected_text !== selection)] }
+        : { ...page, summary: { id: page.summary?.id ?? savedId, text: result } });
     } catch (error) { setSummaryDraft(''); setStatus(errorMessage(error, 'Could not summarize this text.')); setAiError(error); }
     finally { setSummaryBusy(false); }
   }
@@ -415,8 +433,13 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         return;
       }
       // POST upserts by text + anchor, so it also persists color changes.
-      await highlightsApi.saveHighlight(apiBase, data.id, { selected_text: text, color, anchor_data: anchorData });
-      const saved = await refreshPage();
+      const highlight = await highlightsApi.saveHighlight(apiBase, data.id, { selected_text: text, color, anchor_data: anchorData });
+      const saved = await updateSavedPage((page) => ({
+        ...page,
+        highlights: page.highlights.some((item) => item.id === highlight.id)
+          ? page.highlights.map((item) => (item.id === highlight.id ? highlight : item))
+          : [...page.highlights, highlight],
+      }));
       if (saved) await restorePageHighlights(saved.highlights);
     } catch (error) { setStatus(errorMessage(error, 'Could not save highlight.')); setAiError(error); }
   }
@@ -428,7 +451,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         return;
       }
       await highlightsApi.deleteHighlight(apiBase, id);
-      const saved = await refreshPage();
+      const saved = await updateSavedPage((page) => ({ ...page, highlights: page.highlights.filter((item) => item.id !== id) }));
       if (saved) await restorePageHighlights(saved.highlights);
     } catch (error) { setStatus(errorMessage(error, 'Could not remove highlight.')); }
   }
@@ -454,8 +477,8 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
       setBusy(true);
       try {
-        await notesApi.updateNote(apiBase, noteId, body);
-        await refreshPage();
+        const updated = await notesApi.updateNote(apiBase, noteId, body);
+        await updateSavedPage((page) => ({ ...page, notes: page.notes.map((note) => (note.id === noteId ? { ...note, ...updated } : note)) }));
         setStatus('Note updated.');
       } catch (error) {
         setStatus(errorMessage(error, 'Could not update note.'));
@@ -477,11 +500,11 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
     setBusy(true);
     try {
-      await notesApi.createNote(apiBase, data.id, { body, source_text: source || null });
+      const created = await notesApi.createNote(apiBase, data.id, { body, source_text: source || null });
       setNoteBody('');
       setNoteSource('');
       setNoteComposer(false);
-      await refreshPage();
+      await updateSavedPage((page) => ({ ...page, notes: [...page.notes, { created_at: new Date().toISOString(), ...created }] }));
       setStatus('Note saved.');
     } catch (error) {
       setStatus(errorMessage(error, 'Could not save note.')); setAiError(error);
@@ -517,7 +540,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     setNotes(notes.filter((note) => note.id !== noteId));
     try {
       await notesApi.deleteNote(apiBase, noteId);
-      await refreshPage();
+      await updateSavedPage((page) => ({ ...page, notes: page.notes.filter((note) => note.id !== noteId) }));
       setStatus('Note deleted.');
     } catch (error) {
       setNotes(previous); // The backend still has it; do not show it as deleted.

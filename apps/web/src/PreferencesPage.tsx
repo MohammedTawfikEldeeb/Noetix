@@ -331,7 +331,9 @@ export function PreferencesPage({ session }: { session: Session }) {
       const cached = readPreferencesCache(session.user.id);
       const isFresh = cached && Date.now() - cached.cachedAt < PREFERENCES_CACHE_TTL_MS;
 
-      if (isFresh && cached?.notionInfo?.connected) {
+      // A fresh cache is used whether or not Notion is connected: a new connection is
+      // announced by the NOETIX_NOTION_CONNECTED listeners below, which re-read the status.
+      if (isFresh && cached?.notionInfo) {
         if (active) setLoading(false);
         return;
       }

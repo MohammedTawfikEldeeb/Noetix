@@ -3,14 +3,15 @@ import { readTextStream } from '../../../infrastructure/api/sse';
 import { apiFetch, authenticatedFetch } from '../../auth/services/auth.service';
 import { publishUsageFrom } from '../../../infrastructure/api/usage-events';
 import { withSelectedModel } from '../../models/services/model-request';
-import type { Segment } from '../../transcripts/types/transcript.types';
 
-const transcriptPayload = (segments: readonly Segment[]) => segments.map(({ text, start_seconds }) => ({ text, start_seconds }));
-
-/** POST /summaries/stream — video summary (guest or signed in). Returns the full text. */
+/**
+ * POST /summaries/stream — video summary (guest or signed in). Returns the full text.
+ * The transcript is not sent: the backend reads the copy it already has (the user's library,
+ * or its shared cache for guests), which saves uploading it on every request.
+ */
 export async function streamVideoSummary(
   apiBase: string,
-  input: { videoTitle: string; sourceUrl: string; summaryType: string; forceRegenerate: boolean; transcript: readonly Segment[] },
+  input: { videoTitle: string; sourceUrl: string; summaryType: string; forceRegenerate: boolean },
   onDelta: (text: string) => void,
 ): Promise<string> {
   const response = await apiFetch(apiBase, '/summaries/stream', await withSelectedModel({
@@ -20,7 +21,6 @@ export async function streamVideoSummary(
       source_url: input.sourceUrl,
       summary_type: input.summaryType,
       force_regenerate: input.forceRegenerate,
-      transcript: transcriptPayload(input.transcript),
     }),
   }));
   return readTextStream(response, onDelta, { fallbackError: 'Summary request failed' });
@@ -47,14 +47,14 @@ export async function streamWebpageSummary(
   return readTextStream(response, onDelta, { fallbackError: 'Could not summarize this text' });
 }
 
-/** POST /summaries/questions — suggested chat questions for a video. */
+/** POST /summaries/questions — suggested chat questions for a video (transcript read server-side). */
 export async function fetchQuestionSuggestions(
   apiBase: string,
-  input: { videoTitle: string; transcript: readonly Segment[] },
+  input: { videoTitle: string; sourceUrl: string },
 ): Promise<Array<{ question?: string; context?: string }>> {
   const response = await apiFetch(apiBase, '/summaries/questions', await withSelectedModel({
     method: 'POST',
-    body: JSON.stringify({ video_title: input.videoTitle, transcript: transcriptPayload(input.transcript) }),
+    body: JSON.stringify({ video_title: input.videoTitle, source_url: input.sourceUrl }),
   }));
   const result = await readJson<{ questions?: Array<{ question?: string; context?: string }> }>(response, 'Question suggestions failed');
   publishUsageFrom(result);

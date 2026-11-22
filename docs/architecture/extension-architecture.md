@@ -51,15 +51,14 @@ All endpoints are under `/api/v1` and authenticated with `Authorization: Bearer 
 | Resource | Method & path | Request | Response | Auth | Frontend service |
 |---|---|---|---|---|---|
 | Content item (YouTube) | GET `/content/youtube/{video_id}` | — | `{id, video_id, url, title, author, processing_status, transcript{language,segments}, summary{id,type,text,output_language}, notes[], highlights:[], conversations[]}` | required | `content.api.getYoutubeContent` |
-| Content item (webpage) | POST `/content/webpage` | `{url, title, extracted_text≤160k}` | `{content_id, page_id, url, title, text_sha256}` | required | `content.api.upsertWebpage` |
+| Content item (webpage) | POST `/content/webpage` | `{url, title, extracted_text≤160k}` | the full saved page (same shape as GET, plus `content_id`) — no follow-up GET needed | required | `content.api.saveAndLoadWebpage` |
 | | GET `/content/webpage/{page_id}` | — | `{id, page_id, url, title, extracted_text, text_sha256, summary, selection_summaries[], notes[], highlights[], conversations[]}` | required | `content.api.getWebpage` |
 | Guest import | POST `/content/import` | `{source_url, title, author, language, transcript[], summary}` | `{content_id}` | required | `content.api.importGuestVideo` |
-| Processing | POST `/content/process/stream` (SSE) | `{source_type, url, …page context}` | `stage` / `result` / `error` events | optional | `content.api.processContentStream` |
 | Library | GET `/content/library` | — | items | required | *not used by the extension* |
-| Transcript + segments | GET `/transcripts/youtube/{video_id}/stream` (SSE) | — | `stage`, `chunk{segments}`, `result{content_id,language,title}` | optional | `transcript.api.streamYoutubeTranscript` |
-| Summary (video) | POST `/summaries/stream` (SSE) | `{video_title, source_url, summary_type, force_regenerate, transcript[]}` | `delta`/`error` | optional | `summary.api.streamVideoSummary` |
+| Transcript + segments | GET `/transcripts/youtube/{video_id}/stream` (SSE) | — | `stage`, one `chunk{segments}`, `result{content_id,language,title}`; served from a shared server cache, guest provider fetches rate limited per IP | optional | `transcript.api.streamYoutubeTranscript` |
+| Summary (video) | POST `/summaries/stream` (SSE) | `{video_title, source_url, summary_type, force_regenerate}` — the transcript is read server-side | `delta`/`error` | optional | `summary.api.streamVideoSummary` |
 | Summary (page/selection) | POST `/summaries/webpage/stream` (SSE) | `{content_id, selection_text?, summary_type, force_regenerate}` | `delta`/`error`; result saved in `summaries` | required | `summary.api.streamWebpageSummary` |
-| Suggested questions | POST `/summaries/questions` | `{video_title, transcript[]}` | `{questions[{question,context}]}` | optional | `summary.api.fetchQuestionSuggestions` |
+| Suggested questions | POST `/summaries/questions` | `{video_title, source_url}` — transcript read server-side; requested only when the Chat tab opens | `{questions[{question,context}]}` | optional | `summary.api.fetchQuestionSuggestions` |
 | Notes | POST `/content/{content_id}/notes` | `{body, start_seconds?, source_text?, instruction?}` | note | required | `notes.api.createNote` |
 | | PATCH `/content/notes/{note_id}` | `{body}` | note | required | `notes.api.updateNote` |
 | | DELETE `/content/notes/{note_id}` | — | 204 | required | `notes.api.deleteNote` |
