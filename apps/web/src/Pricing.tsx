@@ -104,8 +104,11 @@ export interface PlanChange { url: string | null }
  * `change` is set for someone already on a renewing paid plan: switching then goes through
  * their subscription page, because a second checkout would bill them twice.
  */
-export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change }: {
+export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, billingHref, chosenPlanId }: {
   currentPlanId?: string | null; signedIn: boolean; storeUrl?: string; checkout?: CheckoutState; change?: PlanChange;
+  /** When set, a signed-in paid plan links here instead of starting a checkout (the public pricing page). */
+  billingHref?: (planId: string) => string;
+  chosenPlanId?: string | null;
 }) {
   const { plans, failed } = usePlans();
   const [currency] = useCurrency();
@@ -137,6 +140,8 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change }
             );
           } else if (!signedIn) {
             cta = <a className={`plan-cta ${tone}`} href="/login?next=%2Fpricing">Sign in to get {plan.name} <ArrowRight size={14} /></a>;
+          } else if (billingHref) {
+            cta = <a className={`plan-cta ${tone}`} href={billingHref(plan.id)}>Choose {plan.name} <ArrowRight size={14} /></a>;
           } else if (change) {
             cta = change.url
               ? <a className={`plan-cta ${tone}`} href={change.url} target="_blank" rel="noreferrer">Change plan <ArrowRight size={14} /></a>
@@ -149,7 +154,7 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change }
             );
           }
           return (
-            <article key={plan.id} className={`plan-card${featured ? ' is-featured' : ''}${current ? ' is-current' : ''}`}>
+            <article key={plan.id} className={`plan-card${featured ? ' is-featured' : ''}${current ? ' is-current' : ''}${chosenPlanId === plan.id && !current ? ' is-chosen' : ''}`}>
               {plan.badge && <span className="plan-ribbon">{featured && <Sparkles size={11} />} {plan.badge}</span>}
               <div className="plan-top">
                 <span className="plan-icon"><Icon size={17} /></span>

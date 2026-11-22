@@ -31,6 +31,15 @@ export function Brand({ compact = false }: { compact?: boolean }) {
   return <a className={`brand${compact ? ' brand-compact' : ''}`} href="/" aria-label="Noetix home"><img src={compact ? appIcon : wordmark} alt="Noetix"/></a>;
 }
 
+export function YouTubeIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size * 1.42} height={size} viewBox="0 0 28 20" fill="none" xmlns="http://www.w3.org/2000/svg" className="youtube-icon" aria-hidden="true">
+      <path d="M27.4 3.11A3.52 3.52 0 0 0 24.93.63C22.74 0 14 0 14 0S5.26 0 3.07.63A3.52 3.52 0 0 0 .6 3.11C0 5.32 0 10 0 10s0 4.68.6 6.89a3.52 3.52 0 0 0 2.47 2.48C5.26 20 14 20 14 20s8.74 0 10.93-.63a3.52 3.52 0 0 0 2.47-2.48C28 14.68 28 10 28 10s0-4.68-.6-6.89z" fill="#FF0033" />
+      <path d="M11.2 14.29 18.46 10 11.2 5.71z" fill="#fff" />
+    </svg>
+  );
+}
+
 export function ChromeIcon({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="chrome-icon" aria-hidden="true">
@@ -47,7 +56,7 @@ export function SiteFooter() {
   return <footer className="site-footer"><div className="wrap footer-content">
     <div className="footer-brand"><Brand/><span>Understand More. Remember Better.</span></div>
     <nav className="footer-links" aria-label="Footer">
-      <a href="/#how-it-works">How it works</a><a href="/#web-pages">Web pages</a><a href="/#youtube">YouTube</a><a href="/#export">Export</a><a href="/pricing">Pricing</a><a href="/login">Sign in</a>
+      <a href="/#how-it-works">How it works</a><a href="/#youtube">YouTube</a><a href="/#web-pages">Web pages</a><a href="/#export">Export</a><a href="/pricing">Pricing</a><a href="/login">Sign in</a>
     </nav>
   </div></footer>;
 }
