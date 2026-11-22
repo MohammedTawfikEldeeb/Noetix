@@ -225,7 +225,9 @@
 .lp-model-col{grid-column:2;grid-row:1 / span 2}.lp-model-col .mk-model{max-width:none}
 
 /* ---------- plans ---------- */
-.lp-plans{list-style:none;margin:44px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;align-items:start}
+/* 4 plan tiers today (Free/Starter/Pro/Ultimate) — this was still repeat(5,...) from before
+   the $3 Starter tier folded into $5, leaving an empty 5th column on the right. */
+.lp-plans{list-style:none;margin:44px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:start}
 .lp-plans li{position:relative}
 /* The card is now a link (straight to that plan's billing/checkout, not a generic page), so the
    visual styling lives on the anchor; `li` just keeps the reveal animation and grid sizing. A
