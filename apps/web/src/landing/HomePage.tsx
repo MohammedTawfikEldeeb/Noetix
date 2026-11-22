@@ -4,7 +4,7 @@ import {
   ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, Download, FileText, Globe, Highlighter,
   Languages, ListVideo, Loader2, MessageCircle, Play, Puzzle, Search, Send, Sparkles, Zap,
 } from 'lucide-react';
-import { ChromeIcon, sendSessionToExtension, storeUrl } from '../shared';
+import { ChromeIcon, YouTubeIcon, sendSessionToExtension, storeUrl } from '../shared';
 import { ExportDemo, ModelDemo, WebDemo, YouTubeDemo } from './mockups';
 import { CountUp, useAutoStep, useReveal, useSpotlight } from './motion';
 import appIcon from '../../../../assets/n_icon_withoutbackground.png';
@@ -196,27 +196,31 @@ export function HomePage({ session }: { session: Session | null }) {
       </div>
     </section>
 
+    {/* ---------------- YOUTUBE ---------------- */}
+    <section className="lp-section lp-alt" id="youtube"><div className="wrap">
+      <header className="lp-head center" data-reveal>
+        <span className="lp-platform"><YouTubeIcon size={19}/><b>YouTube</b><i aria-hidden="true"/><em>youtube.com/watch</em></span>
+        <h2>Find the part of the video <span className="lp-u">that matters.</span></h2>
+        <p>Open any video and a small Noetix button sits on the player. One click gives you the summary, a searchable transcript, chat with citations, or a note captured at the exact second.</p>
+      </header>
+      <div className="lp-stage" data-reveal><div className="lp-stage-label"><YouTubeIcon size={12}/>Live demo · hover the button on the video</div><YouTubeDemo/></div>
+      <div className="lp-bento lp-bento-4">
+        <Tile i={0} icon={<Play size={20}/>} title="On-video menu">Summary, Transcript, Chat and Create note, one click from the player.</Tile>
+        <Tile i={1} icon={<Search size={20}/>} title="Searchable transcript">Timestamped sections you can search and filter by chapter. Click a time to jump.</Tile>
+        <Tile i={2} icon={<FileText size={20}/>} title="Timestamped notes">Draft from the nearby transcript with AI, or write your own. Saved with the time.</Tile>
+        <Tile i={3} icon={<BookOpen size={20}/>} title="Chat with citations">Answers cite timestamps you can click to check the exact moment.</Tile>
+      </div>
+    </div></section>
+
     {/* ---------------- WEB PAGES ---------------- */}
-    <section className="lp-section lp-alt" id="web-pages"><div className="wrap">
-      <SectionHead kicker="ON ANY WEB PAGE" title={<>Summarise the page, then <span className="lp-u">keep what matters.</span></>} lead="Four tabs keep everything about a page in one place. Select any text and a small toolbar appears, just like in the demo above."/>
+    <section className="lp-section wrap" id="web-pages">
+      <SectionHead kicker="ON ANY WEB PAGE" title={<>Summarise the page, then <span className="lp-u">keep what matters.</span></>} lead="Four tabs keep everything about a page in one place. Select any text and a small toolbar appears, the same way it does on a video."/>
       <div className="lp-bento">
         <Tile i={0} wide icon={<Sparkles size={20}/>} title="Page summary" art={<ArtSummary/>}>A short overview and numbered key takeaways with an estimated reading time. Regenerate it, copy it, and choose how detailed it should be.</Tile>
         <Tile i={1} icon={<Highlighter size={20}/>} title="Highlights in four colours" art={<ArtHighlight/>}>Blue, yellow, green or pink. Every passage is saved in the Highlights tab with its colour.</Tile>
         <Tile i={2} icon={<FileText size={20}/>} title="Notes from a selection" art={<ArtNote/>}>Draft a note with AI or write it yourself. Notes save automatically and stay editable.</Tile>
         <Tile i={3} icon={<Search size={20}/>} title="Summarize a selection" art={<ArtShrink/>}>Not the whole page? Summarise just the paragraph you selected.</Tile>
         <Tile i={4} icon={<MessageCircle size={20}/>} title="Ask about this page" art={<ArtChat/>}>Press Ask and the passage is quoted into chat, so answers stay tied to what you read.</Tile>
-      </div>
-    </div></section>
-
-    {/* ---------------- YOUTUBE ---------------- */}
-    <section className="lp-section wrap" id="youtube">
-      <SectionHead center kicker="ON YOUTUBE" title={<>Find the part of the video <span className="lp-u">that matters.</span></>} lead="A small Noetix button sits on the video. Open it to jump to the summary, the transcript, chat, or capture a note at the exact moment."/>
-      <div className="lp-stage" data-reveal><div className="lp-stage-label">Live demo · hover the button on the video</div><YouTubeDemo/></div>
-      <div className="lp-bento lp-bento-4">
-        <Tile i={0} icon={<Play size={20}/>} title="On-video menu">Summary, Transcript, Chat and Create note, one click from the player.</Tile>
-        <Tile i={1} icon={<Search size={20}/>} title="Searchable transcript">Timestamped sections you can search and filter by chapter. Click a time to jump.</Tile>
-        <Tile i={2} icon={<FileText size={20}/>} title="Timestamped notes">Draft from the nearby transcript with AI, or write your own. Saved with the time.</Tile>
-        <Tile i={3} icon={<BookOpen size={20}/>} title="Chat with citations">Answers cite timestamps you can click to check the exact moment.</Tile>
       </div>
     </section>
 

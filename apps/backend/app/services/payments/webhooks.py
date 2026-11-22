@@ -10,7 +10,7 @@ import logging
 import uuid
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -59,10 +59,17 @@ async def _finish(
     )
 
 
+async def _act_as(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """profiles is owner-only under row-level security, so a system session cannot see one until it acts for that user."""
+    await session.execute(text("select set_config('request.jwt.claim.sub', :sub, true)"), {"sub": str(user_id)})
+
+
 async def resolve_user(session: AsyncSession, provider: str, resolved: ResolvedEvent) -> uuid.UUID | None:
     """Who the event is about: our metadata, else the membership we already stored, else the customer."""
-    if resolved.user_id is not None and await session.get(Profile, resolved.user_id) is not None:
-        return resolved.user_id
+    if resolved.user_id is not None:
+        await _act_as(session, resolved.user_id)
+        if await session.get(Profile, resolved.user_id) is not None:
+            return resolved.user_id
     event = resolved.event
     if event.provider_subscription_id:
         found = await session.scalar(
@@ -109,6 +116,7 @@ async def apply_delivery(
     user_id = await resolve_user(session, provider.name, resolved)
     if user_id is None:
         return "ignored", None, "No Noetix user matches this event."
+    await _act_as(session, user_id)
     sub = await session.get(Subscription, user_id)
     reason = stale_reason(sub, resolved)
     if reason:

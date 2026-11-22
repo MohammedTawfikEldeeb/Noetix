@@ -1,8 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import {
-  ArrowUpRight, BookOpen, Check, ChevronUp, Download, FileText, Lock, MessageCircle, Pencil,
-  Play, Search, Send, SlidersHorizontal, Sparkles, Trash2, X,
+  ArrowUpRight, BookOpen, Captions, Check, ChevronUp, Download, Ellipsis, FileText, ListPlus, Lock,
+  Maximize, MessageCircle, Pencil, PictureInPicture2, Play, RectangleHorizontal, Search, Send,
+  Settings, Share2, SkipForward, SlidersHorizontal, Sparkles, ThumbsDown, ThumbsUp, Trash2,
+  Volume2, X,
 } from 'lucide-react';
+import { YouTubeIcon } from '../shared';
 import wordmark from '../../../../assets/fullword_notix_withoutbackground.png';
 import appIcon from '../../../../assets/n_icon_withoutbackground.png';
 
@@ -158,8 +161,14 @@ export function YouTubeDemo() {
   return <div className="mk-demo mk-demo-yt">
     <div className="mk-browser">
       <div className="mk-browser-bar"><i/><i/><i/><span>youtube.com/watch?v=3jL8z1d0XkM</span></div>
+      <div className="mk-yt-top"><YouTubeIcon size={14}/><span className="mk-yt-search"><Search size={11}/>attention transformers lecture</span><span className="mk-yt-dots"><Ellipsis size={13}/></span><span className="mk-yt-me">M</span></div>
       <div className="mk-video" onMouseLeave={() => setMenu(false)}>
-        <div className="mk-slide"><span>Attention is all you need</span><small>Applied Cognitive Research · Lecture 04</small></div>
+        <div className="mk-slide">
+          <span className="mk-slide-tag">Lecture 04 · Transformers</span>
+          <b className="mk-slide-h">Attention is all you need</b>
+          <small>Applied Cognitive Research</small>
+          <span className="mk-slide-flow" aria-hidden="true"><i>Tokens</i><u/><i>Self-attention</i><u/><i>Context</i></span>
+        </div>
         <button type="button" className="mk-launcher" aria-label="Show Noetix actions" onClick={() => setMenu(true)} onMouseEnter={() => setMenu(true)}><img src={appIcon} alt=""/></button>
         {menu && <div className="mk-vmenu"><div className="mk-vmenu-head"><img src={appIcon} alt=""/><b>NOETIX</b><button type="button" aria-label="Collapse" onClick={() => setMenu(false)}>›</button></div>
           {[{ id: 'summary', l: 'Summary', i: <Sparkles size={15}/> }, { id: 'transcript', l: 'Transcript', i: <FileText size={15}/> }, { id: 'chat', l: 'Chat', i: <MessageCircle size={15}/> }, { id: 'note', l: 'Create note', i: <Pencil size={15}/> }].map((a) => <button key={a.id} type="button" onClick={() => act(a.id)}>{a.i}{a.l}</button>)}</div>}
@@ -167,9 +176,25 @@ export function YouTubeDemo() {
           <div className="mk-modes"><button type="button" aria-pressed={noteMode === 'ai'} onClick={() => setNoteMode('ai')}>Draft with AI</button><button type="button" aria-pressed={noteMode === 'manual'} onClick={() => setNoteMode('manual')}>Write manually</button></div>
           <label>{noteMode === 'ai' ? 'Optional AI instruction' : 'Your note'}<span className="mk-textarea">{noteMode === 'ai' ? 'What should the note focus on?' : 'Write a note about this moment…'}</span></label>
           <button type="button" className="mk-primary" onClick={addNote}>{noteMode === 'ai' ? 'Draft with AI and open notes' : 'Open notes with my note'}</button><p className="mk-faint c">Saved with the video timestamp</p></div>}
-        <div className="mk-vbar"><div className="mk-vprog"><span style={{ width: `${(time / DURATION) * 100}%` }}/></div><div className="mk-vtime"><Play size={12} fill="currentColor"/> {fmt(time)} / {fmt(DURATION)}</div></div>
+        <div className="mk-vbar">
+          <div className="mk-vprog"><span style={{ width: `${(time / DURATION) * 100}%` }}/><em style={{ left: `${(time / DURATION) * 100}%` }}/></div>
+          <div className="mk-vctl">
+            <Play size={15} fill="currentColor"/><SkipForward size={14} fill="currentColor"/>
+            <span className="mk-vvol"><Volume2 size={15}/><i/></span>
+            <span className="mk-vtime">{fmt(time)} / {fmt(DURATION)}</span>
+            <span className="mk-vctl-right"><Captions size={15}/><Settings size={14}/><PictureInPicture2 size={13}/><RectangleHorizontal size={14}/><Maximize size={13}/></span>
+          </div>
+        </div>
       </div>
-      <div className="mk-vtitle"><h4>The Architecture of Modern LLMs: Attention, Transformers and Latent Reasoning</h4><p>Applied Cognitive Research · 142K views</p></div>
+      <div className="mk-vtitle">
+        <h4>The Architecture of Modern LLMs: Attention, Transformers and Latent Reasoning</h4>
+        <div className="mk-vmeta">
+          <span className="mk-yt-channel"><i aria-hidden="true">A</i><span><b>Applied Cognitive Research</b><small>184K subscribers</small></span></span>
+          <span className="mk-yt-sub">Subscribe</span>
+          <span className="mk-yt-acts"><i><ThumbsUp size={12}/>4.1K<u/><ThumbsDown size={12}/></i><i><Share2 size={12}/>Share</i><i><ListPlus size={12}/>Save</i></span>
+        </div>
+        <p className="mk-yt-views">142K views · 3 weeks ago · #transformers #attention #llm</p>
+      </div>
       <div className="mk-hint"><span className="mk-pulse"/> Hover the Noetix button on the video, then try Create note</div>
     </div>
 

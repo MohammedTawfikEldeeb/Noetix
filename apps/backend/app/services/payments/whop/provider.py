@@ -1,5 +1,6 @@
 """Whop as a payment provider: hosted checkout, webhook verification and reconciliation reads."""
 
+import logging
 from collections.abc import Mapping
 from typing import Any
 
@@ -17,6 +18,8 @@ from app.services.payments.base import (
 )
 from app.services.payments.whop import mapper
 from app.services.payments.whop.webhook import verify_delivery
+
+logger = logging.getLogger(__name__)
 
 TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
@@ -56,8 +59,10 @@ class WhopProvider:
             async with httpx.AsyncClient(timeout=TIMEOUT, transport=self._transport) as client:
                 response = await client.request(method, f"{self.api_base}{path}", headers=self._headers(), **kwargs)
         except httpx.HTTPError as error:
+            logger.warning("Whop %s %s unreachable: %r", method, path, error)
             raise PaymentError("payment_provider_unreachable", "The payment provider could not be reached.", 502) from error
         if response.status_code >= 400:
+            logger.warning("Whop %s %s -> %s: %s", method, path, response.status_code, response.text[:500])
             raise PaymentError("payment_provider_error", "The payment provider rejected the request.", 502)
         try:
             body = response.json()

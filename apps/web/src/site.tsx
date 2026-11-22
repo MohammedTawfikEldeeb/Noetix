@@ -57,8 +57,13 @@ function Navigation({ session, currentPath }: { session: Session | null; current
   return <header className={`site-header${open ? ' nav-open' : ''}`}><div className="nav wrap"><Brand/>
     <button className="nav-toggle" type="button" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? <X size={20}/> : <Menu size={20}/>}</button>
     <div className="nav-panel">
-      <nav aria-label="Main navigation" onClick={close}><a href="/#how-it-works">How it works</a><a href="/#web-pages">Web pages</a><a href="/#youtube">YouTube</a><a href="/#export">Export</a><a href="/pricing" className={currentPath === '/pricing' ? 'active' : ''} aria-current={currentPath === '/pricing' ? 'page' : undefined}>Pricing</a></nav>
-      <div className="nav-actions" onClick={close}>{session && <a className={`nav-preferences${currentPath === '/account/preferences' ? ' active' : ''}`} href="/account/preferences" aria-current={currentPath === '/account/preferences' ? 'page' : undefined}><Settings2 size={15}/>Preferences</a>}<a className={`nav-signin${currentPath === '/account/billing' || currentPath === '/login' ? ' active' : ''}`} href={session ? '/account/billing' : '/login'}>{session ? <span className="nav-user-badge"><UserNavAvatar avatarUrl={avatarUrl} userInitial={userInitial}/><span>My account</span></span> : 'Sign In'}</a><a className="button button-primary nav-cta" href={storeUrl || '/#how-it-works'}>{storeUrl ? 'Get Started' : 'See how it works'}<ArrowRight size={15}/></a></div>
+      <nav aria-label="Main navigation" onClick={close}><a href="/#how-it-works">How it works</a><a href="/#youtube">YouTube</a><a href="/#web-pages">Web pages</a><a href="/#export">Export</a><a href="/pricing" className={currentPath === '/pricing' ? 'active' : ''} aria-current={currentPath === '/pricing' ? 'page' : undefined}>Pricing</a></nav>
+      <div className="nav-actions" onClick={close}>
+        {session && <a className={`nav-preferences${currentPath === '/account/preferences' ? ' active' : ''}`} href="/account/preferences" title="Preferences" aria-current={currentPath === '/account/preferences' ? 'page' : undefined}><Settings2 size={16}/><span className="nav-preferences-label">Preferences</span></a>}
+        <a className={`nav-signin${session ? ' nav-account' : ''}${currentPath === '/account/billing' || currentPath === '/login' ? ' active' : ''}`} href={session ? '/account/billing' : '/login'}>{session ? <span className="nav-user-badge"><UserNavAvatar avatarUrl={avatarUrl} userInitial={userInitial}/><span>My account</span></span> : 'Sign In'}</a>
+        <span className="nav-sep" aria-hidden="true"/>
+        <a className="button button-primary nav-cta" href={storeUrl || '/#how-it-works'}><span>{storeUrl ? 'Get Started' : 'See how it works'}</span><ArrowRight size={15}/></a>
+      </div>
     </div>
   </div></header>;
 }
@@ -106,6 +111,21 @@ interface BillingOverview {
 
 const PAYMENT_POLL_MS = 2000;
 const PAYMENT_POLL_TRIES = 10;
+const BILLING_TTL_MS = 30_000;
+
+// One request serves every caller within the window (React dev double-mounts, page-to-page navigation).
+let billingCache: { token: string; at: number; promise: Promise<BillingOverview | null> } | null = null;
+
+function fetchBilling(token: string, fresh: boolean): Promise<BillingOverview | null> {
+  if (!fresh && billingCache?.token === token && Date.now() - billingCache.at < BILLING_TTL_MS) return billingCache.promise;
+  const promise = fetch(`${getApiBase()}/billing/me`, { headers: { Authorization: `Bearer ${token}` } })
+    .then((res) => (res.ok ? ((res.json() as Promise<BillingOverview | null>)) : null))
+    .catch(() => null);
+  const entry = { token, at: Date.now(), promise };
+  billingCache = entry;
+  void promise.then((body) => { if (!body && billingCache === entry) billingCache = null; });
+  return promise;
+}
 
 /**
  * The signed-in user's plan and credits. After a checkout the paid plan arrives by webhook a
@@ -126,15 +146,10 @@ function useBilling(session: Session | null, awaitPlan: string | null = null): {
       else setTimedOut(true);
     };
     const load = async () => {
-      try {
-        const res = await fetch(`${getApiBase()}/billing/me`, { headers: { Authorization: `Bearer ${token}` } });
-        const body = res.ok ? ((await res.json()) as BillingOverview | null) : null;
-        if (!active) return;
-        if (body?.plan && body.credits) setBilling(body);
-        if (body?.plan?.id !== awaitPlan) retry();
-      } catch {
-        if (active) retry();
-      }
+      const body = await fetchBilling(token, Boolean(awaitPlan));
+      if (!active) return;
+      if (body?.plan && body.credits) setBilling(body);
+      if (body?.plan?.id !== awaitPlan) retry();
     };
     void load();
     return () => { active = false; if (timer !== undefined) window.clearTimeout(timer); };
@@ -146,7 +161,7 @@ function useBilling(session: Session | null, awaitPlan: string | null = null): {
 const renewsOnPaidPlan = (billing: BillingOverview | null) =>
   Boolean(billing && billing.plan.id !== 'free' && billing.status !== 'cancelled' && !billing.cancel_at_period_end);
 
-function Plans({ session, billing, assumeFree = false }: { session: Session | null; billing: BillingOverview | null; assumeFree?: boolean }) {
+function Plans({ session, billing, assumeFree = false, chosenPlanId }: { session: Session | null; billing: BillingOverview | null; assumeFree?: boolean; chosenPlanId?: string | null }) {
   const checkout = useCheckout(session);
   const manageUrl = billing?.subscription?.manage_url ?? null;
   return (
@@ -156,13 +171,21 @@ function Plans({ session, billing, assumeFree = false }: { session: Session | nu
       storeUrl={storeUrl}
       checkout={checkout}
       change={renewsOnPaidPlan(billing) ? { url: manageUrl } : undefined}
+      chosenPlanId={chosenPlanId}
     />
   );
 }
 
-function AccountPlans({ session }: { session: Session | null }) {
-  const { billing } = useBilling(session);
-  return <Plans session={session} billing={billing} />;
+/** The public pricing page only needs the plan list. Choosing a plan opens the billing page, which knows the account. */
+function PricingPlans({ session }: { session: Session | null }) {
+  return (
+    <PlanGrid
+      signedIn={Boolean(session)}
+      currentPlanId={session ? undefined : null}
+      storeUrl={storeUrl}
+      billingHref={(planId) => `/account/billing?plan=${encodeURIComponent(planId)}`}
+    />
+  );
 }
 
 const formatCredits = (credits: number) => (credits >= 100 ? Math.round(credits).toLocaleString('en-US') : String(Math.round(credits * 10) / 10));
@@ -171,7 +194,13 @@ function BillingPage({ session }: { session: Session | null }) {
   const returned = new URLSearchParams(window.location.search).get('checkout') === 'success' ? new URLSearchParams(window.location.search).get('plan') : null;
   const awaitPlan = returned && /^[a-z0-9_-]{1,32}$/.test(returned) ? returned : null;
   const { billing, timedOut } = useBilling(session, awaitPlan);
-  if (!session) return <LoginPage handoff={false} session={null} authError="Sign in to view your account."/>;
+  const chosen = new URLSearchParams(window.location.search).get('plan');
+  const chosenPlanId = !awaitPlan && chosen && /^[a-z0-9_-]{1,32}$/.test(chosen) ? chosen : null;
+  const plansRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (chosenPlanId && session) plansRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [chosenPlanId, session]);
+  if (!session) return <LoginPage handoff={false} session={null} authError="Sign in to view your account." nextPath={`/account/billing${window.location.search}`}/>;
   const paid = Boolean(billing && billing.plan.id !== 'free');
   const endsOn = billing ? new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
   const cancelling = Boolean(billing?.cancel_at_period_end || billing?.status === 'cancelled');
@@ -187,7 +216,7 @@ function BillingPage({ session }: { session: Session | null }) {
     : cancelling ? `Your subscription is cancelled and stays active until ${endsOn}.`
     : billing.status === 'past_due' ? 'Your last payment did not go through. Update your payment method to keep your plan.'
     : `Your subscription renews on ${endsOn}.`;
-  return <main className="account-page wrap"><div className="account-links"><a href="/account/preferences"><Settings2 size={14}/> Preferences</a><a href="/pricing"><FileText size={14}/> Compare plans</a></div><div className="section-kicker">YOUR ACCOUNT</div><h1>Billing &amp; plans</h1><p className="account-email">Signed in as <strong>{session.user.email}</strong></p><section className="billing-current"><div><span className="section-kicker">CURRENT PLAN</span><h2>{billing ? `${billing.plan.name} plan` : 'Free account'}</h2>{notice && <p className={`billing-notice${confirming ? '' : ' is-done'}`} role="status">{notice}</p>}<p>{planBlurb}</p>{paid && manageUrl && <p><a className="billing-manage" href={manageUrl} target="_blank" rel="noreferrer">Manage subscription</a></p>}{billing && <div className="billing-meter"><p className="billing-credits"><strong>{formatCredits(billing.credits.balance)}</strong> of {formatCredits(billing.credits.monthly_allowance)} credits left · resets {new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p><div className="billing-meter-bar" role="progressbar" aria-label="Credits remaining" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, (billing.credits.balance / Math.max(1, billing.credits.monthly_allowance)) * 100))}><span style={{ width: `${Math.min(100, (billing.credits.balance / Math.max(1, billing.credits.monthly_allowance)) * 100)}%` }}/></div></div>}</div><span className="account-status"><i/>{paid ? (cancelling ? `Ends ${endsOn}` : 'Active subscription') : 'No active subscription'}</span></section><div className="account-plans"><div className="section-kicker">PLANS</div><h2>More room to learn.</h2><Plans session={session} billing={billing} assumeFree/></div><button className="button button-outline signout-button" onClick={async () => { await supabase.auth.signOut(); window.location.assign('/'); }}>Sign out</button></main>;
+  return <main className="account-page wrap"><div className="account-links"><a href="/account/preferences"><Settings2 size={14}/> Preferences</a><a href="/pricing"><FileText size={14}/> Compare plans</a></div><div className="section-kicker">YOUR ACCOUNT</div><h1>Billing &amp; plans</h1><p className="account-email">Signed in as <strong>{session.user.email}</strong></p><section className="billing-current"><div><span className="section-kicker">CURRENT PLAN</span><h2>{billing ? `${billing.plan.name} plan` : 'Free account'}</h2>{notice && <p className={`billing-notice${confirming ? '' : ' is-done'}`} role="status">{notice}</p>}<p>{planBlurb}</p>{paid && manageUrl && <p><a className="billing-manage" href={manageUrl} target="_blank" rel="noreferrer">Manage subscription</a></p>}{billing && <div className="billing-meter"><p className="billing-credits"><strong>{formatCredits(billing.credits.balance)}</strong> of {formatCredits(billing.credits.monthly_allowance)} credits left · resets {new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p><div className="billing-meter-bar" role="progressbar" aria-label="Credits remaining" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, (billing.credits.balance / Math.max(1, billing.credits.monthly_allowance)) * 100))}><span style={{ width: `${Math.min(100, (billing.credits.balance / Math.max(1, billing.credits.monthly_allowance)) * 100)}%` }}/></div></div>}</div><span className="account-status"><i/>{paid ? (cancelling ? `Ends ${endsOn}` : 'Active subscription') : 'No active subscription'}</span></section><div className="account-plans" ref={plansRef}><div className="section-kicker">PLANS</div><h2>More room to learn.</h2><Plans session={session} billing={billing} assumeFree chosenPlanId={chosenPlanId}/></div><button className="button button-outline signout-button" onClick={async () => { await supabase.auth.signOut(); window.location.assign('/'); }}>Sign out</button></main>;
 }
 
 function PricingPage({ session, currentPath }: { session: Session | null; currentPath?: string }) {
@@ -196,7 +225,7 @@ function PricingPage({ session, currentPath }: { session: Session | null; curren
   return <><Navigation session={session} currentPath={currentPath || '/pricing'}/><main className="pricing-route" ref={root}>
     <div className="pricing-deco" aria-hidden="true"><div className="lp-blobs"><i/><i/></div><div className="lp-grid-bg"/></div>
     <section className="wrap pricing-route-heading lp-rise"><div className="section-kicker"><i/> PRICING PLANS</div><h1>Predictable pricing for curious minds</h1><p>Start free, then pick the plan that fits how much you learn. Higher plans add more AI credits, stronger models, Obsidian and Notion export, and more room for highlights and notes.</p></section>
-    <section className="wrap pricing-plans-wrap" data-reveal><AccountPlans session={session}/></section>
+    <section className="wrap pricing-plans-wrap" data-reveal><PricingPlans session={session}/></section>
     <section className="wrap comparison-section" data-reveal><div className="section-kicker">FULL COMPARISON</div><h2>Compare every plan</h2><p>See exactly what each plan includes, from monthly AI credits to the models you can choose.</p><PlanComparison/></section>
     <section className="wrap integration-detail" data-reveal><div className="integration-copy"><span className="section-kicker">EXPORT</span><h2>Take your notes to your second brain</h2><p>Download Markdown or plain text on any plan. Starter adds Obsidian, with properties you can search; Pro adds Notion, with a page per video or article and sub-pages for each section. Exporting again with the same name replaces the previous export.</p>
       <ul className="integration-list"><li><Check size={14}/>Folders: Noetix › YouTube or Noetix › Web Pages</li><li><Check size={14}/>Obsidian properties: title, tags, content_type, source_url</li><li><Check size={14}/>Notion sub-pages: Highlights, Notes, Summary</li></ul></div>
