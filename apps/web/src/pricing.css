@@ -3,7 +3,11 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(214px, 1fr));
   gap: 14px;
-  align-items: stretch;
+  /* Plans have different numbers of quota rows (Pro and Ultimate add deep-model lines Free
+     and Starter don't have), so stretching every card to the tallest one left a block of
+     empty space under the shorter cards' last row. Each card now hugs its own content, and
+     the price/tagline/CTA block above still lines up because those keep their min-heights. */
+  align-items: start;
   margin-top: 34px;
   text-align: left;
 }

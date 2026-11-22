@@ -110,12 +110,13 @@ const MARQUEE = [
   [<Languages size={14}/>, 'Arabic and 10+ languages'], [<Zap size={14}/>, '30+ AI models'],
 ] as const;
 
-/** Headline figure per plan: summaries, the thing people actually count. */
+/** Headline figure per plan: summaries, the thing people actually count. `id` is the real
+ *  plan id, so a click goes straight to that plan on the billing page, not a generic link. */
 const PLANS = [
-  { name: 'Free', summaries: 3, unit: 'summaries / day', line: 'Try it on everyday reading' },
-  { name: 'Starter', summaries: 200, unit: 'summaries / month', line: 'Unlimited transcripts and highlights' },
-  { name: 'Pro', summaries: 800, unit: 'summaries / month', line: 'Adds the deep models', hot: true },
-  { name: 'Ultimate', summaries: 0, unit: 'summaries', line: 'Unlimited everyday use, the most advanced models' },
+  { id: 'free', name: 'Free', summaries: 3, unit: 'summaries / day', line: 'Try it on everyday reading' },
+  { id: 'starter', name: 'Starter', summaries: 200, unit: 'summaries / month', line: 'Unlimited transcripts and highlights' },
+  { id: 'pro', name: 'Pro', summaries: 800, unit: 'summaries / month', line: 'Adds the deep models', hot: true },
+  { id: 'ultimate', name: 'Ultimate', summaries: 0, unit: 'summaries', line: 'Unlimited everyday use, the most advanced models' },
 ];
 
 const STYLES = [
@@ -265,7 +266,9 @@ export function HomePage({ session }: { session: Session | null }) {
     {/* ---------------- PLANS ---------------- */}
     <section className="lp-section wrap" id="plans">
       <SectionHead center kicker="PLANS" title="Start free. Upgrade when you need more." lead="No credits to budget. Each plan gives you a plain number of summaries, chat messages and transcripts, and every plan exports to Markdown, Obsidian and Notion."/>
-      <ul className="lp-plans">{PLANS.map((p, n) => <li key={p.name} className={`spot${p.hot ? ' hot' : ''}`} data-reveal style={stagger(n)}>{p.hot && <em>Popular</em>}<b>{p.name}</b><strong>{p.summaries ? <CountUp to={p.summaries}/> : 'Unlimited'}</strong><small>{p.unit}</small><span>{p.line}</span></li>)}</ul>
+      {/* Each card goes straight to its plan on the billing page, not a generic pricing link,
+          so a click is one step from paying rather than just another brief overview. */}
+      <ul className="lp-plans">{PLANS.map((p, n) => <li key={p.name} data-reveal style={stagger(n)}><a className={`spot${p.hot ? ' hot' : ''}`} href={`/account/billing?plan=${p.id}`} aria-label={`Choose the ${p.name} plan`}>{p.hot && <em>Popular</em>}<b>{p.name}</b><strong>{p.summaries ? <CountUp to={p.summaries}/> : 'Unlimited'}</strong><small>{p.unit}</small><span>{p.line}</span></a></li>)}</ul>
       <div className="lp-center" data-reveal><a className="button button-primary" href="/pricing">Compare plans and prices<ArrowRight size={15}/></a></div>
     </section>
 
