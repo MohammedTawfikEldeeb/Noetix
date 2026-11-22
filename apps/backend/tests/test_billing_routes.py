@@ -1,5 +1,4 @@
 from contextlib import asynccontextmanager
-from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -9,26 +8,18 @@ from app.auth.security import AuthenticatedUser, get_authenticated_db, get_curre
 from app.db.models import Subscription, UserPreference
 from app.main import app
 from app.services.billing.metering import UnmeteredLLM
-from app.services.billing.pricing import CreditRates, ModelPricing
-from app.services.billing.registry import Catalog, ModelSpec, PlanSpec
+from tests.billing_factories import catalog as make_catalog, model, plan
 
-PRICE = ModelPricing(input_per_million=Decimal(2), output_per_million=Decimal(8))
 USER = AuthenticatedUser(id=uuid4(), claims={}, access_token="t")
 
-
-def model(model_id, premium=False, order=0, active=True):
-    return ModelSpec(model_id, model_id.title(), "qwen", model_id, "desc", 128_000, None, PRICE, ("reasoning",), active, premium, order)
-
-
-def plan(plan_id, order, default):
-    return PlanSpec(plan_id, plan_id.title(), None, 1_000_000, None, 0, None, default, order, True)
-
-
-CATALOG = Catalog(
-    models={"small": model("small", order=1), "big": model("big", premium=True, order=2), "off": model("off", active=False)},
+CATALOG = make_catalog(
+    models={
+        "small": model("small", order=1, description="desc", context_window=128_000),
+        "big": model("big", tier="advanced", order=2, description="desc", context_window=128_000),
+        "off": model("off", active=False),
+    },
     plans={"free": plan("free", 0, "small"), "pro": plan("pro", 1, "big")},
-    plan_models={"free": frozenset({"small"}), "pro": frozenset({"small", "big"})},
-    rates=CreditRates(egp_per_credit=Decimal("0.01")),
+    plan_models={"free": {"small"}, "pro": {"small", "big"}},
 )
 
 
@@ -141,4 +132,7 @@ def test_models_endpoint_marks_locked_models_for_a_guest(monkeypatch):
     assert by_id["big"]["locked"] is True
     assert by_id["big"]["required_plan"] == {"id": "pro", "name": "Pro"}
     assert by_id["big"]["is_premium"] is True
-    assert by_id["small"]["credits_per_typical_request"] > 0
+    assert (by_id["small"]["tier"], by_id["big"]["tier"]) == ("basic", "advanced")
+    # The picker needs to know which allowance a model draws on, and basic models draw on the
+    # quota for what you are doing rather than one of their own.
+    assert by_id["big"]["quota_key"] == "advanced_actions" and by_id["small"]["quota_key"] is None

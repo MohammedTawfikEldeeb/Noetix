@@ -54,7 +54,7 @@ GUEST_AI_WINDOW = timedelta(hours=1)
 
 
 async def limit_guest_ai(request: Request) -> None:
-    """Signed-out AI calls carry no credits, so they are capped per client IP instead."""
+    """Signed-out AI calls have no plan allowance, so they are capped per client IP instead."""
     now = datetime.now(UTC)
     host = request.client.host if request.client else "unknown"
     async with get_system_session() as session:

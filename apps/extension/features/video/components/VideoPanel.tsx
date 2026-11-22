@@ -881,7 +881,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       }
     } catch (error) {
       setStatus(errorMessage(error, 'Could not send your message.'));
-      // Out of credits or a plan limit is not a glitch: say so rather than asking them to retry.
+      // A used-up allowance is not a glitch: say so rather than asking them to retry.
       const refusal = billingErrorCode(error) ? errorMessage(error, '') : '';
       setChatCause(error);
       setChatMessages((current) => current[current.length - 1]?.role === 'assistant'

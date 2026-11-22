@@ -2,8 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState, useCallback, type ReactNod
 import { ExternalLink, FileText, FileType2, FolderOpen, Layers, Lock, X } from 'lucide-react';
 import { errorMessage } from '../../../shared/utils/guards';
 import { fetchNotionConnection } from '../../preferences/services/preferences.service';
-import { fetchBillingOverview } from '../../models/services/models.service';
-import type { BillingOverview } from '../../models/types/models.types';
+import { fetchEntitlements } from '../../models/services/models.service';
+import type { Entitlements } from '../../models/types/models.types';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
 import {
   availableKinds,
@@ -71,20 +71,22 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notionStatus, setNotionStatus] = useState<'unknown' | 'ready' | 'not_connected'>('unknown');
-  const [billing, setBilling] = useState<BillingOverview | null>(null);
+  const [entitlements, setEntitlements] = useState<Entitlements | null>(null);
   const [lockedNote, setLockedNote] = useState<ExportDestination | null>(null);
   const [errorCause, setErrorCause] = useState<unknown>(null);
 
   useEffect(() => {
-    if (userId) void fetchBillingOverview(apiBase).then(setBilling).catch(() => undefined);
+    if (userId) void fetchEntitlements(apiBase).then(setEntitlements).catch(() => undefined);
   }, [apiBase, userId]);
 
   // Only Obsidian and Notion are plan features; Markdown and text are always included.
   const featureFor = (option: ExportDestination) => (option === 'obsidian' ? 'export_obsidian' : option === 'notion' ? 'export_notion' : null);
   const lockedPlan = (option: ExportDestination) => {
-    const feature = featureFor(option);
-    if (!feature || !billing || billing.features[feature] === true) return undefined;
-    return billing.required_plans[feature]?.name ?? 'a paid plan';
+    const key = featureFor(option);
+    if (!key || !entitlements) return undefined;
+    const feature = entitlements.features.find((entry) => entry.key === key);
+    if (!feature || feature.included) return undefined;
+    return feature.required_plan?.name ?? 'a paid plan';
   };
 
   // Opened straight onto a destination the plan does not include: fall back and say why.
@@ -93,7 +95,7 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
       setLockedNote(destination);
       setDestination('markdown');
     }
-  }, [billing]);
+  }, [entitlements]);
   const [waitingForNotion, setWaitingForNotion] = useState(false);
   const nameId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);

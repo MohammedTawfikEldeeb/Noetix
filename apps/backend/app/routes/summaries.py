@@ -86,7 +86,7 @@ async def create_webpage_summary_stream(
                     summary_text=result, output_language=output_language, scope=scope,
                     selected_text=selected_text, source_hash=page_hash, model=llm.model_id,
                 ))
-            yield sse_event({"type": "done", **llm.credits_snapshot()})
+            yield sse_event({"type": "done", **llm.usage_snapshot()})
         except BillingError as error:
             yield sse_event({"type": "error", **error.payload()["error"]})
         except (LLMProviderError, ValueError) as error:
@@ -104,7 +104,7 @@ async def create_question_suggestions(
 ) -> dict[str, object]:
     transcript = [segment.model_dump() for segment in request.transcript]
     output_language = None
-    credits: dict[str, object] = {}
+    usage: dict[str, object] = {}
     if user:
         async with get_user_session(user.id) as session:
             preference = await session.get(UserPreference, user.id)
@@ -112,9 +112,9 @@ async def create_question_suggestions(
     try:
         llm = await authorize_ai_call(user.id if user else None, "questions", http_request, requested_model)
         questions = await suggest_video_questions(request.video_title, transcript, output_language, llm=llm)
-        credits = llm.credits_snapshot()
+        usage = llm.usage_snapshot()
     except Exception as error:
-        # Suggestions are a nicety: out of credits or over a guest limit gets the generic set, not an error.
+        # Suggestions are a nicety: a used-up quota or a guest limit gets the generic set, not an error.
         if not isinstance(error, (BillingError, HTTPException)):
             logger.exception("summaries.questions_failed", extra={"error": str(error)})
         questions = [
@@ -122,7 +122,7 @@ async def create_question_suggestions(
             {"question": "What key argument is made here?", "context": "key argument"},
             {"question": "What is the central conclusion presented?", "context": "conclusion"},
         ]
-    return {"questions": questions, **credits}
+    return {"questions": questions, **usage}
 
 
 @router.post("/stream")
@@ -220,7 +220,7 @@ async def create_summary_stream(
                         output_language=output_language,
                         model=llm.model_id,
                     ))
-            yield sse_event({"type": "done", **llm.credits_snapshot()})
+            yield sse_event({"type": "done", **llm.usage_snapshot()})
         except BillingError as error:
             yield sse_event({"type": "error", **error.payload()["error"]})
         except (LLMProviderError, ValueError) as error:

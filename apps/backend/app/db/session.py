@@ -36,7 +36,7 @@ async def get_user_session(user_id: UUID) -> AsyncIterator[AsyncSession]:
 
 @asynccontextmanager
 async def get_system_session(acting_for: UUID | None = None) -> AsyncIterator[AsyncSession]:
-    """Session for server-side writes users must not make themselves (OAuth, rate limits, credits).
+    """Session for server-side writes users must not make themselves (OAuth, rate limits, usage).
 
     `acting_for` additionally satisfies that user's owner policies, so one transaction can
     read their preferences and write their ledger.

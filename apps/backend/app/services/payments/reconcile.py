@@ -7,7 +7,7 @@ in that window, so run this after any outage:
     python -m app.services.payments.reconcile --apply    # apply the provider's current state
 
 The provider's current state is authoritative; each change goes through the same `apply_event`
-the webhooks use, so credits and entitlements follow.
+the webhooks use, so the plan and its allowances follow.
 """
 
 import asyncio
@@ -19,7 +19,6 @@ from sqlalchemy import select
 
 from app.db.models import Subscription
 from app.db.session import get_system_session
-from app.services.billing.ledger import CreditLedger
 from app.services.billing.registry import load_catalog
 from app.services.billing.subscriptions import EventType, apply_event
 from app.services.payments.base import IgnoredEvent, PaymentError, PaymentProvider, ResolvedEvent
@@ -81,7 +80,7 @@ async def reconcile(provider: PaymentProvider, apply: bool) -> list[Drift]:
                 continue
             drifts.append(Drift(sub.user_id, str(sub.provider_subscription_id), describe_stored(sub), describe_event(resolved)))
             if apply:
-                await apply_event(CreditLedger(session), catalog, sub.user_id, resolved.event, now)
+                await apply_event(session, catalog, sub.user_id, resolved.event, now)
                 if resolved.manage_url:
                     sub.provider_manage_url = resolved.manage_url
     return drifts

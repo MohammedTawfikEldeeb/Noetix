@@ -335,7 +335,7 @@
 .mk-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:6px 11px;font-size:11px;color:var(--ink);cursor:pointer}
 .mk-chip svg:first-child{color:var(--blue)}.mk-chip-name{font-weight:600}
 .mk-chip-auto{background:#dbeafe;color:var(--blue-dark);border-radius:999px;padding:1px 7px;font-size:10px;font-weight:600}
-.mk-chip-credits{background:#dcfce7;color:#166534;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:600}
+.mk-chip-left{background:#dcfce7;color:#166534;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:600}
 .mk-chip-caret{transition:transform .15s}.mk-chip.open .mk-chip-caret{transform:rotate(180deg)}
 
 /* youtube */

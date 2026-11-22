@@ -16,9 +16,9 @@ import appIcon from '../../../../assets/n_icon_withoutbackground.png';
 export type Color = 'blue' | 'yellow' | 'green' | 'pink';
 const COLORS: Color[] = ['blue', 'yellow', 'green', 'pink'];
 
-export function ModelChip({ name = 'Claude Sonnet 5.5', credits = '1,240', auto = true, open = false, onClick }: { name?: string; credits?: string; auto?: boolean; open?: boolean; onClick?: () => void }) {
+export function ModelChip({ name = 'Claude Sonnet 5.5', left = '42 left', auto = true, open = false, onClick }: { name?: string; left?: string; auto?: boolean; open?: boolean; onClick?: () => void }) {
   return <button type="button" className={`mk-chip${open ? ' open' : ''}`} onClick={onClick} aria-expanded={open}>
-    <Sparkles size={12}/><span className="mk-chip-name">{name}</span>{auto && <span className="mk-chip-auto">Auto</span>}<span className="mk-chip-credits">{credits} credits</span><ChevronUp size={12} className="mk-chip-caret"/>
+    <Sparkles size={12}/><span className="mk-chip-name">{name}</span>{auto && <span className="mk-chip-auto">Auto</span>}<span className="mk-chip-left">{left}</span><ChevronUp size={12} className="mk-chip-caret"/>
   </button>;
 }
 
@@ -269,19 +269,19 @@ export function ExportDemo() {
 }
 
 /* ------------------------------------------------------------------ */
-/* 4. Models and credits (names from the real billing catalog)         */
+/* 4. Models and allowances (names from the real billing catalog)      */
 /* ------------------------------------------------------------------ */
 
 type Provider = 'anthropic' | 'openai' | 'qwen' | 'google';
 const PROVIDER_MARK: Record<Provider, string> = { anthropic: 'A', openai: '◎', qwen: 'Q', google: 'G' };
-const MODELS: { id: string; name: string; desc: string; provider?: Provider; plan?: string; premium?: boolean }[] = [
+const MODELS: { id: string; name: string; desc: string; provider?: Provider; plan?: string; tier?: string }[] = [
   { id: 'auto', name: 'Auto', desc: 'Noetix picks the best model for each task.' },
-  { id: 'sonnet', name: 'Claude Sonnet 5.5', desc: 'High-quality summaries and analysis.', provider: 'anthropic', premium: true },
-  { id: 'gemini', name: 'Gemini 4 Carbon', desc: 'Google’s most capable model.', provider: 'google', premium: true },
-  { id: 'qwenplus', name: 'Qwen 3.7 Plus', desc: 'Strong multilingual quality.', provider: 'qwen' },
-  { id: 'sol', name: 'GPT-6.2 Sol', desc: 'High-capability model for demanding material.', provider: 'openai', plan: 'Max' },
-  { id: 'qwenmax', name: 'Qwen 4 Max', desc: 'Qwen’s flagship model.', provider: 'qwen', plan: 'Max' },
-  { id: 'opus', name: 'Claude Opus 5.5', desc: 'Top-tier depth for demanding material.', provider: 'anthropic', plan: 'Ultimate' },
+  { id: 'haiku', name: 'Claude Haiku 5.5', desc: 'Fast, accurate and well-structured writing.', provider: 'anthropic' },
+  { id: 'sonnet', name: 'Claude Sonnet 5.5', desc: 'High-quality summaries and analysis.', provider: 'anthropic', tier: 'Advanced' },
+  { id: 'gemini', name: 'Gemini 4 Carbon', desc: 'Google’s most capable everyday model.', provider: 'google', tier: 'Advanced' },
+  { id: 'qwenmax', name: 'Qwen 4 Max', desc: 'Qwen’s flagship model.', provider: 'qwen', tier: 'Advanced' },
+  { id: 'opus', name: 'Claude Opus 5.5', desc: 'Top-tier depth for demanding material.', provider: 'anthropic', tier: 'Deep' },
+  { id: 'astra', name: 'GPT-6.2 Astra', desc: 'OpenAI’s most capable model.', provider: 'openai', plan: 'Pro', tier: 'Deep' },
 ];
 
 export function ModelDemo() {
@@ -294,11 +294,11 @@ export function ModelDemo() {
       <div className="mk-pop-list">{MODELS.map((m) => <button key={m.id} type="button" className={`mk-opt${pick === m.id ? ' on' : ''}${m.plan ? ' locked' : ''}`}
         onClick={() => { if (m.plan) { setNudge(`${m.name} is included in the ${m.plan} plan.`); return; } setNudge(''); setPick(m.id); }}>
         <span className={`mk-prov ${m.provider ?? 'auto'}`}>{m.provider ? PROVIDER_MARK[m.provider] : <Sparkles size={12}/>}</span>
-        <span className="mk-opt-text"><b>{m.name}{m.premium && <em className="mk-prem">Premium</em>}</b><small>{m.desc}</small></span>
+        <span className="mk-opt-text"><b>{m.name}{m.tier && <em className="mk-prem">{m.tier}</em>}</b><small>{m.desc}</small></span>
         {m.plan ? <span className="mk-lock"><Lock size={11}/> {m.plan}</span> : pick === m.id && <Check size={14}/>}</button>)}</div>
       {nudge && <p className="mk-nudge">{nudge} <a href="/pricing">See plans</a></p>}
-      <div className="mk-meter"><div className="mk-row between"><b>1,240 credits left</b><span className="mk-faint">Resets Dec 1</span></div><div className="mk-meter-bar"><span style={{ width: '69%' }}/></div>
-        <p className="mk-faint">Premium models: 310 of 900 used</p><a href="/pricing">Upgrade for more models and credits ↗</a></div></div>}
-    <ModelChip name={active.id === 'auto' ? 'Claude Sonnet 5.5' : active.name} auto={active.id === 'auto'} credits="1,240" open={open} onClick={() => setOpen((o) => !o)}/>
+      <div className="mk-meter"><div className="mk-row between"><b>42 of 60 advanced uses left</b><span className="mk-faint">Resets Dec 1</span></div><div className="mk-meter-bar"><span style={{ width: '70%' }}/></div>
+        <p className="mk-faint">Deep models: 3 of 10 used · Summaries: 612 of 800</p><a href="/pricing">Upgrade for more of everything ↗</a></div></div>}
+    <ModelChip name={active.id === 'auto' ? 'Claude Haiku 5.5' : active.name} auto={active.id === 'auto'} left="42 left" open={open} onClick={() => setOpen((o) => !o)}/>
   </div>;
 }

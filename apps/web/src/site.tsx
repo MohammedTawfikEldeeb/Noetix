@@ -106,7 +106,21 @@ interface BillingOverview {
   status?: string;
   cancel_at_period_end?: boolean;
   subscription?: { provider: string | null; manage_url: string | null } | null;
-  credits: { balance: number; monthly_allowance: number };
+}
+
+/** One row of GET /billing/entitlements: what the plan allows and what is left of it. */
+interface Entitlement {
+  key: string;
+  label: string;
+  noun: string;
+  text: string;
+  limit: number | null;
+  period: string;
+  used: number;
+  remaining: number | null;
+  unlimited: boolean;
+  included: boolean;
+  resets_at: string | null;
 }
 
 const PAYMENT_POLL_MS = 2000;
@@ -128,8 +142,8 @@ function fetchBilling(token: string, fresh: boolean): Promise<BillingOverview | 
 }
 
 /**
- * The signed-in user's plan and credits. After a checkout the paid plan arrives by webhook a
- * moment later, so with `awaitPlan` it keeps asking until the plan matches (or gives up).
+ * The signed-in user's plan. After a checkout the paid plan arrives by webhook a moment
+ * later, so with `awaitPlan` it keeps asking until the plan matches (or gives up).
  */
 function useBilling(session: Session | null, awaitPlan: string | null = null): { billing: BillingOverview | null; timedOut: boolean } {
   const [billing, setBilling] = useState<BillingOverview | null>(null);
@@ -148,7 +162,7 @@ function useBilling(session: Session | null, awaitPlan: string | null = null): {
     const load = async () => {
       const body = await fetchBilling(token, Boolean(awaitPlan));
       if (!active) return;
-      if (body?.plan && body.credits) setBilling(body);
+      if (body?.plan) setBilling(body);
       if (body?.plan?.id !== awaitPlan) retry();
     };
     void load();
@@ -188,7 +202,55 @@ function PricingPlans({ session }: { session: Session | null }) {
   );
 }
 
-const formatCredits = (credits: number) => (credits >= 100 ? Math.round(credits).toLocaleString('en-US') : String(Math.round(credits * 10) / 10));
+const PERIOD_WORD: Record<string, string> = { day: 'today', week: 'this week', month: 'this period', total: 'saved' };
+
+/** What the user has left of each allowance. Rendered straight from the API, so the labels,
+ *  the numbers and the wording all come from the same place the backend enforces. */
+function UsageMeters({ session, planId }: { session: Session; planId: string | undefined }) {
+  const [rows, setRows] = useState<Entitlement[] | null>(null);
+  const token = session.access_token;
+  useEffect(() => {
+    let active = true;
+    fetch(`${getApiBase()}/billing/entitlements`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { quotas?: Entitlement[] } | null) => { if (active && Array.isArray(body?.quotas)) setRows(body.quotas); })
+      .catch(() => { /* the meters are a nicety; the plan above still renders */ });
+    return () => { active = false; };
+  }, [token, planId]);
+  if (!rows?.length) return null;
+  return (
+    <div className="usage-meters">
+      {rows.filter((row) => row.included).map((row) => {
+        const pct = row.unlimited || !row.limit ? 0 : Math.min(100, Math.round((row.used / row.limit) * 100));
+        const state = row.unlimited ? 'ok' : pct >= 100 ? 'empty' : pct >= 85 ? 'low' : 'ok';
+        return (
+          <div key={row.key} className={`usage-meter is-${state}`}>
+            <p className="usage-meter-row">
+              <span className="usage-meter-label">{row.label}</span>
+              <span className="usage-meter-value">
+                {row.unlimited
+                  ? `${row.used.toLocaleString('en-US')} ${PERIOD_WORD[row.period] ?? ''} · Unlimited`
+                  : `${row.used.toLocaleString('en-US')} of ${row.limit?.toLocaleString('en-US')} ${PERIOD_WORD[row.period] ?? ''}`}
+              </span>
+            </p>
+            {!row.unlimited && (
+              <div
+                className="usage-meter-bar"
+                role="progressbar"
+                aria-label={`${row.label} used`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={pct}
+              >
+                <span style={{ width: `${pct}%` }} />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 function BillingPage({ session }: { session: Session | null }) {
   const returned = new URLSearchParams(window.location.search).get('checkout') === 'success' ? new URLSearchParams(window.location.search).get('plan') : null;
@@ -212,11 +274,11 @@ function BillingPage({ session }: { session: Session | null }) {
       : `You’re all set. Welcome to the ${billing?.plan.name} plan.`
     : null;
   const planBlurb = !billing ? 'Loading your plan…'
-    : !paid ? 'You’re on the Free plan. Upgrade any time for more AI credits, stronger models and more room for highlights and notes.'
+    : !paid ? 'You’re on the Free plan. Upgrade any time for more summaries, more chat, the advanced models and unlimited highlights.'
     : cancelling ? `Your subscription is cancelled and stays active until ${endsOn}.`
     : billing.status === 'past_due' ? 'Your last payment did not go through. Update your payment method to keep your plan.'
     : `Your subscription renews on ${endsOn}.`;
-  return <main className="account-page wrap"><div className="account-links"><a href="/account/preferences"><Settings2 size={14}/> Preferences</a><a href="/pricing"><FileText size={14}/> Compare plans</a></div><div className="section-kicker">YOUR ACCOUNT</div><h1>Billing &amp; plans</h1><p className="account-email">Signed in as <strong>{session.user.email}</strong></p><section className="billing-current"><div><span className="section-kicker">CURRENT PLAN</span><h2>{billing ? `${billing.plan.name} plan` : 'Free account'}</h2>{notice && <p className={`billing-notice${confirming ? '' : ' is-done'}`} role="status">{notice}</p>}<p>{planBlurb}</p>{paid && manageUrl && <p><a className="billing-manage" href={manageUrl} target="_blank" rel="noreferrer">Manage subscription</a></p>}{billing && <div className="billing-meter"><p className="billing-credits"><strong>{formatCredits(billing.credits.balance)}</strong> of {formatCredits(billing.credits.monthly_allowance)} credits left · resets {new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p><div className="billing-meter-bar" role="progressbar" aria-label="Credits remaining" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, (billing.credits.balance / Math.max(1, billing.credits.monthly_allowance)) * 100))}><span style={{ width: `${Math.min(100, (billing.credits.balance / Math.max(1, billing.credits.monthly_allowance)) * 100)}%` }}/></div></div>}</div><span className="account-status"><i/>{paid ? (cancelling ? `Ends ${endsOn}` : 'Active subscription') : 'No active subscription'}</span></section><div className="account-plans" ref={plansRef}><div className="section-kicker">PLANS</div><h2>More room to learn.</h2><Plans session={session} billing={billing} assumeFree chosenPlanId={chosenPlanId}/></div><button className="button button-outline signout-button" onClick={async () => { await supabase.auth.signOut(); window.location.assign('/'); }}>Sign out</button></main>;
+  return <main className="account-page wrap"><div className="account-links"><a href="/account/preferences"><Settings2 size={14}/> Preferences</a><a href="/pricing"><FileText size={14}/> Compare plans</a></div><div className="section-kicker">YOUR ACCOUNT</div><h1>Billing &amp; plans</h1><p className="account-email">Signed in as <strong>{session.user.email}</strong></p><section className="billing-current"><div><span className="section-kicker">CURRENT PLAN</span><h2>{billing ? `${billing.plan.name} plan` : 'Free account'}</h2>{notice && <p className={`billing-notice${confirming ? '' : ' is-done'}`} role="status">{notice}</p>}<p>{planBlurb}</p>{paid && manageUrl && <p><a className="billing-manage" href={manageUrl} target="_blank" rel="noreferrer">Manage subscription</a></p>}{billing && <div className="billing-meter"><p className="billing-usage-head">What you have used · resets {new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p><UsageMeters session={session} planId={billing.plan.id}/></div>}</div><span className="account-status"><i/>{paid ? (cancelling ? `Ends ${endsOn}` : 'Active subscription') : 'No active subscription'}</span></section><div className="account-plans" ref={plansRef}><div className="section-kicker">PLANS</div><h2>More room to learn.</h2><Plans session={session} billing={billing} assumeFree chosenPlanId={chosenPlanId}/></div><button className="button button-outline signout-button" onClick={async () => { await supabase.auth.signOut(); window.location.assign('/'); }}>Sign out</button></main>;
 }
 
 function PricingPage({ session, currentPath }: { session: Session | null; currentPath?: string }) {
@@ -224,16 +286,16 @@ function PricingPage({ session, currentPath }: { session: Session | null; curren
   useReveal(root);
   return <><Navigation session={session} currentPath={currentPath || '/pricing'}/><main className="pricing-route" ref={root}>
     <div className="pricing-deco" aria-hidden="true"><div className="lp-blobs"><i/><i/></div><div className="lp-grid-bg"/></div>
-    <section className="wrap pricing-route-heading lp-rise"><div className="section-kicker"><i/> PRICING PLANS</div><h1>Predictable pricing for curious minds</h1><p>Start free, then pick the plan that fits how much you learn. Higher plans add more AI credits, stronger models, Obsidian and Notion export, and more room for highlights and notes.</p></section>
+    <section className="wrap pricing-route-heading lp-rise"><div className="section-kicker"><i/> PRICING PLANS</div><h1>Predictable pricing for curious minds</h1><p>Start free, then pick the plan that fits how much you learn. Every plan counts what you actually do — summaries, chat messages, transcripts — with no credits to budget. Higher plans add more of each and open up the advanced and deep models.</p></section>
     <section className="wrap pricing-plans-wrap" data-reveal><PricingPlans session={session}/></section>
-    <section className="wrap comparison-section" data-reveal><div className="section-kicker">FULL COMPARISON</div><h2>Compare every plan</h2><p>See exactly what each plan includes, from monthly AI credits to the models you can choose.</p><PlanComparison/></section>
-    <section className="wrap integration-detail" data-reveal><div className="integration-copy"><span className="section-kicker">EXPORT</span><h2>Take your notes to your second brain</h2><p>Download Markdown or plain text on any plan. Starter adds Obsidian, with properties you can search; Pro adds Notion, with a page per video or article and sub-pages for each section. Exporting again with the same name replaces the previous export.</p>
+    <section className="wrap comparison-section" data-reveal><div className="section-kicker">FULL COMPARISON</div><h2>Compare every plan</h2><p>See exactly what each plan includes, from how many summaries you get to the models you can choose.</p><PlanComparison/></section>
+    <section className="wrap integration-detail" data-reveal><div className="integration-copy"><span className="section-kicker">EXPORT</span><h2>Take your notes to your second brain</h2><p>Markdown, plain text, Obsidian and Notion export are on every plan, Free included. Obsidian files carry properties you can search; Notion gets a page per video or article with sub-pages for each section. Exporting again with the same name replaces the previous export.</p>
       <ul className="integration-list"><li><Check size={14}/>Folders: Noetix › YouTube or Noetix › Web Pages</li><li><Check size={14}/>Obsidian properties: title, tags, content_type, source_url</li><li><Check size={14}/>Notion sub-pages: Highlights, Notes, Summary</li></ul></div>
       <div className="mk-obs integration-obs" aria-hidden="true"><div className="mk-tree"><b>Noetix</b><div>▾ Web Pages</div><div className="in">▾ How AI agents remember</div><div className="in2 sel">Combined note</div><div>▸ YouTube</div></div>
         <div className="mk-note-doc"><h5>How AI agents remember long conversations</h5><dl className="mk-props"><dt>title</dt><dd>How AI agents remember…</dd><dt>tags</dt><dd><i>webpage</i><i>noetix</i></dd><dt>content_type</dt><dd>all</dd><dt>source_url</dt><dd className="lnk">learn.example.com/how-agents-remember</dd></dl>
           <h6>Summary</h6><p>Agents shrink a growing conversation so it fits the model’s token limit…</p><h6>Highlights</h6><p>“Most tools compact the history once it reaches about 75% of the limit.”</p><h6>Notes</h6><p>Compaction starts near 75% of the window.</p></div></div></section>
-    <section className="wrap pricing-faq" data-reveal><div className="section-kicker">QUESTIONS</div><h2>Pricing, plans, and your content</h2><div className="faq-list"><details><summary>How much do the paid plans cost?<ChevronDown/></summary><p>Starter is $3 a month, Pro is $7, Max is $15 and Ultimate is $20. Free is free forever. Cards are charged in US dollars; the Egyptian pound amounts shown are estimates. If you pay from Egypt, use a card enabled for online payments, Apple Pay or Google Pay.</p></details><details><summary>Can I subscribe today?<ChevronDown/></summary><p>Yes. Sign in, choose a plan and pay on a secure checkout page with a Visa or Mastercard, Apple Pay or Google Pay. Your plan activates within moments, and you can cancel any time.</p></details><details><summary>What are AI credits?<ChevronDown/></summary><p>Each summary, chat reply or note draft uses credits based on the model and the length of the text. Lighter models use very few; premium models use more. Credits refresh every month.</p></details><details><summary>How do exports work?<ChevronDown/></summary><p>Download Markdown or TXT, export to a connected Notion workspace, or create an Obsidian-compatible Markdown file.</p></details><details><summary>Does Noetix store my YouTube history?<ChevronDown/></summary><p>No. Noetix processes only the specific video you choose and does not scan your browsing history.</p></details></div></section>
-    <section className="wrap"><div className="lp-cta" data-reveal><div className="lp-blobs" aria-hidden="true"><i/><i/></div><span className="section-kicker">GET STARTED</span><h2>Keep the ideas that matter.</h2><p>Start free, then upgrade when you need more credits and stronger models.</p><div className="hero-actions"><a className="button button-primary hero-btn-primary" href={storeUrl || (session ? '/account/billing' : '/login')}><span>Get started free</span><ArrowRight size={15}/></a><a className="button button-light hero-btn-secondary" href="/#how-it-works"><span>See how it works</span></a></div></div></section>
+    <section className="wrap pricing-faq" data-reveal><div className="section-kicker">QUESTIONS</div><h2>Pricing, plans, and your content</h2><div className="faq-list"><details><summary>How much do the paid plans cost?<ChevronDown/></summary><p>Starter is $5 a month, Pro is $15 and Ultimate is $26. Free is free forever. Cards are charged in US dollars; the Egyptian pound amounts shown are estimates. If you pay from Egypt, use a card enabled for online payments, Apple Pay or Google Pay.</p></details><details><summary>Can I subscribe today?<ChevronDown/></summary><p>Yes. Sign in, choose a plan and pay on a secure checkout page with a Visa or Mastercard, Apple Pay or Google Pay. Your plan activates within moments, and you can cancel any time.</p></details><details><summary>How are the limits counted?<ChevronDown/></summary><p>There are no credits. Each plan gives you a number of summaries, chat messages, transcripts and note drafts, and you spend one of each when you use it. Monthly allowances reset when your billing period renews; daily ones reset at midnight UTC.</p></details><details><summary>What are the advanced and deep models?<ChevronDown/></summary><p>Everyday work runs on the standard models and counts against your summaries or chat messages. The advanced models (Claude Sonnet 5.5, Gemini 4 Carbon, GPT-5.4 and others) and the deep ones (Claude Opus 5.5, Claude Fable 5.2, GPT-6.2 Astra) cost far more to run, so each has its own smaller allowance. Pick one from the model menu and it draws on that allowance instead.</p></details><details><summary>How do exports work?<ChevronDown/></summary><p>Download Markdown or TXT, export to a connected Notion workspace, or create an Obsidian-compatible Markdown file.</p></details><details><summary>Does Noetix store my YouTube history?<ChevronDown/></summary><p>No. Noetix processes only the specific video you choose and does not scan your browsing history.</p></details></div></section>
+    <section className="wrap"><div className="lp-cta" data-reveal><div className="lp-blobs" aria-hidden="true"><i/><i/></div><span className="section-kicker">GET STARTED</span><h2>Keep the ideas that matter.</h2><p>Start free, then upgrade when you need more summaries and the stronger models.</p><div className="hero-actions"><a className="button button-primary hero-btn-primary" href={storeUrl || (session ? '/account/billing' : '/login')}><span>Get started free</span><ArrowRight size={15}/></a><a className="button button-light hero-btn-secondary" href="/#how-it-works"><span>See how it works</span></a></div></div></section>
   </main><SiteFooter/></>;
 }
 

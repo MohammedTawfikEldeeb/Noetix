@@ -55,10 +55,10 @@ def test_guest_summary_stream_does_not_require_login(monkeypatch):
 
 
 def test_billing_refusals_become_structured_http_errors(monkeypatch):
-    from app.services.billing.errors import InsufficientCreditsError
+    from app.services.billing.errors import QuotaExceededError
 
     async def refuse(*_args, **_kwargs):
-        raise InsufficientCreditsError()
+        raise QuotaExceededError("basic_summaries", "summaries", 3, "day", 3, "pro", "Pro")
 
     monkeypatch.setattr("app.routes.summaries.authorize_ai_call", refuse)
     response = TestClient(app).post("/api/v1/summaries/stream", json={
@@ -67,7 +67,10 @@ def test_billing_refusals_become_structured_http_errors(monkeypatch):
         "transcript": [{"text": "Guest segment", "start_seconds": 0}],
     })
     assert response.status_code == 402
-    assert response.json()["error"]["code"] == "insufficient_credits"
+    body = response.json()["error"]
+    assert body["code"] == "plan_limit_reached"
+    assert (body["limit_key"], body["limit"], body["period"]) == ("basic_summaries", 3, "day")
+    assert body["required_plan"] == "pro"
 
 
 def test_phone_otp_routes_normalize_and_delegate_to_supabase(monkeypatch):

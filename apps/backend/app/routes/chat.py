@@ -147,7 +147,7 @@ async def create_chat_message(
                 ChatMessage(user_id=user.id, conversation_id=conversation_id, role="assistant", body=response_text),
             ])
             await session.execute(update(Conversation).where(Conversation.id == conversation_id).values(updated_at=func.now()))
-        yield sse_event({"type": "done", "conversation_id": str(conversation_id), **llm.credits_snapshot()})
+        yield sse_event({"type": "done", "conversation_id": str(conversation_id), **llm.usage_snapshot()})
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={
         "Cache-Control": "no-cache, no-transform",

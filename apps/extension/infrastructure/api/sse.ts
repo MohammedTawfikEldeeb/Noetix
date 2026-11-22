@@ -1,5 +1,5 @@
 import { ApiRequestError, billingStatusForCode, readApiError } from './api-errors';
-import { isModelRejection, publishCreditsFrom, publishModelRejected } from './credit-events';
+import { isModelRejection, publishModelRejected, publishUsageFrom } from './usage-events';
 
 /** A parsed `data:` frame from a backend Server-Sent Events stream. */
 export type SseEvent = { type: string } & Record<string, unknown>;
@@ -31,7 +31,7 @@ export async function readSseStream(
     if (event.type === 'error') {
       const message = typeof event.message === 'string' ? event.message
         : typeof event.code === 'string' ? event.code : `${fallbackError}.`;
-      // Plan and credit refusals keep their status and code, as they would over plain HTTP.
+      // Plan and allowance refusals keep their status and code, as they would over plain HTTP.
       const status = billingStatusForCode(event.code);
       if (isModelRejection(event.code)) publishModelRejected();
       if (status) {
@@ -39,7 +39,7 @@ export async function readSseStream(
       }
       throw new Error(message);
     }
-    publishCreditsFrom(event);
+    publishUsageFrom(event);
     await onEvent(event);
   };
 

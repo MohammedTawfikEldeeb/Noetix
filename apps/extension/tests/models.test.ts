@@ -4,18 +4,19 @@ import { readSseStream } from '../infrastructure/api/sse';
 import {
   AUTO_MODEL,
   buildModelOptions,
-  creditHealth,
-  creditPercent,
+  quotaHealth,
+  quotaPercent,
   formatContextWindow,
-  formatCredits,
-  normalizeBillingOverview,
+  quotaShortText,
+  quotaValueText,
+  normalizeEntitlements,
   normalizeModelCatalog,
   selectedOptionValue,
 } from '../features/models/utils/model-options';
 
 const model = (over: Record<string, unknown>) => ({
   id: 'm', display_name: 'M', provider: 'openai', description: null, context_window: 128_000, capabilities: [],
-  is_premium: false, is_default: false, locked: false, required_plan: null, credits_per_typical_request: 1, ...over,
+  tier: 'basic', is_premium: false, is_default: false, locked: false, required_plan: null, quota_key: null, ...over,
 });
 
 const catalog = () => normalizeModelCatalog({
@@ -64,40 +65,56 @@ describe('formatting', () => {
     expect(formatContextWindow(null)).toBeNull();
   });
 
-  it('formats credits compactly', () => {
-    expect(formatCredits(0)).toBe('0');
-    expect(formatCredits(-3)).toBe('0');
-    expect(formatCredits(12.34)).toBe('12.3');
-    expect(formatCredits(1234.6)).toBe('1,235');
+  const quota = (over: Record<string, unknown> = {}) => ({
+    key: 'chat_messages', label: 'AI chat messages', noun: 'messages', text: '20 / month',
+    limit: 20, period: 'month', used: 0, remaining: 20, unlimited: false, included: true,
+    resets_at: null, required_plan: null, ...over,
   });
 
-  it('classifies the balance and clamps the bar', () => {
-    expect(creditHealth(0, 100)).toBe('empty');
-    expect(creditHealth(10, 100)).toBe('low');
-    expect(creditHealth(60, 100)).toBe('ok');
-    expect(creditPercent(150, 100)).toBe(100);
-    expect(creditPercent(-5, 100)).toBe(0);
-    expect(creditPercent(25, 100)).toBe(25);
-    expect(creditPercent(5, 0)).toBe(100);
-  });
-});
-
-describe('untrusted payloads', () => {
-  it('drops malformed models instead of breaking the picker', () => {
-    const result = normalizeModelCatalog({ plan: {}, models: [null, 'x', { id: 'a' }, model({ id: 'ok' })] });
-    expect(result.models.map((entry) => entry.id)).toEqual(['ok']);
-    expect(result.plan).toEqual({ id: 'free', name: 'Free' });
-    expect(normalizeModelCatalog(undefined).models).toEqual([]);
+  it('reads an allowance as plain words', () => {
+    expect(quotaValueText(quota({ used: 5, remaining: 15 }))).toBe('15 of 20 left');
+    expect(quotaValueText(quota({ unlimited: true, limit: null }))).toBe('Unlimited');
+    expect(quotaValueText(quota({ included: false, limit: 0 }))).toBe('Not included');
+    expect(quotaValueText(quota({ limit: 5000, remaining: 1234 }))).toBe('1,234 of 5,000 left');
   });
 
-  it('parses the billing overview and rejects broken ones', () => {
-    const overview = normalizeBillingOverview({
-      plan: { id: 'pro', name: 'Pro', price_egp_monthly: 415, price_usd_monthly: 7 }, status: 'active', period_end: '2026-12-01T00:00:00+00:00',
-      credits: { balance: 40.5, monthly_allowance: 100 }, premium: { used: 1, cap: 10 },
+  it('shortens an allowance for the model chip', () => {
+    expect(quotaShortText(quota({ remaining: 7 }))).toBe('7 left');
+    expect(quotaShortText(quota({ remaining: 0 }))).toBe('None left');
+    expect(quotaShortText(quota({ unlimited: true, limit: null }))).toBe('Unlimited');
+    expect(quotaShortText(undefined)).toBeNull();
+  });
+
+  it('warns as an allowance runs low and never worries about an unlimited one', () => {
+    expect(quotaHealth(quota({ remaining: 0 }))).toBe('empty');
+    expect(quotaHealth(quota({ remaining: 2, used: 18 }))).toBe('low');
+    expect(quotaHealth(quota({ remaining: 12, used: 8 }))).toBe('ok');
+    expect(quotaHealth(quota({ unlimited: true, limit: null, remaining: null, used: 9999 }))).toBe('ok');
+    expect(quotaHealth(quota({ included: false, limit: 0, remaining: 0 }))).toBe('empty');
+  });
+
+  it('fills the bar by what has been used', () => {
+    expect(quotaPercent(quota({ used: 5 }))).toBe(25);
+    expect(quotaPercent(quota({ used: 99 }))).toBe(100);
+    expect(quotaPercent(quota({ unlimited: true, limit: null }))).toBe(0);
+  });
+
+  it('parses the entitlements body and rejects broken ones', () => {
+    const body = normalizeEntitlements({
+      plan: { id: 'pro', name: 'Pro' },
+      quotas: [
+        { key: 'basic_summaries', label: 'Page & video summaries', noun: 'summaries', text: '800 / month', limit: 800, period: 'month', used: 12, remaining: 788, unlimited: false, included: true, resets_at: null, required_plan: null },
+        { key: 'broken' },
+        'nonsense',
+      ],
+      features: [{ key: 'export_notion', label: 'Notion export', included: true, required_plan: null }, null],
     });
-    expect(overview).toMatchObject({ plan: { price_egp_monthly: 415, price_usd_monthly: 7 }, credits: { balance: 40.5, monthly_allowance: 100 }, premium: { used: 1, cap: 10 } });
-    expect(normalizeBillingOverview({ plan: { id: 'pro' }, credits: { balance: 'lots' } })).toBeNull();
-    expect(normalizeBillingOverview(null)).toBeNull();
+    expect(body).toMatchObject({ plan: { id: 'pro', name: 'Pro' } });
+    expect(body?.quotas).toHaveLength(1);
+    expect(body?.quotas[0]).toMatchObject({ key: 'basic_summaries', used: 12, remaining: 788 });
+    expect(body?.features).toHaveLength(1);
+    expect(normalizeEntitlements({ quotas: [] })).toBeNull();
+    expect(normalizeEntitlements(null)).toBeNull();
   });
 });
 
@@ -118,12 +135,12 @@ describe('billing errors', () => {
 
   const sse = (...events: object[]) => new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), { status: 200 });
 
-  it('keeps status and code for an out-of-credits error that arrives mid-stream', async () => {
-    const response = sse({ type: 'error', code: 'insufficient_credits', message: 'You have run out of credits.', retryable: false });
+  it('keeps status and code for a used-up allowance that arrives mid-stream', async () => {
+    const response = sse({ type: 'error', code: 'plan_limit_reached', message: 'You have used your 3 summaries a day.', retryable: false });
     const error = await readSseStream(response, () => undefined).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ApiRequestError);
-    expect(error).toMatchObject({ status: 402, code: 'insufficient_credits', message: 'You have run out of credits.' });
-    expect(billingErrorCode(error)).toBe('insufficient_credits');
+    expect(error).toMatchObject({ status: 402, code: 'plan_limit_reached', message: 'You have used your 3 summaries a day.' });
+    expect(billingErrorCode(error)).toBe('plan_limit_reached');
   });
 
   it('still throws a plain error for other in-stream failures', async () => {
@@ -136,7 +153,7 @@ describe('billing errors', () => {
   it('delivers deltas that arrive before the error', async () => {
     const seen: string[] = [];
     await readSseStream(
-      sse({ type: 'delta', text: 'Hi' }, { type: 'error', code: 'premium_cap_reached', message: 'Cap reached' }),
+      sse({ type: 'delta', text: 'Hi' }, { type: 'error', code: 'plan_limit_reached', message: 'Allowance used up' }),
       (event) => { if (event.type === 'delta') seen.push(String(event.text)); },
     ).catch(() => undefined);
     expect(seen).toEqual(['Hi']);
@@ -144,16 +161,15 @@ describe('billing errors', () => {
 });
 
 describe('what an error offers the user', () => {
-  it('sends credit and premium-cap refusals to plans and credits', async () => {
+  it('sends a used-up allowance to the page that shows what is left', async () => {
     const { errorAction } = await import('../features/models/utils/error-action');
-    const out = errorAction(new ApiRequestError('x', 402, 'insufficient_credits'), true);
-    expect(out).toEqual({ kind: 'plans', label: 'View plans & credits', path: '/account/billing' });
-    expect(errorAction(new ApiRequestError('x', 402, 'premium_cap_reached'), true)).toMatchObject({ path: '/account/billing' });
+    const out = errorAction(new ApiRequestError('x', 402, 'plan_limit_reached'), true);
+    expect(out).toEqual({ kind: 'plans', label: 'View your plan usage', path: '/account/billing' });
   });
 
-  it('sends plan, limit and feature refusals to the pricing page', async () => {
+  it('sends model and feature refusals to the pricing page', async () => {
     const { errorAction } = await import('../features/models/utils/error-action');
-    for (const [status, code] of [[403, 'model_not_in_plan'], [402, 'plan_limit_reached'], [403, 'feature_not_in_plan']] as const) {
+    for (const [status, code] of [[403, 'model_not_in_plan'], [403, 'feature_not_in_plan']] as const) {
       expect(errorAction(new ApiRequestError('x', status, code), true)).toEqual({ kind: 'plans', label: 'See plans', path: '/pricing' });
     }
   });

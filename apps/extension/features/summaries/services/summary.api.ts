@@ -1,7 +1,7 @@
 import { readJson } from '../../../infrastructure/api/api-errors';
 import { readTextStream } from '../../../infrastructure/api/sse';
 import { apiFetch, authenticatedFetch } from '../../auth/services/auth.service';
-import { publishCreditsFrom } from '../../../infrastructure/api/credit-events';
+import { publishUsageFrom } from '../../../infrastructure/api/usage-events';
 import { withSelectedModel } from '../../models/services/model-request';
 import type { Segment } from '../../transcripts/types/transcript.types';
 
@@ -57,7 +57,7 @@ export async function fetchQuestionSuggestions(
     body: JSON.stringify({ video_title: input.videoTitle, transcript: transcriptPayload(input.transcript) }),
   }));
   const result = await readJson<{ questions?: Array<{ question?: string; context?: string }> }>(response, 'Question suggestions failed');
-  publishCreditsFrom(result);
+  publishUsageFrom(result);
   if (!result.questions) throw new Error('Question suggestions failed.');
   return result.questions;
 }

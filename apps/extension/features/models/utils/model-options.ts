@@ -1,5 +1,5 @@
 import { isRecord } from '../../../shared/utils/guards';
-import type { BillingOverview, ModelCatalog, ModelInfo } from '../types/models.types';
+import type { Entitlements, ModelCatalog, ModelInfo, PlanFeature, Quota } from '../types/models.types';
 
 /** Value of the picker entry that means "use my plan's default model". */
 export const AUTO_MODEL = 'auto';
@@ -25,23 +25,51 @@ export function formatContextWindow(tokens: number | null | undefined): string |
   return `${Math.round(tokens / 1000)}K`;
 }
 
-export function formatCredits(credits: number): string {
-  if (!Number.isFinite(credits) || credits <= 0) return '0';
-  if (credits >= 100) return Math.round(credits).toLocaleString('en-US');
-  return String(Math.round(credits * 10) / 10);
+const count = (value: number) => Math.max(0, Math.round(value)).toLocaleString('en-US');
+
+export type QuotaHealth = 'ok' | 'low' | 'empty';
+
+/** How close one allowance is to running out. Unlimited is always fine. */
+export function quotaHealth(quota: Quota): QuotaHealth {
+  if (quota.unlimited) return 'ok';
+  if (!quota.included || (quota.remaining ?? 0) <= 0) return 'empty';
+  const limit = quota.limit ?? 0;
+  return limit > 0 && (quota.remaining ?? 0) / limit <= 0.15 ? 'low' : 'ok';
 }
 
-export type CreditHealth = 'ok' | 'low' | 'empty';
-
-export function creditHealth(balance: number, allowance: number): CreditHealth {
-  if (balance <= 0) return 'empty';
-  return allowance > 0 && balance / allowance <= 0.15 ? 'low' : 'ok';
+/** Share of the allowance used, clamped to 0-100 for a progress bar. */
+export function quotaPercent(quota: Quota): number {
+  const limit = quota.limit ?? 0;
+  if (quota.unlimited || limit <= 0) return quota.unlimited ? 0 : 100;
+  return Math.max(0, Math.min(100, Math.round((quota.used / limit) * 100)));
 }
 
-/** Share of the allowance left, clamped to 0-100 for a progress bar. */
-export function creditPercent(balance: number, allowance: number): number {
-  if (allowance <= 0) return balance > 0 ? 100 : 0;
-  return Math.max(0, Math.min(100, Math.round((balance / allowance) * 100)));
+/** "7 of 20 left" / "Unlimited" / "Not included", for a meter row. */
+export function quotaValueText(quota: Quota): string {
+  if (!quota.included) return 'Not included';
+  if (quota.unlimited) return 'Unlimited';
+  return `${count(quota.remaining ?? 0)} of ${count(quota.limit ?? 0)} left`;
+}
+
+/** The short form for the model chip: "7 left", "Unlimited", "None left". */
+export function quotaShortText(quota: Quota | undefined): string | null {
+  if (!quota?.included) return quota ? 'Not included' : null;
+  if (quota.unlimited) return 'Unlimited';
+  const remaining = quota.remaining ?? 0;
+  return remaining > 0 ? `${count(remaining)} left` : 'None left';
+}
+
+export function resetLabel(quota: Quota): string | null {
+  if (!quota.resets_at) return null;
+  const date = new Date(quota.resets_at);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+/** The allowance a request on this model would spend: its tier's, or the action's own. */
+export function quotaForModel(entitlements: Entitlements | null, model: ModelInfo | undefined, fallback = 'basic_summaries'): Quota | undefined {
+  if (!entitlements) return undefined;
+  const key = model?.quota_key ?? fallback;
+  return entitlements.quotas.find((quota) => quota.key === key);
 }
 
 export interface ModelOption {
@@ -112,11 +140,12 @@ function normalizeModel(raw: unknown): ModelInfo | null {
     description: str(raw.description),
     context_window: num(raw.context_window),
     capabilities: Array.isArray(raw.capabilities) ? raw.capabilities.filter((item): item is string => typeof item === 'string') : [],
+    tier: str(raw.tier) ?? 'basic',
     is_premium: raw.is_premium === true,
     is_default: raw.is_default === true,
     locked: raw.locked === true,
     required_plan: plan,
-    credits_per_typical_request: num(raw.credits_per_typical_request) ?? 0,
+    quota_key: str(raw.quota_key),
   };
 }
 
@@ -132,46 +161,54 @@ export function normalizeModelCatalog(raw: unknown): ModelCatalog {
   };
 }
 
-export function normalizeBillingOverview(raw: unknown): BillingOverview | null {
-  if (!isRecord(raw) || !isRecord(raw.plan) || !isRecord(raw.credits)) return null;
-  const planId = str(raw.plan.id);
-  const balance = num(raw.credits.balance);
-  const allowance = num(raw.credits.monthly_allowance);
-  if (!planId || balance === null || allowance === null) return null;
-  const premium = isRecord(raw.premium) && num(raw.premium.used) !== null && num(raw.premium.cap) !== null
-    ? { used: raw.premium.used as number, cap: raw.premium.cap as number }
-    : null;
+const planRef = (raw: unknown): { id: string; name: string } | null =>
+  isRecord(raw) && str(raw.id) && str(raw.name) ? { id: raw.id as string, name: raw.name as string } : null;
+
+function normalizeQuota(raw: unknown): Quota | null {
+  if (!isRecord(raw)) return null;
+  const key = str(raw.key);
+  const used = num(raw.used);
+  if (!key || used === null) return null;
+  const limit = num(raw.limit);
   return {
-    plan: { id: planId, name: str(raw.plan.name) ?? planId, price_egp_monthly: num(raw.plan.price_egp_monthly), price_usd_monthly: num(raw.plan.price_usd_monthly) },
-    status: str(raw.status) ?? 'active',
-    cancel_at_period_end: raw.cancel_at_period_end === true,
-    period_end: str(raw.period_end) ?? '',
-    credits: { balance, monthly_allowance: allowance },
-    premium,
-    features: normalizeFeatures(raw.features),
-    required_plans: normalizeRequiredPlans(raw.required_plans),
-    limits: normalizeLimits(raw.limits),
+    key,
+    label: str(raw.label) ?? key,
+    noun: str(raw.noun) ?? key,
+    text: str(raw.text) ?? '',
+    limit,
+    period: str(raw.period) ?? 'month',
+    used,
+    remaining: num(raw.remaining),
+    unlimited: raw.unlimited === true,
+    included: raw.included !== false,
+    resets_at: str(raw.resets_at),
+    required_plan: planRef(raw.required_plan),
   };
 }
 
-function normalizeFeatures(raw: unknown): Record<string, boolean> {
-  return isRecord(raw) ? Object.fromEntries(Object.entries(raw).filter(([, value]) => typeof value === 'boolean')) as Record<string, boolean> : {};
+function normalizeFeature(raw: unknown): PlanFeature | null {
+  if (!isRecord(raw)) return null;
+  const key = str(raw.key);
+  if (!key) return null;
+  return {
+    key,
+    label: str(raw.label) ?? key,
+    included: raw.included === true,
+    required_plan: planRef(raw.required_plan),
+  };
 }
 
-function normalizeRequiredPlans(raw: unknown): Record<string, { id: string; name: string } | null> {
-  if (!isRecord(raw)) return {};
-  const out: Record<string, { id: string; name: string } | null> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    out[key] = isRecord(value) && str(value.id) && str(value.name) ? { id: value.id as string, name: value.name as string } : null;
-  }
-  return out;
-}
-
-function normalizeLimits(raw: unknown): Record<string, { used: number; limit: number | null }> {
-  if (!isRecord(raw)) return {};
-  const out: Record<string, { used: number; limit: number | null }> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (isRecord(value) && num(value.used) !== null) out[key] = { used: value.used as number, limit: num(value.limit) };
-  }
-  return out;
+/** Coerces the untrusted GET /billing/entitlements body; a malformed row is dropped rather
+ *  than breaking the meter. */
+export function normalizeEntitlements(raw: unknown): Entitlements | null {
+  if (!isRecord(raw) || !isRecord(raw.plan)) return null;
+  const planId = str(raw.plan.id);
+  if (!planId) return null;
+  const quotas = Array.isArray(raw.quotas)
+    ? raw.quotas.map(normalizeQuota).filter((quota): quota is Quota => quota !== null)
+    : [];
+  const features = Array.isArray(raw.features)
+    ? raw.features.map(normalizeFeature).filter((feature): feature is PlanFeature => feature !== null)
+    : [];
+  return { plan: { id: planId, name: str(raw.plan.name) ?? planId }, quotas, features };
 }

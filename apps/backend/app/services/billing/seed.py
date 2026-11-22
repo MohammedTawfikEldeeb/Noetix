@@ -13,7 +13,6 @@ from app.db.models import AiModel, BillingSetting, Plan, PlanModel
 from app.db.session import get_system_session
 
 CATALOG_PATH = Path(__file__).with_name("catalog.json")
-CREDIT_SCALE = 1_000_000
 PRICE_FIELDS = (
     "input_cost_per_million",
     "output_cost_per_million",
@@ -24,10 +23,6 @@ PRICE_FIELDS = (
 
 def load_catalog(path: Path = CATALOG_PATH) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def _micro(credits: int | float | None) -> int | None:
-    return None if credits is None else int(Decimal(str(credits)) * CREDIT_SCALE)
 
 
 def model_row(entry: dict) -> dict:
@@ -42,9 +37,8 @@ def model_row(entry: dict) -> dict:
         "description": entry.get("description"),
         "context_window": entry.get("context_window"),
         "max_output_tokens": entry.get("max_output_tokens"),
-        "credit_multiplier": Decimal(str(entry.get("credit_multiplier", 1))),
         "capabilities": entry.get("capabilities", []),
-        "is_premium": bool(entry.get("is_premium", False)),
+        "tier": entry.get("tier", "basic"),
         "sort_order": entry.get("sort_order", 0),
         "is_active": priced and bool(entry.get("is_active", True)),
         **prices,
@@ -79,9 +73,6 @@ async def apply_catalog(session: AsyncSession, catalog: dict) -> dict[str, list[
             "id": entry["id"],
             "name": entry["name"],
             "description": entry.get("description"),
-            "monthly_credits": _micro(entry["monthly_credits"]),
-            "premium_credit_cap": _micro(entry.get("premium_credit_cap")),
-            "rollover_max": _micro(entry.get("rollover_max", 0)),
             "price_egp_monthly": entry.get("price_egp_monthly"),
             "price_usd_monthly": entry.get("price_usd_monthly"),
             "limits": entry.get("limits", {}),
@@ -89,6 +80,7 @@ async def apply_catalog(session: AsyncSession, catalog: dict) -> dict[str, list[
             "badge": entry.get("badge"),
             "default_model_id": entry.get("default_model"),
             "sort_order": entry["sort_order"],
+            "is_active": bool(entry.get("is_active", True)),
         }
         stmt = insert(Plan).values(**row)
         await session.execute(

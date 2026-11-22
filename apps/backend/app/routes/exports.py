@@ -5,7 +5,7 @@ from app.auth.security import AuthenticatedUser, get_current_user
 from app.db.models import ContentItem, Export, IntegrationConnection
 from app.db.session import get_user_session
 from app.schemas.exports import NotionExportRequest, NotionExportResponse
-from app.services.billing.limits import enforce_feature
+from app.services.billing.quotas import enforce_feature
 from app.services.exports.notion import NotionExportError, export_to_notion
 from app.services.integrations.token_crypto import decrypt_token
 

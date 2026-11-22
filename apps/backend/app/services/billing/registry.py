@@ -9,11 +9,45 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AiModel, BillingSetting, Plan, PlanModel
-from app.services.billing.pricing import CreditRates, ModelPricing
+from app.services.billing.pricing import ModelPricing
 
 CACHE_TTL_SECONDS = 60
 DEFAULT_PLAN_ID = "free"
 DEFAULT_MAX_OUTPUT_TOKENS = 4096
+DEFAULT_FAIR_USE_DAILY_ACTIONS = 300
+TIERS = ("basic", "advanced", "deep")
+PERIODS = ("day", "week", "month", "total")
+
+
+@dataclass(frozen=True)
+class Quota:
+    """One plan's cap for one metered feature. A None limit is unlimited, 0 is not included."""
+
+    key: str
+    limit: int | None
+    period: str
+
+    @property
+    def unlimited(self) -> bool:
+        return self.limit is None
+
+    @property
+    def included(self) -> bool:
+        return self.limit is None or self.limit > 0
+
+
+def parse_quota(key: str, raw: object) -> Quota:
+    """Read one plans.limits entry. Anything unrecognised becomes unlimited, so adding a new
+    metered action cannot lock every user out before the catalog is re-seeded."""
+    if not isinstance(raw, dict):
+        return Quota(key, None, "month")
+    limit = raw.get("limit")
+    period = raw.get("period")
+    return Quota(
+        key,
+        int(limit) if isinstance(limit, (int, float)) and not isinstance(limit, bool) else None,
+        period if period in PERIODS else "month",
+    )
 
 
 @dataclass(frozen=True)
@@ -28,8 +62,13 @@ class ModelSpec:
     pricing: ModelPricing
     capabilities: tuple[str, ...]
     is_active: bool
-    is_premium: bool
+    tier: str
     sort_order: int
+
+    @property
+    def is_premium(self) -> bool:
+        """Anything above the basic tier: metered against its own quota, flagged in the picker."""
+        return self.tier != "basic"
 
 
 @dataclass(frozen=True)
@@ -37,25 +76,24 @@ class PlanSpec:
     id: str
     name: str
     description: str | None
-    monthly_credits: int
-    premium_credit_cap: int | None
-    rollover_max: int
     price_egp_monthly: Decimal | None
     default_model_id: str | None
     sort_order: int
     is_active: bool
     price_usd_monthly: Decimal | None = None
-    limits: dict = field(default_factory=dict)
+    limits: dict[str, Quota] = field(default_factory=dict)
     badge: str | None = None
     features: dict = field(default_factory=dict)
 
     def allows(self, feature: str) -> bool:
         return self.features.get(feature) is True
 
+    def quota(self, key: str) -> Quota:
+        return self.limits.get(key) or Quota(key, None, "month")
+
     def limit(self, key: str) -> int | None:
-        """A plan cap, or None when the plan has no cap for it."""
-        value = self.limits.get(key)
-        return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+        """The plain cap for a key, or None when it is unlimited."""
+        return self.quota(key).limit
 
 
 @dataclass(frozen=True)
@@ -63,8 +101,8 @@ class Catalog:
     models: dict[str, ModelSpec]
     plans: dict[str, PlanSpec]
     plan_models: dict[str, frozenset[str]]
-    rates: CreditRates
     default_max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
+    fair_use_daily_actions: int = DEFAULT_FAIR_USE_DAILY_ACTIONS
 
     def plan(self, plan_id: str) -> PlanSpec:
         return self.plans.get(plan_id) or self.plans[DEFAULT_PLAN_ID]
@@ -98,6 +136,22 @@ class Catalog:
                     return plan.id
         return None
 
+    def tier_models(self, plan_id: str, tier: str) -> list[ModelSpec]:
+        """Models of one tier the plan can reach, most capable first, to name them on a plan card."""
+        return sorted(
+            (m for m in self.entitled(plan_id) if m.tier == tier),
+            key=lambda m: m.pricing.output_per_million,
+            reverse=True,
+        )
+
+    def plan_with_tier(self, plan_id: str, tier: str) -> str | None:
+        """Cheapest plan above this one that includes any of `tier`, for upgrade prompts."""
+        current = self.plan(plan_id).sort_order
+        for plan in sorted(self.plans.values(), key=lambda p: p.sort_order):
+            if plan.is_active and plan.sort_order > current and self.tier_models(plan.id, tier):
+                return plan.id
+        return None
+
     def max_output_for(self, model: ModelSpec) -> int:
         return model.max_output_tokens or self.default_max_output_tokens
 
@@ -122,11 +176,10 @@ def build_catalog(
                 output_per_million=m.output_cost_per_million,
                 cache_read_per_million=m.cache_read_cost_per_million,
                 cache_write_per_million=m.cache_write_cost_per_million,
-                credit_multiplier=m.credit_multiplier,
             ),
             capabilities=tuple(m.capabilities or ()),
             is_active=m.is_active,
-            is_premium=m.is_premium,
+            tier=m.tier,
             sort_order=m.sort_order,
         )
         for m in models
@@ -136,15 +189,12 @@ def build_catalog(
             id=p.id,
             name=p.name,
             description=p.description,
-            monthly_credits=p.monthly_credits,
-            premium_credit_cap=p.premium_credit_cap,
-            rollover_max=p.rollover_max,
             price_egp_monthly=p.price_egp_monthly,
             default_model_id=p.default_model_id,
             sort_order=p.sort_order,
             is_active=p.is_active,
             price_usd_monthly=p.price_usd_monthly,
-            limits=dict(p.limits or {}),
+            limits={key: parse_quota(key, value) for key, value in (p.limits or {}).items()},
             badge=p.badge,
             features=dict(p.features or {}),
         )
@@ -153,16 +203,12 @@ def build_catalog(
     grouped: dict[str, set[str]] = {}
     for link in plan_models:
         grouped.setdefault(link.plan_id, set()).add(link.model_id)
-    rates = CreditRates(
-        egp_per_credit=settings.get("egp_per_credit", Decimal("0.01")),
-        safety_factor=settings.get("safety_factor", Decimal(1)),
-    )
     return Catalog(
         models=model_specs,
         plans=plan_specs,
         plan_models={k: frozenset(v) for k, v in grouped.items()},
-        rates=rates,
         default_max_output_tokens=int(settings.get("default_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)),
+        fair_use_daily_actions=int(settings.get("fair_use_daily_ai_actions", DEFAULT_FAIR_USE_DAILY_ACTIONS)),
     )
 
 

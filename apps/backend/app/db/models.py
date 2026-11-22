@@ -301,17 +301,16 @@ class UsageEvent(Base):
     route: Mapped[str | None] = mapped_column(String(32))
     model_id: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'completed'"))
-    is_premium: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    tier: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'basic'"))
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     cache_read_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     cache_write_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     provider_cost_egp: Mapped[Decimal] = mapped_column(Numeric(18, 8), nullable=False, server_default=text("0"))
-    credits_charged: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
 
 
 class BillingSetting(Base):
-    """Numeric tunables (egp_per_credit, safety_factor, ...) so rates change without a deploy."""
+    """Numeric tunables (egp_per_usd, fair_use_daily_ai_actions, ...) so they change without a deploy."""
 
     __tablename__ = "billing_settings"
 
@@ -323,7 +322,7 @@ class BillingSetting(Base):
 class AiModel(TimestampMixin, Base):
     __tablename__ = "ai_models"
     __table_args__ = (
-        CheckConstraint("credit_multiplier > 0", name="ck_ai_models_multiplier_positive"),
+        CheckConstraint("tier IN ('basic', 'advanced', 'deep')", name="ck_ai_models_tier"),
         CheckConstraint(
             "input_cost_per_million >= 0 AND output_cost_per_million >= 0 "
             "AND cache_read_cost_per_million >= 0 AND cache_write_cost_per_million >= 0",
@@ -347,29 +346,26 @@ class AiModel(TimestampMixin, Base):
     output_cost_per_million: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
     cache_read_cost_per_million: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
     cache_write_cost_per_million: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, server_default=text("0"))
-    credit_multiplier: Mapped[Decimal] = mapped_column(Numeric(8, 3), nullable=False, server_default=text("1"))
     capabilities: Mapped[list] = mapped_column(JSON, nullable=False, server_default=text("'[]'"))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
-    is_premium: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # basic / advanced / deep. Each tier is metered by its own per-plan quota, because one
+    # summary costs 0.03 EGP on the cheapest model and 16.6 EGP on the most expensive.
+    tier: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'basic'"))
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
 
 
 class Plan(TimestampMixin, Base):
     __tablename__ = "plans"
     __table_args__ = (
-        CheckConstraint("monthly_credits >= 0 AND rollover_max >= 0", name="ck_plans_credits_non_negative"),
-        CheckConstraint("premium_credit_cap IS NULL OR premium_credit_cap >= 0", name="ck_plans_premium_cap_non_negative"),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     name: Mapped[str] = mapped_column(String(48), nullable=False)
     description: Mapped[str | None] = mapped_column(String(240))
-    # Micro-credits (1 credit = 1_000_000). NULL premium cap means premium models are not metered separately.
-    monthly_credits: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
-    premium_credit_cap: Mapped[int | None] = mapped_column(BigInteger)
-    rollover_max: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
     price_egp_monthly: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     price_usd_monthly: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
+    # {quota_key: {"limit": int | null, "period": "day" | "week" | "month" | "total"}}.
+    # A null limit means unlimited; 0 means the feature is not included in the plan.
     limits: Mapped[dict] = mapped_column(JSON, nullable=False, server_default=text("'{}'"))
     features: Mapped[dict] = mapped_column(JSON, nullable=False, server_default=text("'{}'"))
     badge: Mapped[str | None] = mapped_column(String(24))
@@ -407,61 +403,31 @@ class Subscription(TimestampMixin, Base):
     provider_manage_url: Mapped[str | None] = mapped_column(String(500))
 
 
-class CreditGrant(Base):
-    """One spendable bucket of credits. Buckets are spent soonest-expiry first."""
+class FeatureUsage(Base):
+    """How much of one quota a user has spent in one period.
 
-    __tablename__ = "credit_grants"
+    One row per (user, quota key, period start): a new period simply means a new row, so a
+    reset needs no scheduler and history stays readable. `period_start` is derived from the
+    plan's period for that key (see `quotas.period_start_for`), never stored by the caller.
+    Quotas backed by stored rows (highlights, notes) are counted from those tables instead and
+    have no row here.
+    """
+
+    __tablename__ = "feature_usage"
     __table_args__ = (
-        CheckConstraint("source IN ('monthly', 'rollover', 'purchase', 'promo', 'bonus', 'adjustment')", name="ck_credit_grants_source"),
-        CheckConstraint("amount > 0 AND remaining >= 0 AND remaining <= amount", name="ck_credit_grants_amounts"),
-        Index("ix_credit_grants_user_spend", "user_id", "expires_at"),
-        # Makes the lazy monthly grant idempotent under concurrent first requests.
-        Index(
-            "uq_credit_grants_period",
-            "user_id",
-            "source",
-            "period_start",
-            unique=True,
-            postgresql_where=text("period_start IS NOT NULL"),
-        ),
+        CheckConstraint("used >= 0", name="ck_feature_usage_used_non_negative"),
+        Index("ix_feature_usage_user_key", "user_id", "key"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
-    source: Mapped[str] = mapped_column(String(16), nullable=False)
-    amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    remaining: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    period_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-
-
-class CreditLedgerEntry(Base):
-    """Append-only audit trail; the runtime role has no UPDATE or DELETE on it."""
-
-    __tablename__ = "credit_ledger"
-    __table_args__ = (
-        CheckConstraint("kind IN ('grant', 'reserve', 'release', 'adjust', 'expire')", name="ck_credit_ledger_kind"),
-        Index("ix_credit_ledger_user_created", "user_id", "created_at"),
-        Index("ix_credit_ledger_request", "request_id"),
-        Index(
-            "uq_credit_ledger_request_grant_kind",
-            "request_id",
-            "grant_id",
-            "kind",
-            unique=True,
-            postgresql_where=text("request_id IS NOT NULL"),
-        ),
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True
     )
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
-    grant_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("credit_grants.id", ondelete="SET NULL"))
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    delta: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
-    note: Mapped[str | None] = mapped_column(String(240))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    used: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
 
 
 class ProviderEvent(Base):

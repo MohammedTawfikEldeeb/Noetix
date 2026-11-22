@@ -1,7 +1,7 @@
 import { readJson } from '../../../infrastructure/api/api-errors';
 import { authenticatedFetch } from '../../auth/services/auth.service';
-import type { BillingOverview, ModelCatalog } from '../types/models.types';
-import { normalizeBillingOverview, normalizeModelCatalog } from '../utils/model-options';
+import type { Entitlements, ModelCatalog } from '../types/models.types';
+import { normalizeEntitlements, normalizeModelCatalog } from '../utils/model-options';
 
 const origin = (apiBase: string) => apiBase.trim().replace(/\/+$/, '');
 
@@ -11,8 +11,8 @@ export async function fetchModelCatalog(apiBase: string): Promise<ModelCatalog> 
   return normalizeModelCatalog(await readJson<unknown>(response, 'Could not load AI models'));
 }
 
-/** GET /billing/me: plan, credit balance and the period reset date. */
-export async function fetchBillingOverview(apiBase: string): Promise<BillingOverview | null> {
-  const response = await authenticatedFetch(origin(apiBase), '/billing/me');
-  return normalizeBillingOverview(await readJson<unknown>(response, 'Could not load your credits'));
+/** GET /billing/entitlements: the plan, every allowance and what is left of it this period. */
+export async function fetchEntitlements(apiBase: string): Promise<Entitlements | null> {
+  const response = await authenticatedFetch(origin(apiBase), '/billing/entitlements');
+  return normalizeEntitlements(await readJson<unknown>(response, 'Could not load your plan usage'));
 }

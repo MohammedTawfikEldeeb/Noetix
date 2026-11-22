@@ -1,4 +1,4 @@
-import { isModelRejection, publishModelRejected } from './credit-events';
+import { isModelRejection, publishModelRejected } from './usage-events';
 
 /** Error raised for a non-success backend response, carrying the HTTP status and, when sent, the stable error code. */
 export class ApiRequestError extends Error {
@@ -14,10 +14,8 @@ export class ApiRequestError extends Error {
   }
 }
 
-/** Refusals that mean "this needs a different plan or more credits" rather than "something broke". */
+/** Refusals that mean "this needs a different plan" rather than "something broke". */
 const BILLING_STATUS = {
-  insufficient_credits: 402,
-  premium_cap_reached: 402,
   model_not_in_plan: 403,
   plan_limit_reached: 402,
   feature_not_in_plan: 403,

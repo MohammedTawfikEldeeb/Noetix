@@ -6,12 +6,14 @@ export interface ModelInfo {
   description: string | null;
   context_window: number | null;
   capabilities: string[];
+  /** basic / advanced / deep. Above basic, the model decides which allowance a request spends. */
+  tier: string;
   is_premium: boolean;
   is_default: boolean;
   locked: boolean;
   required_plan: { id: string; name: string } | null;
-  /** Credits one long-video summary costs on this model, so models can be compared. */
-  credits_per_typical_request: number;
+  /** The allowance a request on this model draws on, or null when the action's own quota applies. */
+  quota_key: string | null;
 }
 
 export interface ModelCatalog {
@@ -22,17 +24,34 @@ export interface ModelCatalog {
   models: ModelInfo[];
 }
 
-/** GET /billing/me. Credit amounts are whole credits with up to two decimals. */
-export interface BillingOverview {
-  plan: { id: string; name: string; price_egp_monthly: number | null; price_usd_monthly: number | null };
-  status: string;
-  cancel_at_period_end: boolean;
-  period_end: string;
-  credits: { balance: number; monthly_allowance: number };
-  premium: { used: number; cap: number } | null;
-  /** Capabilities the plan includes, e.g. `export_notion`. A missing key means not included. */
-  features: Record<string, boolean>;
-  /** For each feature the plan lacks, the cheapest plan that has it. */
-  required_plans: Record<string, { id: string; name: string } | null>;
-  limits: Record<string, { used: number; limit: number | null }>;
+/** One metered feature: what the plan allows and how much of it is left this period. */
+export interface Quota {
+  key: string;
+  label: string;
+  noun: string;
+  /** The cap as the backend words it: "800 / month", "3 / day", "Unlimited", "Not included". */
+  text: string;
+  limit: number | null;
+  period: string;
+  used: number;
+  remaining: number | null;
+  unlimited: boolean;
+  included: boolean;
+  resets_at: string | null;
+  /** When this one is used up, the cheapest plan that still has room. */
+  required_plan: { id: string; name: string } | null;
+}
+
+export interface PlanFeature {
+  key: string;
+  label: string;
+  included: boolean;
+  required_plan: { id: string; name: string } | null;
+}
+
+/** GET /billing/entitlements: the user's plan and everything they may still do this period. */
+export interface Entitlements {
+  plan: { id: string; name: string };
+  quotas: Quota[];
+  features: PlanFeature[];
 }

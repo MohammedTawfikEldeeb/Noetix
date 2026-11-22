@@ -181,3 +181,8 @@ a.plan-cta.is-primary:hover { filter: brightness(1.06); }
 .billing-notice { margin: 10px 0 0; padding: 9px 12px; border-radius: 9px; background: var(--subtle); color: var(--muted); font-size: 13px; }
 .billing-notice.is-done { background: #eaf6f0; color: var(--green); }
 .billing-manage { color: #1d4ed8; font-weight: 600; font-size: 13px; }
+
+/* The models an allowance buys, named inline on the plan card. */
+.plan-features .plan-models{display:block;margin-top:2px;color:#6b6c66;font-size:11.5px;font-style:normal;line-height:1.45}
+.plan-features li.is-off .plan-models{display:none}
+.comparison-table.plan-compare th[scope="row"] small{display:block;margin-top:2px;color:#8a8b85;font-size:11px;font-weight:450}
