@@ -1,3 +1,4 @@
+from decimal import Decimal
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -198,10 +199,15 @@ def test_plans_endpoint_is_public_and_returns_the_cards(monkeypatch):
         return CATALOG
 
     monkeypatch.setattr("app.routes.billing.get_system_session", system_session)
+    async def rate():
+        return Decimal("60")
+
     monkeypatch.setattr("app.routes.billing.catalog_cache.get", cached)
+    monkeypatch.setattr("app.routes.billing.egp_per_usd", rate)
     response = TestClient(app).get("/api/v1/plans")
     assert response.status_code == 200
     plans = response.json()["plans"]
     assert [p["id"] for p in plans] == ["free", "pro", "ultimate"]
     assert plans[1]["price_usd_monthly"] == 15.0
+    assert plans[1]["price_egp_monthly"] == 909.0
     assert all("text" in row for row in plans[0]["quotas"])

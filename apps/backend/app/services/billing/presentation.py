@@ -5,8 +5,11 @@ comparison table and the extension all render the same rows from one source and 
 change needs no frontend edit.
 """
 
+from decimal import Decimal
+
 from app.services.billing.entitlements import default_model
 from app.services.billing.errors import NoModelAvailableError
+from app.services.billing.fx import egp_price
 from app.services.billing.quotas import QUOTA_KEYS
 from app.services.billing.registry import TIERS, Catalog, ModelSpec, PlanSpec, Quota
 
@@ -79,7 +82,7 @@ def quota_row(catalog: Catalog, plan: PlanSpec, key: str) -> dict[str, object]:
     }
 
 
-def build_plan_cards(catalog: Catalog) -> list[dict[str, object]]:
+def build_plan_cards(catalog: Catalog, egp_per_usd: Decimal | None = None) -> list[dict[str, object]]:
     cards: list[dict[str, object]] = []
     for plan in sorted((p for p in catalog.plans.values() if p.is_active), key=lambda p: p.sort_order):
         entitled = catalog.entitled(plan.id)
@@ -93,7 +96,7 @@ def build_plan_cards(catalog: Catalog) -> list[dict[str, object]]:
             "description": plan.description,
             "badge": plan.badge,
             "price_usd_monthly": float(plan.price_usd_monthly) if plan.price_usd_monthly is not None else None,
-            "price_egp_monthly": float(plan.price_egp_monthly) if plan.price_egp_monthly is not None else None,
+            "price_egp_monthly": egp_price(plan.price_usd_monthly, egp_per_usd),
             "quotas": [quota_row(catalog, plan, key) for key in QUOTA_KEYS],
             "features": [
                 {"key": key, "label": label, "included": plan.allows(key)} for key, label in FEATURE_COPY.items()

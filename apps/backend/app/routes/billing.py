@@ -7,6 +7,7 @@ from app.auth.security import AuthenticatedUser, get_current_user, get_optional_
 from app.db.models import UsageEvent
 from app.db.session import get_system_session, get_user_session
 from app.services.billing.entitlements import default_model
+from app.services.billing.fx import egp_per_usd, egp_price
 from app.services.billing.presentation import FEATURE_COPY, QUOTA_COPY, build_plan_cards, quota_text
 from app.services.billing.quotas import QUOTA_KEYS, quotas_for
 from app.services.billing.registry import Catalog, ModelSpec, catalog_cache
@@ -72,7 +73,7 @@ async def list_plans() -> dict[str, object]:
     wording to show it, the models each allowance buys, and the included features."""
     async with get_system_session() as session:
         catalog = await catalog_cache.get(session)
-    return {"plans": build_plan_cards(catalog)}
+    return {"plans": build_plan_cards(catalog, await egp_per_usd())}
 
 
 @router.get("/billing/me")
@@ -91,7 +92,7 @@ async def billing_overview(user: AuthenticatedUser = Depends(get_current_user)) 
             "name": plan.name,
             "description": plan.description,
             "price_usd_monthly": float(plan.price_usd_monthly) if plan.price_usd_monthly is not None else None,
-            "price_egp_monthly": float(plan.price_egp_monthly) if plan.price_egp_monthly is not None else None,
+            "price_egp_monthly": egp_price(plan.price_usd_monthly, await egp_per_usd()),
         },
         "subscription": None
         if subscription is None

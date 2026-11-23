@@ -301,7 +301,11 @@ class UsageEvent(Base):
 
 
 class BillingSetting(Base):
-    """Numeric tunables (egp_per_usd, fair_use_daily_ai_actions, ...) so they change without a deploy."""
+    """Numeric tunables so they change without a deploy.
+
+    `egp_per_usd` is owned by the FX service (app.services.billing.fx): it holds the last live
+    rate it fetched, and the catalog only seeds it when the row does not exist yet.
+    """
 
     __tablename__ = "billing_settings"
 
@@ -353,7 +357,6 @@ class Plan(TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     name: Mapped[str] = mapped_column(String(48), nullable=False)
     description: Mapped[str | None] = mapped_column(String(240))
-    price_egp_monthly: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     price_usd_monthly: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
     # {quota_key: {"limit": int | null, "period": "day" | "week" | "month" | "total"}}.
     # A null limit means unlimited; 0 means the feature is not included in the plan.
