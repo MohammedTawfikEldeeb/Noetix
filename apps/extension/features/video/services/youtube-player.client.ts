@@ -1,5 +1,4 @@
 import { getActiveTabId } from '../../../shared/utils/tabs';
-import type { Segment } from '../../transcripts/types/transcript.types';
 
 /** Side-panel side of the YouTube content script (`entrypoints/youtube.content`). */
 
@@ -24,18 +23,4 @@ export async function seekVideo(seconds: number): Promise<void> {
   if (tabId === undefined) throw new Error('Open this video in YouTube to jump to that moment.');
   const result = await chrome.tabs.sendMessage(tabId, { type: 'NOETIX_SEEK_VIDEO', seconds }) as { ok?: boolean } | undefined;
   if (!result?.ok) throw new Error('Couldn’t seek the YouTube player to that moment.');
-}
-
-export type VideoPageContext = { title?: string; author?: string | null; transcript?: Segment[] };
-
-/** Title/author/open-transcript rows scraped from the watch page, when available. */
-export async function readVideoPageContext(): Promise<VideoPageContext> {
-  const tabId = await getActiveTabId();
-  if (tabId === undefined) return {};
-  try {
-    return await chrome.tabs.sendMessage(tabId, { type: 'NOETIX_READ_VIDEO_CONTEXT' }) as VideoPageContext;
-  } catch {
-    // The YouTube transcript panel may not be open; processing works without it.
-    return {};
-  }
 }

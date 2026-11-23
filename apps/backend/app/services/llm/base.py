@@ -4,6 +4,9 @@ from dataclasses import dataclass
 
 import httpx
 
+from app.utils.http import shared_client
+
+LLM_TIMEOUT = httpx.Timeout(90, connect=15)
 
 class LLMProviderError(Exception):
     """Raised when a configured model provider cannot return a response."""
@@ -47,6 +50,11 @@ class OpenAICompatibleProvider:
         self.model = model
         self.last_usage: TokenUsage | None = None
 
+    def prepare_messages(self, messages: list[dict[str, str]], model: str) -> list[dict]:
+        """Hook for provider-specific message shaping. OpenAI-style APIs cache a repeated
+        prompt prefix automatically, so by default messages go out unchanged."""
+        return messages
+
     async def stream_chat(
         self,
         messages: list[dict[str, str]],
@@ -61,7 +69,7 @@ class OpenAICompatibleProvider:
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
         payload: dict = {
             "model": model or self.model,
-            "messages": messages,
+            "messages": self.prepare_messages(messages, model or self.model),
             "stream": True,
             "stream_options": {"include_usage": True},
             "temperature": 0.3,
@@ -69,32 +77,32 @@ class OpenAICompatibleProvider:
         if max_tokens:
             payload["max_tokens"] = max_tokens
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(90, connect=15)) as client:
-                async with client.stream(
-                    "POST", f"{self.base_url}/chat/completions", headers=headers, json=payload
-                ) as response:
-                    if response.is_error:
-                        detail = (await response.aread()).decode("utf-8", errors="replace")
-                        raise LLMProviderError(
-                            f"LLM provider returned HTTP {response.status_code}: {detail[:400]}"
-                        )
-                    async for line in response.aiter_lines():
-                        if not line.startswith("data:"):
-                            continue
-                        data = line[5:].strip()
-                        if data == "[DONE]":
-                            return
-                        try:
-                            event = json.loads(data)
-                        except ValueError:
-                            continue
-                        usage = parse_usage(event.get("usage"))
-                        if usage:
-                            self.last_usage = usage
-                        choices = event.get("choices") or []
-                        if choices:
-                            delta = choices[0].get("delta", {}).get("content")
-                            if isinstance(delta, str) and delta:
-                                yield delta
+            client = shared_client("llm", timeout=LLM_TIMEOUT)
+            async with client.stream(
+                "POST", f"{self.base_url}/chat/completions", headers=headers, json=payload
+            ) as response:
+                if response.is_error:
+                    detail = (await response.aread()).decode("utf-8", errors="replace")
+                    raise LLMProviderError(
+                        f"LLM provider returned HTTP {response.status_code}: {detail[:400]}"
+                    )
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        return
+                    try:
+                        event = json.loads(data)
+                    except ValueError:
+                        continue
+                    usage = parse_usage(event.get("usage"))
+                    if usage:
+                        self.last_usage = usage
+                    choices = event.get("choices") or []
+                    if choices:
+                        delta = choices[0].get("delta", {}).get("content")
+                        if isinstance(delta, str) and delta:
+                            yield delta
         except httpx.HTTPError as error:
             raise LLMProviderError(f"Could not connect to the LLM provider: {error}") from error

@@ -32,13 +32,73 @@ SUMMARY_STYLE_INSTRUCTIONS = {
 }
 
 
+# One request comfortably holds a transcript up to this size. Longer videos are summarised in
+# parts first (map), then the part notes are summarised together (reduce), so a long lecture
+# gets a real summary instead of an error.
+SINGLE_PASS_LIMIT = 110_000
+PART_SIZE = 60_000
+MAX_PARTS = 10
+
+PART_PROMPT = (
+    "You are Noetix, an accurate video learning assistant. You are given one part of a longer video's transcript. "
+    "Write dense study notes for this part only: the main points, key claims, names, numbers and examples, in the order they appear. "
+    "End with a short list of the timestamps where the topic changes, using only timestamps present in the transcript, as `[mm:ss] topic`. "
+    "Use only claims supported by the transcript. Write in the transcript's language. Aim for 300–500 words. Do not add an introduction or conclusion."
+)
+
+
+def _timestamp(seconds: float) -> str:
+    return f"{int(seconds // 60):02d}:{int(seconds % 60):02d}"
+
+
+def transcript_lines(segments) -> list[str]:
+    return [f"[{_timestamp(segment.start_seconds)}] {segment.text}" for segment in segments]
+
+
+def needs_multi_pass(segments) -> bool:
+    return sum(len(line) + 1 for line in transcript_lines(segments)) > SINGLE_PASS_LIMIT
+
+
+def split_into_parts(lines: list[str], size: int = PART_SIZE) -> list[list[str]]:
+    parts: list[list[str]] = [[]]
+    length = 0
+    for line in lines:
+        if parts[-1] and length + len(line) + 1 > size:
+            parts.append([])
+            length = 0
+        parts[-1].append(line[:size])
+        length += len(line) + 1
+    return parts
+
+
+async def _collect(llm, messages: list[dict[str, str]]) -> str:
+    chunks = [chunk async for chunk in llm.stream_chat(messages)]
+    return "".join(chunks).strip()
+
+
 async def stream_video_summary(request: CreateSummaryRequest, output_language: str | None = None, llm=None) -> AsyncIterator[str]:
-    transcript_text = "\n".join(
-        f"[{int(segment.start_seconds // 60):02d}:{int(segment.start_seconds % 60):02d}] {segment.text}"
-        for segment in request.transcript
-    )
-    if len(transcript_text) > 120_000:
-        raise ValueError("This transcript is too long to summarize in one request.")
+    client = llm or get_llm_provider()
+    lines = transcript_lines(request.transcript)
+    transcript_text = "\n".join(lines)
+    source_label = "Transcript"
+    if len(transcript_text) > SINGLE_PASS_LIMIT:
+        parts = split_into_parts(lines)
+        if len(parts) > MAX_PARTS:
+            raise ValueError("This video is too long to summarize. Try a video under about 10 hours.")
+        notes: list[str] = []
+        for index, part in enumerate(parts, start=1):
+            part_text = "\n".join(part)
+            part_notes = await _collect(client, [
+                {"role": "system", "content": PART_PROMPT},
+                {"role": "user", "content": f"Video title: {request.video_title}\nPart {index} of {len(parts)}\n\nTranscript:\n{part_text}"},
+            ])
+            if not part_notes:
+                raise ValueError("The assistant returned an empty summary for part of this video.")
+            first = part[0].split("]", 1)[0].lstrip("[")
+            last = part[-1].split("]", 1)[0].lstrip("[")
+            notes.append(f"### Part {index} ({first}–{last})\n{part_notes}")
+        transcript_text = "\n\n".join(notes)
+        source_label = "Study notes for each consecutive part of the video (timestamps are from the original transcript)"
 
     system_prompt = SYSTEM_PROMPT if request.summary_type == "detailed" else (
         "You are Noetix, an accurate video learning assistant. Use only claims supported by the transcript. Never invent names, claims, examples, chapters, or timestamps. "
@@ -47,9 +107,9 @@ async def stream_video_summary(request: CreateSummaryRequest, output_language: s
     )
     messages = [
         {"role": "system", "content": system_prompt + output_language_instruction(output_language)},
-        {"role": "user", "content": f"Video title: {request.video_title}\nVideo URL: {request.source_url}\n\nTranscript:\n{transcript_text}"},
+        {"role": "user", "content": f"Video title: {request.video_title}\nVideo URL: {request.source_url}\n\n{source_label}:\n{transcript_text}"},
     ]
-    async for text in (llm or get_llm_provider()).stream_chat(messages):
+    async for text in client.stream_chat(messages):
         yield text
 
 

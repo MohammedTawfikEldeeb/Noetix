@@ -68,6 +68,10 @@ def test_the_model_header_is_normalised_so_blank_and_auto_mean_the_plan_default(
     assert requested_model_header(" claude-sonnet-5.5 ") == "claude-sonnet-5.5"
 
 
+async def cached_guest_transcript(_video_id):
+    return {"title": "t", "language": "en", "segments": [{"text": "x", "start_seconds": 0}]}
+
+
 def test_the_chosen_model_travels_with_the_request_to_the_authoriser(monkeypatch):
     seen = {}
 
@@ -80,7 +84,8 @@ def test_the_chosen_model_travels_with_the_request_to_the_authoriser(monkeypatch
 
     monkeypatch.setattr("app.routes.summaries.authorize_ai_call", authorize)
     monkeypatch.setattr("app.routes.summaries.stream_video_summary", no_stream)
-    body = {"video_title": "t", "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "transcript": [{"text": "x", "start_seconds": 0}]}
+    monkeypatch.setattr("app.routes.summaries.cached_transcript_for_summary", cached_guest_transcript)
+    body = {"video_title": "t", "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
     TestClient(app).post("/api/v1/summaries/stream", json=body, headers={"X-Noetix-Model": "qwen3.7-flash"})
     assert seen == {"route": "video_summary", "model": "qwen3.7-flash"}
     TestClient(app).post("/api/v1/summaries/stream", json=body)

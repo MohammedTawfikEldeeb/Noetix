@@ -21,43 +21,6 @@ paths:
                 required: [status]
                 properties:
                   status: { type: string, const: ok }
-  /content/process:
-    post:
-      operationId: processContent
-      summary: Process a YouTube video
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ProcessContentRequest'
-      responses:
-        '200':
-          description: Extracted content and available transcript
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProcessContentResponse'
-        '400':
-          description: Invalid or unsupported source
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ApiError' }
-        '422':
-          description: Request validation failed
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ApiError' }
-        '502':
-          description: Upstream extraction or provider failure
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ApiError' }
-        '504':
-          description: Processing timed out
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ApiError' }
   /content/import:
     post:
       operationId: importGuestContent
@@ -87,7 +50,12 @@ paths:
     get:
       operationId: getYoutubeTranscript
       summary: Fetch a transcript for guests or authenticated users
-      description: An optional bearer token enables account-scoped transcript caching. Guest requests are not persisted and return no content_id.
+      description: >-
+        Transcripts are cached server-side and shared across users, so a video is fetched from the
+        provider once. Signed-in requests save the transcript to the account (charging one
+        `transcripts` unit the first time only) and return its content_id. Guest requests that need
+        a provider fetch are rate limited per client IP (429). The transcript arrives as a single
+        `chunk` event.
       security:
         - {}
         - BearerAuth: []
@@ -106,13 +74,21 @@ paths:
           content:
             text/event-stream:
               schema: { type: string }
+        '402':
+          description: The plan has no transcripts left
         '422':
-          description: Invalid YouTube video ID
+          description: Invalid YouTube video ID or language
+        '429':
+          description: Too many guest transcript fetches from this IP
   /summaries/stream:
     post:
       operationId: createVideoSummary
       summary: Generate a summary for guests or authenticated users
-      description: Guest requests must include transcript segments and are not persisted. Authenticated requests use the account's saved transcript and cache the generated summary.
+      description: >-
+        The transcript is always read server-side: the account's saved transcript for signed-in
+        users, the shared transcript cache for guests (409 until the transcript was loaded through
+        this API). A client-supplied `transcript` is ignored. Transcripts too long for one request
+        are summarised in parts and then combined.
       security:
         - {}
         - BearerAuth: []
@@ -129,6 +105,8 @@ paths:
               schema: { type: string }
         '401':
           description: Supplied bearer token is invalid or expired
+        '409':
+          description: The video's transcript has not been loaded yet
         '422':
           description: Invalid request
 components:
@@ -138,42 +116,6 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
-    ProcessContentRequest:
-      type: object
-      additionalProperties: false
-      required: [source_type, url]
-      properties:
-        source_type: { type: string, enum: [youtube] }
-        url: { type: string, format: uri, maxLength: 2048 }
-        language: { type: [string, 'null'], maxLength: 35 }
-    ProcessContentResponse:
-      type: object
-      additionalProperties: false
-      required: [source, content, transcript, transcript_status]
-      properties:
-        source:
-          type: object
-          required: [source_type, url, title]
-          properties:
-            source_type: { type: string, enum: [youtube] }
-            url: { type: string, format: uri }
-            title: { type: [string, 'null'] }
-            author: { type: [string, 'null'] }
-            duration_seconds: { type: [integer, 'null'], minimum: 0 }
-        content: { type: string }
-        transcript_status: { type: string, enum: [available, unavailable, not_applicable] }
-        transcript:
-          type: array
-          items:
-            type: object
-            required: [text, start_seconds]
-            properties:
-              text: { type: string }
-              start_seconds: { type: number, minimum: 0 }
-              duration_seconds: { type: [number, 'null'], minimum: 0 }
-        warnings:
-          type: array
-          items: { type: string }
     ImportContentRequest:
       type: object
       additionalProperties: false
@@ -198,15 +140,16 @@ components:
     CreateSummaryRequest:
       type: object
       additionalProperties: false
-      required: [transcript, source_url]
+      required: [source_url]
       properties:
         video_title: { type: string, maxLength: 500, default: YouTube video }
         source_url: { type: string, format: uri }
-        summary_type: { type: string, enum: [quick, detailed], default: detailed }
+        summary_type: { type: string, enum: [quick, detailed, transcript], default: detailed }
         force_regenerate: { type: boolean, default: false }
         transcript:
+          description: Deprecated and ignored; accepted only so older clients keep working.
+          deprecated: true
           type: array
-          minItems: 1
           maxItems: 5000
           items:
             type: object

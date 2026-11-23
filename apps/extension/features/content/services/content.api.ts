@@ -1,6 +1,5 @@
 import { readJson } from '../../../infrastructure/api/api-errors';
-import { readSseStream } from '../../../infrastructure/api/sse';
-import { apiFetch, authenticatedFetch } from '../../auth/services/auth.service';
+import { authenticatedFetch } from '../../auth/services/auth.service';
 import type { ConversationSummary } from '../../chat/types/chat.types';
 import type { Highlight } from '../../highlights/types/highlight.types';
 import { toHighlight } from '../../highlights/utils/highlight.utils';
@@ -61,28 +60,30 @@ export async function getYoutubeContent(apiBase: string, videoId: string): Promi
   return { ...content, notes: content.notes ?? [], conversations: content.conversations ?? [] };
 }
 
-/** POST /content/webpage — stores extracted text and returns the page identity. */
-export async function upsertWebpage(apiBase: string, input: { url: string; title: string; extractedText: string }) {
-  const response = await authenticatedFetch(apiBase, '/content/webpage', {
-    method: 'POST',
-    body: JSON.stringify({ url: input.url, title: input.title, extracted_text: input.extractedText.slice(0, 160_000) }),
-  });
-  return readJson<{ content_id: string; page_id: string; url: string; title: string; text_sha256: string }>(response, 'Could not save this page');
-}
+const toWebpage = (page: WebpageContent): WebpageContent => ({
+  ...page,
+  notes: page.notes ?? [],
+  selection_summaries: page.selection_summaries ?? [],
+  conversations: page.conversations ?? [],
+  highlights: (page.highlights ?? []).map(toHighlight),
+});
 
 export async function getWebpage(apiBase: string, pageId: string): Promise<WebpageContent | null> {
   const response = await authenticatedFetch(apiBase, `/content/webpage/${encodeURIComponent(pageId)}`);
   if (response.status === 404) return null;
-  const page = await readJson<WebpageContent>(response, 'Could not load saved page data');
-  return { ...page, highlights: (page.highlights ?? []).map(toHighlight) };
+  return toWebpage(await readJson<WebpageContent>(response, 'Could not load saved page data'));
 }
 
-/** Upserts page text when needed, then returns the full saved page. */
+/**
+ * POST /content/webpage — stores the page text and returns the full saved page in the same
+ * response, so saving a page costs one round trip instead of a POST followed by a GET.
+ */
 export async function saveAndLoadWebpage(apiBase: string, input: { url: string; title: string; extractedText: string }): Promise<WebpageContent> {
-  const stored = await upsertWebpage(apiBase, input);
-  const page = await getWebpage(apiBase, stored.page_id);
-  if (!page) throw new Error('Could not load saved page data.');
-  return page;
+  const response = await authenticatedFetch(apiBase, '/content/webpage', {
+    method: 'POST',
+    body: JSON.stringify({ url: input.url, title: input.title, extracted_text: input.extractedText.slice(0, 160_000) }),
+  });
+  return toWebpage(await readJson<WebpageContent>(response, 'Could not save this page'));
 }
 
 /** POST /content/import — saves a guest video to the signed-in user's library. */
@@ -99,19 +100,4 @@ export async function importGuestVideo(apiBase: string, pending: PendingGuestRes
     }),
   });
   return readJson<{ content_id: string }>(response, 'Could not save this video');
-}
-
-type ProcessResult = { transcript_status?: string; warnings?: string[]; content?: string };
-
-/** POST /content/process/stream — reports progress stages, then a result. */
-export async function processContentStream(
-  apiBase: string,
-  body: Record<string, unknown>,
-  handlers: { onStage: (message: string) => void; onResult: (result: ProcessResult) => void },
-): Promise<void> {
-  const response = await apiFetch(apiBase, '/content/process/stream', { method: 'POST', body: JSON.stringify(body) });
-  await readSseStream(response, (event) => {
-    if (event.type === 'stage') handlers.onStage(typeof event.message === 'string' ? event.message : 'Processing…');
-    if (event.type === 'result' && event.data && typeof event.data === 'object') handlers.onResult(event.data as ProcessResult);
-  }, 'Processing failed');
 }

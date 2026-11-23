@@ -85,7 +85,7 @@ async def test_sovereigneg_stream_chat_success():
 
     with patch.object(settings, "sovereigneg_api_key", "valid-key"):
         with patch.object(settings, "sovereigneg_model", "gpt-oss-20b"):
-            with patch("httpx.AsyncClient", return_value=FakeClient()):
+            with patch("app.services.llm.base.shared_client", return_value=FakeClient()):
                 provider = SovereignEGProvider()
                 result = []
                 async for chunk in provider.stream_chat([{"role": "user", "content": "Hello"}]):
@@ -149,7 +149,7 @@ async def test_stream_chat_sends_model_and_captures_usage():
             pass
 
     with patch.object(settings, "sovereigneg_api_key", "valid-key"):
-        with patch("httpx.AsyncClient", return_value=FakeClient()):
+        with patch("app.services.llm.base.shared_client", return_value=FakeClient()):
             provider = SovereignEGProvider()
             chunks = [c async for c in provider.stream_chat([], model="qwen3.8-flash", max_tokens=256)]
 

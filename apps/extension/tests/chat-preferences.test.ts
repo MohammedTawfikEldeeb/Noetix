@@ -98,8 +98,8 @@ describe('preferences', () => {
 
   it('applies backend defaults and maps a null language to auto', () => {
     expect(normalizePreferences({})).toEqual(DEFAULT_PREFERENCES);
-    expect(normalizePreferences({ language: null, video_summary_type: 'quick', telemetry_sharing: 'yes' })).toMatchObject({
-      language: 'auto', video_summary_type: 'quick', telemetry_sharing: false,
+    expect(normalizePreferences({ language: null, video_summary_type: 'quick', auto_open_youtube: 'yes' })).toMatchObject({
+      language: 'auto', video_summary_type: 'quick', auto_open_youtube: true,
     });
     // "transcript" is video-only, so a webpage value of it falls back.
     expect(normalizePreferences({ video_summary_type: 'transcript', webpage_summary_type: 'transcript' })).toMatchObject({

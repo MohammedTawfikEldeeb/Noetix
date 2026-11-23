@@ -17,8 +17,6 @@ export interface UserPreferences {
   webpage_summary_type: WebpageSummaryType;
   auto_open_youtube: boolean;
   default_tab: DefaultTab;
-  ai_training_opt_out: boolean;
-  telemetry_sharing: boolean;
 }
 
 /** Local snapshot of preferences; the backend is the source of truth. */

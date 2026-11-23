@@ -13,7 +13,7 @@ import { isValidSuggestionSet, normalizeSuggestedQuestion, toSuggestionSet } fro
 import { adoptGuestContentCache, cacheInBackground, patchContentArtifacts, patchContentUserData, readContentCache } from '../../content/cache/content-cache.client';
 import { GUEST_CACHE_USER_ID } from '../../content/cache/content-cache.constants';
 import { useActivePage } from '../../content/hooks/useActivePage';
-import { getYoutubeContent, importGuestVideo, processContentStream, type PendingGuestResult } from '../../content/services/content.api';
+import { getYoutubeContent, importGuestVideo, type PendingGuestResult } from '../../content/services/content.api';
 import { ExportDialog } from '../../exports/components/ExportDialog';
 import type { ExportData } from '../../exports/services/export-plan';
 import type { ExportDestination, ExportScope } from '../../exports/services/markdown-export';
@@ -31,7 +31,7 @@ import { cachedVideoSummary, cacheVideoSummary, cacheVideoTranscript, cacheYoutu
 import { latestConversation } from '../../content/cache/content-cache.selectors';
 import { clearPendingGuestResult, guestResultVideoId, readGuestVideo, saveGuestSummary, saveGuestVideo } from '../guest/guest-video.store';
 import { normalizePanelAction, subscribePendingSources } from '../services/panel-actions';
-import { readCurrentVideoTime, readVideoPageContext, seekVideo } from '../services/youtube-player.client';
+import { readCurrentVideoTime, seekVideo } from '../services/youtube-player.client';
 import type { PanelTab } from '../types/video.types';
 import { PanelFooter } from '../../../shared/components/PanelFooter';
 import { errorMessage } from '../../../shared/utils/guards';
@@ -140,6 +140,9 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const autoSummaryKey = useRef('');
   const refreshedVideoCacheKey = useRef('');
   const loadedConversationId = useRef<string | null>(null);
+  // One GET /content/youtube per video while the panel shows it. Every caller (cache
+  // revalidation, opening the summary, the guest import) shares the same promise, in flight
+  // or settled; it is dropped when the page or account changes, or the request fails.
   const savedContentRequests = useRef(new Map<string, Promise<SavedVideo | null>>());
   const previousUserId = useRef<string | null>(session?.user.id ?? null);
   /** Cache scope: the account, or this device's guest scope while signed out. */
@@ -160,6 +163,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       setCacheStale(false); setCacheHydratedKey('');
       refreshedVideoCacheKey.current = '';
       loadedConversationId.current = null;
+      savedContentRequests.current.clear();
     }
   }, [session?.user.id]);
 
@@ -194,6 +198,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       if (changedLanguage) setOutputLanguage(preferences.language);
       if (changedSummaryType) setDefaultSummaryType(preferences.video_summary_type);
       if (changedLanguage || changedSummaryType) {
+        savedContentRequests.current.clear(); // the saved summary depends on both
         setSummary('');
         setSummaryError('');
         setChatQuestionSuggestions([]);
@@ -239,11 +244,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         }
       }
       setPage(classifyPage(url, pendingSource.title ?? ''));
-      if (pendingSource.autoProcess) {
-        const savedBase = await getApiBase();
-        setApiBase(savedBase);
-        void process(url, savedBase);
-      }
+      if (pendingSource.autoProcess) setApiBase(await getApiBase());
     });
     void readGuestVideo().then(({ pending }) => {
       if (!pending) return;
@@ -278,7 +279,10 @@ export function VideoPanel({ session }: { session: Session | null }) {
         await clearPendingGuestResult();
         setStatus('Your video is saved to your Noetix account.');
         const importedId = guestResultVideoId(pending);
-        if (importedId) void loadSavedContent(importedId, apiBase);
+        if (importedId) {
+          savedContentRequests.current.delete(`${session.user.id}:${importedId}`); // it did not exist before the import
+          void loadSavedContent(importedId, apiBase);
+        }
       } catch (cause) {
         setStatus(errorMessage(cause, 'Could not save your guest video.'));
       } finally {
@@ -324,6 +328,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
     setConversationId(null);
     loadedConversationId.current = null;
     questionSuggestionsRequestKey.current = '';
+    savedContentRequests.current.clear();
     const videoId = youtubeVideoId(page.url);
     if (videoId) {
       void readAskedQuestions(session?.user.id ?? 'guest', videoId).then((asked) => {
@@ -464,16 +469,17 @@ export function VideoPanel({ session }: { session: Session | null }) {
     return () => window.clearTimeout(timer);
   }, [activeTab, contentId, noteEditorOpen, noteDraft, noteDraftSource, aiNoteBusy, noteSaveBusy, editingNoteId]);
 
+  // Suggested questions cost an LLM call, so they are only generated when the Chat tab is opened.
   useEffect(() => {
-    if (page?.type !== 'youtube' || !transcriptLoaded || !transcript.length || (session && !outputLanguageReady)) return;
+    if (activeTab !== 'Chat' || page?.type !== 'youtube' || !transcriptLoaded || !transcript.length || (session && !outputLanguageReady)) return;
     const videoId = youtubeVideoId(page.url);
     if (!videoId || transcriptLoadedVideoId.current !== videoId) return;
     const requestKey = `${videoId}:${apiBase}:${outputLanguage}`;
     if (questionSuggestionsRequestKey.current === requestKey) return;
     questionSuggestionsRequestKey.current = requestKey;
     setChatQuestionSuggestions([]);
-    void loadChatQuestionSuggestions(page.url, page.title, transcript, apiBase, requestKey, outputLanguage);
-  }, [page?.url, page?.title, page?.type, apiBase, transcriptLoaded, transcript.length, outputLanguage, outputLanguageReady, session]);
+    void loadChatQuestionSuggestions(page.url, page.title, apiBase, requestKey, outputLanguage);
+  }, [activeTab, page?.url, page?.title, page?.type, apiBase, transcriptLoaded, transcript.length, outputLanguage, outputLanguageReady, session]);
 
   async function fetchSavedContent(videoId: string, base = apiBase): Promise<SavedVideo | null> {
     const userId = session?.user.id;
@@ -483,6 +489,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       saved = await getYoutubeContent(base, videoId);
     } catch (error) {
       console.warn('[Noetix] Could not load the saved video:', errorMessage(error, String(error)));
+      savedContentRequests.current.delete(`${userId}:${videoId}`);
       return null;
     }
     if (!saved) return null;
@@ -512,32 +519,12 @@ export function VideoPanel({ session }: { session: Session | null }) {
     const key = `${userId}:${videoId}`;
     const pending = savedContentRequests.current.get(key);
     if (pending) return pending;
-    const request = fetchSavedContent(videoId, base).finally(() => {
+    const request = fetchSavedContent(videoId, base).catch((error: unknown) => {
       if (savedContentRequests.current.get(key) === request) savedContentRequests.current.delete(key);
+      throw error;
     });
     savedContentRequests.current.set(key, request);
     return request;
-  }
-
-  async function process(url = page?.url, base = apiBase) {
-    if (!url) return;
-    const source = classifyPage(url, page?.title ?? '');
-    if (source.type === 'unsupported') return;
-    setBusy(true);
-    setStatus('Retrieving video information and available captions…');
-    try {
-      const context = source.type === 'youtube' ? await readVideoPageContext() : {};
-      await processContentStream(base, { source_type: source.type, url, ...context }, {
-        onStage: setStatus,
-        onResult: (result) => setStatus(result.transcript_status === 'unavailable'
-          ? (result.warnings?.[0] ?? 'Transcript unavailable.')
-          : `Content ready${result.content ? ` (${result.content.length.toLocaleString()} characters)` : ''}.`),
-      });
-    } catch (error) {
-      setStatus(errorMessage(error, 'Could not connect to the Noetix API. Check the API URL and try again.'));
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function loadTranscript(url: string, base: string, backgroundRefresh = false): Promise<Segment[] | null> {
@@ -603,8 +590,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         cacheVideoTranscript(cacheOwner, videoId, { language: result.language ?? null, segments }, result.title);
         setCacheStale(false);
         if (result.content_id) setContentId(result.content_id);
-        if (session) void loadSavedContent(videoId, base);
-        else {
+        if (!session) {
           const guestResult: PendingGuestResult = {
             source_url: url,
             title: result.title ?? page?.title ?? 'YouTube video',
@@ -628,7 +614,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
     finally { if (transcriptLoadPromise.current === request) transcriptLoadPromise.current = null; }
   }
 
-  async function loadChatQuestionSuggestions(url: string, title: string, sourceTranscript: Segment[], base: string, requestKey: string, language: string) {
+  async function loadChatQuestionSuggestions(url: string, title: string, base: string, requestKey: string, language: string) {
     const videoId = youtubeVideoId(url);
     if (!videoId) return;
     setQuestionSuggestionsLoading(true);
@@ -639,7 +625,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         if (questionSuggestionsRequestKey.current === requestKey) setChatQuestionSuggestions(cached);
         return;
       }
-      const suggestions = toSuggestionSet(await fetchQuestionSuggestions(base, { videoTitle: displayVideoTitle(title), transcript: sourceTranscript }));
+      const suggestions = toSuggestionSet(await fetchQuestionSuggestions(base, { videoTitle: displayVideoTitle(title), sourceUrl: url }));
       if (!isValidSuggestionSet(suggestions)) throw new Error('The video assistant returned incomplete question suggestions.');
       if (questionSuggestionsRequestKey.current !== requestKey) return;
       setChatQuestionSuggestions(suggestions);
@@ -663,7 +649,6 @@ export function VideoPanel({ session }: { session: Session | null }) {
         sourceUrl: page.url,
         summaryType: defaultSummaryType,
         forceRegenerate,
-        transcript: sourceTranscript,
       }, (delta) => setSummary((previous) => previous + delta));
       if (!generatedSummary) return;
       const videoId = youtubeVideoId(page.url);

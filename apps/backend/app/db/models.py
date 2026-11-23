@@ -46,7 +46,6 @@ class Profile(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("auth.users.id", ondelete="CASCADE"), primary_key=True)
     display_name: Mapped[str | None] = mapped_column(String(120))
-    avatar_url: Mapped[str | None] = mapped_column(String(2048))
 
     preferences: Mapped[UserPreference | None] = relationship(back_populates="profile", cascade="all, delete-orphan")
 
@@ -67,8 +66,6 @@ class UserPreference(TimestampMixin, Base):
     language: Mapped[str | None] = mapped_column(String(35))
     auto_open_youtube: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     default_tab: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'summary'"))
-    ai_training_opt_out: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
-    telemetry_sharing: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
     profile: Mapped[Profile] = relationship(back_populates="preferences")
 
@@ -487,3 +484,20 @@ class AuthRateLimit(Base):
     window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     request_count: Mapped[int] = mapped_column(Integer, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class YoutubeTranscriptCache(Base):
+    """One shared copy of a public YouTube transcript, so a video is fetched from the paid
+    provider once rather than once per user. Server-only: users never read it directly."""
+
+    __tablename__ = "youtube_transcript_cache"
+    __table_args__ = (Index("ix_youtube_transcript_cache_fetched", "fetched_at"),)
+
+    video_id: Mapped[str] = mapped_column(String(11), primary_key=True)
+    # The language the client asked for, or '' for the provider's default track.
+    language_key: Mapped[str] = mapped_column(String(35), primary_key=True, server_default=text("''"))
+    title: Mapped[str | None] = mapped_column(String(500))
+    language: Mapped[str | None] = mapped_column(String(35))
+    segments: Mapped[list] = mapped_column(JSON, nullable=False)
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

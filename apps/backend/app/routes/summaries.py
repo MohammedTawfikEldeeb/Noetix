@@ -2,19 +2,21 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
+from app.auth.rate_limit import limit_user_questions
 from app.auth.security import AuthenticatedUser, get_optional_user
 from app.db.models import ContentItem, Summary, UserPreference, WebPageContent
 from app.db.session import get_user_session
 from app.schemas.errors import error_payload
-from app.schemas.summaries import CreateSummaryRequest, SuggestQuestionsRequest
+from app.schemas.summaries import CreateSummaryRequest, SuggestQuestionsRequest, TranscriptSegment
 from app.schemas.library import WebPageSummaryCreate
 from app.services.billing.errors import BillingError
 from app.services.billing.metering import authorize_ai_call, requested_model_header
 from app.services.content_store import transcript_for_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
-from app.services.summaries import stream_video_summary, stream_webpage_summary_style, suggest_video_questions
+from app.services.summaries import needs_multi_pass, stream_video_summary, stream_webpage_summary_style, suggest_video_questions
+from app.services.transcripts import cached_transcript_for_summary, transcript_source_hash
 from app.utils.sse import sse_event
 
 logger = logging.getLogger(__name__)
@@ -95,6 +97,37 @@ async def create_webpage_summary_stream(
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
 
+def _segments(rows) -> list[TranscriptSegment]:
+    """Segments from library rows or cached dicts, without re-validating server-owned data."""
+    return [
+        TranscriptSegment.model_construct(
+            text=str(row["text"] if isinstance(row, dict) else row.text),
+            start_seconds=float(row["start_seconds"] if isinstance(row, dict) else row.start_seconds),
+        )
+        for row in rows
+    ]
+
+
+async def _library_video(user: AuthenticatedUser, video_id: str):
+    """The user's saved video, its transcript segments and their output language."""
+    async with get_user_session(user.id) as session:
+        preference = await session.get(UserPreference, user.id)
+        content = await session.scalar(select(ContentItem).where(
+            ContentItem.user_id == user.id, ContentItem.source_type == "youtube", ContentItem.source_id == video_id,
+        ))
+        segments = []
+        if content is not None:
+            _, segments = await transcript_for_content(session, content.id, user.id)
+        return content, segments, preference
+
+
+GENERIC_QUESTIONS = (
+    ("What is the main topic of this video?", None),
+    ("What key argument is made here?", "key argument"),
+    ("What is the central conclusion presented?", "conclusion"),
+)
+
+
 @router.post("/questions")
 async def create_question_suggestions(
     request: SuggestQuestionsRequest,
@@ -102,25 +135,41 @@ async def create_question_suggestions(
     user: AuthenticatedUser | None = Depends(get_optional_user),
     requested_model: str | None = Depends(requested_model_header),
 ) -> dict[str, object]:
-    transcript = [segment.model_dump() for segment in request.transcript]
-    output_language = None
+    """Suggested chat questions. The transcript always comes from the server — the user's library,
+    or the shared cache for guests — never from the request, so this cannot be used to run
+    arbitrary text through the LLM. Signed-in calls are rate limited per user, since at the
+    basic tier they spend no plan quota."""
     usage: dict[str, object] = {}
-    if user:
-        async with get_user_session(user.id) as session:
-            preference = await session.get(UserPreference, user.id)
-            output_language = preference.language if preference else None
+    questions: list[dict[str, str]] | None = None
     try:
-        llm = await authorize_ai_call(user.id if user else None, "questions", http_request, requested_model)
-        questions = await suggest_video_questions(request.video_title, transcript, output_language, llm=llm)
-        usage = llm.usage_snapshot()
+        video_id = youtube_video_id(str(request.source_url)) if request.source_url else None
+        output_language = None
+        segments: list[TranscriptSegment] = []
+        title = request.video_title
+        if video_id and user:
+            content, rows, preference = await _library_video(user, video_id)
+            output_language = preference.language if preference else None
+            if content is not None:
+                title, segments = content.title, _segments(rows)
+        elif video_id:
+            cached = await cached_transcript_for_summary(video_id)
+            if cached:
+                title, segments = str(cached.get("title") or title), _segments(cached["segments"])
+        if segments:
+            if user:
+                await limit_user_questions(user.id)
+            llm = await authorize_ai_call(user.id if user else None, "questions", http_request, requested_model)
+            transcript = [{"text": segment.text, "start_seconds": segment.start_seconds} for segment in segments]
+            questions = await suggest_video_questions(title, transcript, output_language, llm=llm)
+            usage = llm.usage_snapshot()
     except Exception as error:
-        # Suggestions are a nicety: a used-up quota or a guest limit gets the generic set, not an error.
-        if not isinstance(error, (BillingError, HTTPException)):
+        # Suggestions are a nicety: a used-up quota or a rate limit gets the generic set, not an error.
+        if not isinstance(error, (BillingError, HTTPException, ValueError)):
             logger.exception("summaries.questions_failed", extra={"error": str(error)})
+    if not questions:
         questions = [
-            {"question": "What is the main topic of this video?", "context": request.video_title[:20].strip() or "video content"},
-            {"question": "What key argument is made here?", "context": "key argument"},
-            {"question": "What is the central conclusion presented?", "context": "conclusion"},
+            {"question": question, "context": context or (request.video_title[:20].strip() or "video content")}
+            for question, context in GENERIC_QUESTIONS
         ]
     return {"questions": questions, **usage}
 
@@ -139,6 +188,7 @@ async def create_summary_stream(
     content_id = None
     cached_summary_text = None
     output_language = None
+    source_hash = None
     if user:
         async with get_user_session(user.id) as session:
             preference = await session.get(UserPreference, user.id)
@@ -153,15 +203,20 @@ async def create_summary_stream(
             content_id = content.id
             title = content.title
             canonical_url = content.source_url
-            transcript, segments = await transcript_for_content(session, content.id, user.id)
-            if transcript is None or not segments:
+            transcript, rows = await transcript_for_content(session, content.id, user.id)
+            if transcript is None or not rows:
                 raise HTTPException(status_code=409, detail="Load this video's transcript before generating a summary.")
+            segments = _segments(rows)
+            source_hash = transcript_source_hash(segments)
+            # A summary is reused only if it was made from this exact transcript. Rows saved
+            # before summaries were fingerprinted (NULL hash) are still accepted.
             saved_summary = await session.scalar(
                 select(Summary).where(
                     Summary.user_id == user.id,
                     Summary.content_id == content.id,
                     Summary.summary_type == request.summary_type,
                     Summary.output_language == output_language if output_language is not None else Summary.output_language.is_(None),
+                    or_(Summary.source_hash == source_hash, Summary.source_hash.is_(None)),
                 ).order_by(Summary.version.desc()).limit(1)
             )
             cached_summary_text = (
@@ -170,15 +225,20 @@ async def create_summary_stream(
                 else None
             )
     else:
-        title = request.video_title
-        canonical_url = str(request.source_url)
-        segments = request.transcript
+        # Guests are summarised only from a transcript this server fetched for that video.
+        cached = await cached_transcript_for_summary(video_id)
+        if not cached or not cached.get("segments"):
+            raise HTTPException(status_code=409, detail="Load this video's transcript before generating a summary.")
+        title = str(cached.get("title") or request.video_title)
+        canonical_url = f"https://www.youtube.com/watch?v={video_id}"
+        segments = _segments(cached["segments"])
 
-    summary_request = CreateSummaryRequest(
+    summary_request = CreateSummaryRequest.model_construct(
         video_title=title,
         source_url=canonical_url,
         summary_type=request.summary_type,
-        transcript=[{"text": segment.text, "start_seconds": segment.start_seconds} for segment in segments],
+        force_regenerate=request.force_regenerate,
+        transcript=segments,
     )
     llm = None if cached_summary_text else await authorize_ai_call(user.id if user else None, "video_summary", http_request, requested_model)
 
@@ -190,7 +250,8 @@ async def create_summary_stream(
             return
 
         chunks: list[str] = []
-        yield sse_event({"type": "stage", "message": "Preparing your video summary…"})
+        long_video = needs_multi_pass(segments)
+        yield sse_event({"type": "stage", "message": "Reading this long video in parts…" if long_video else "Preparing your video summary…"})
         try:
             async for delta in stream_video_summary(summary_request, output_language, llm=llm):
                 chunks.append(delta)
@@ -218,6 +279,7 @@ async def create_summary_stream(
                         version=version,
                         summary_text=result,
                         output_language=output_language,
+                        source_hash=source_hash,
                         model=llm.model_id,
                     ))
             yield sse_event({"type": "done", **llm.usage_snapshot()})

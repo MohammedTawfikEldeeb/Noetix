@@ -1,8 +1,25 @@
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+
 import httpx
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from app.config.settings import settings
+from app.db.models import YoutubeTranscriptCache
+from app.db.session import get_system_session
+from app.utils.http import shared_client
+
+logger = logging.getLogger(__name__)
+
+PROVIDER_TIMEOUT = httpx.Timeout(45.0, connect=10.0)
+# Captions on a published video almost never change; refresh occasionally in case they do.
+CACHE_MAX_AGE = timedelta(days=30)
 
 
 class TranscriptProviderError(Exception):
@@ -18,8 +35,8 @@ async def get_youtube_transcript(video_id: str, language: str | None = None) -> 
     if language:
         params["lang"] = language
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=10.0), follow_redirects=False) as client:
-            response = await client.get("https://api.freetranscriptapi.com/v1/transcript", params=params, headers=headers)
+        client = shared_client("transcripts", timeout=PROVIDER_TIMEOUT)
+        response = await client.get("https://api.freetranscriptapi.com/v1/transcript", params=params, headers=headers)
     except httpx.HTTPError as exc:
         raise TranscriptProviderError("TRANSCRIPT_PROVIDER_ERROR", "Could not reach the transcript service.", True) from exc
     if response.status_code >= 400:
@@ -50,3 +67,94 @@ async def get_youtube_transcript(video_id: str, language: str | None = None) -> 
     if current:
         segments.append(current)
     return {"title": data.get("title"), "language": data.get("language"), "segments": segments}
+
+
+def transcript_source_hash(segments: list[dict[str, object]] | list[object]) -> str:
+    """A stable fingerprint of a transcript's text and timing, for keying cached summaries."""
+    digest = hashlib.sha256()
+    for segment in segments:
+        text = segment["text"] if isinstance(segment, dict) else getattr(segment, "text")
+        start = segment["start_seconds"] if isinstance(segment, dict) else getattr(segment, "start_seconds")
+        digest.update(f"{float(start):.2f}|{len(text)}|{text};".encode("utf-8"))
+    return digest.hexdigest()
+
+
+async def read_cached_transcript(video_id: str, language: str | None = None, *, allow_stale: bool = False) -> dict[str, object] | None:
+    """The shared copy of a transcript, or None. Never raises: the cache is an optimisation."""
+    try:
+        async with get_system_session() as session:
+            row = await session.get(YoutubeTranscriptCache, (video_id, language or ""))
+    except Exception:
+        logger.warning("transcripts.cache_read_failed", exc_info=True)
+        return None
+    if row is None or (not allow_stale and datetime.now(UTC) - row.fetched_at > CACHE_MAX_AGE):
+        return None
+    return {"title": row.title, "language": row.language, "segments": list(row.segments), "source_hash": row.source_hash}
+
+
+async def _store_cached_transcript(video_id: str, language: str | None, data: dict[str, object]) -> None:
+    values = {
+        "video_id": video_id, "language_key": language or "",
+        "title": str(data.get("title") or "")[:500] or None,
+        "language": str(data["language"])[:35] if data.get("language") else None,
+        "segments": data["segments"], "source_hash": data["source_hash"], "fetched_at": datetime.now(UTC),
+    }
+    try:
+        async with get_system_session() as session:
+            await session.execute(insert(YoutubeTranscriptCache).values(**values).on_conflict_do_update(
+                index_elements=[YoutubeTranscriptCache.video_id, YoutubeTranscriptCache.language_key],
+                set_={key: values[key] for key in ("title", "language", "segments", "source_hash", "fetched_at")},
+            ))
+    except Exception:
+        logger.warning("transcripts.cache_write_failed", exc_info=True)
+
+
+_in_flight: dict[tuple[str, str], asyncio.Task[dict[str, object]]] = {}
+
+
+async def load_youtube_transcript(
+    video_id: str,
+    language: str | None = None,
+    *,
+    before_fetch: Callable[[], Awaitable[None]] | None = None,
+) -> dict[str, object]:
+    """A transcript from the shared cache, else from the provider (then cached for everyone).
+
+    `before_fetch` runs only when the provider has to be called — the place for a guest rate
+    limit or a quota pre-check, so cache hits stay free. Concurrent requests for the same video
+    in this process share one provider call.
+    """
+    cached = await read_cached_transcript(video_id, language)
+    if cached:
+        return cached
+    key = (video_id, language or "")
+    task = _in_flight.get(key)
+    if task is None:
+        if before_fetch is not None:
+            await before_fetch()
+
+        async def fetch() -> dict[str, object]:
+            try:
+                data = await get_youtube_transcript(video_id, language)
+            except TranscriptProviderError:
+                stale = await read_cached_transcript(video_id, language, allow_stale=True)
+                if stale:
+                    return stale
+                raise
+            data = {**data, "source_hash": transcript_source_hash(list(data["segments"]))}
+            await _store_cached_transcript(video_id, language, data)
+            return data
+
+        task = asyncio.ensure_future(fetch())
+        _in_flight[key] = task
+        task.add_done_callback(lambda _: _in_flight.pop(key, None))
+    return await asyncio.shield(task)
+
+
+async def cached_transcript_for_summary(video_id: str) -> dict[str, object] | None:
+    """The transcript a guest request may be summarised from: only one this server fetched.
+
+    Guests used to send the transcript in the request body, which let anyone push arbitrary
+    text through the LLM. Reading it from the shared cache ties guest AI calls to real videos.
+    """
+    return await read_cached_transcript(video_id, allow_stale=True)
