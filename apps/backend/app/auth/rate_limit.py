@@ -57,23 +57,6 @@ async def _limit(bucket: str, maximum: int, window: timedelta, detail: str) -> N
         raise HTTPException(status_code=429, detail=detail)
 
 
-async def limit_otp_requests(request: Request, normalized_phone: str, *, verification: bool = False) -> None:
-    now = datetime.now(UTC)
-    operation = "verify" if verification else "send"
-    phone_limit, ip_limit = (6, 40) if verification else (3, 20)
-    windows = (
-        (f"{operation}:phone:{normalized_phone}", phone_limit, timedelta(minutes=15)),
-        (f"{operation}:ip:{client_ip(request)}", ip_limit, timedelta(minutes=15)),
-    )
-    exceeded = False
-    async with get_system_session() as session:
-        await session.execute(AuthRateLimit.__table__.delete().where(AuthRateLimit.expires_at < now))
-        for bucket, maximum, window in windows:
-            exceeded = await _consume(session, bucket, maximum, window, now) or exceeded
-    if exceeded:
-        raise HTTPException(status_code=429, detail="Too many OTP requests. Wait before trying again.")
-
-
 GUEST_AI_LIMIT = 30
 GUEST_AI_WINDOW = timedelta(hours=1)
 
