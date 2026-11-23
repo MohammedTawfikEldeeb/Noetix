@@ -7,6 +7,13 @@ ExportDocumentKind = Literal["summary", "transcript", "notes", "highlights"]
 ExportScope = Literal["summary", "transcript", "notes", "highlights", "all"]
 
 
+class ObsidianExportRequest(BaseModel):
+    # Optional for older extension builds that sent no body; content_id is absent when the
+    # item is not in the library yet.
+    content_id: UUID | None = None
+    scope: ExportScope = "all"
+
+
 class ExportDocument(BaseModel):
     kind: ExportDocumentKind
     markdown: str = Field(min_length=1, max_length=400_000)

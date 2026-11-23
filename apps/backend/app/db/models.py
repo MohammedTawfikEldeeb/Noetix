@@ -271,7 +271,9 @@ class Export(TimestampMixin, Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    # Direct owner FK: content_id is optional (an Obsidian export of an unsaved item), and a
+    # composite FK with a NULL column is not enforced, so it alone would not cascade.
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE", name="fk_exports_user"), nullable=False)
     content_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
     destination: Mapped[str] = mapped_column(String(16), nullable=False)
     content_type: Mapped[str] = mapped_column(String(16), nullable=False)

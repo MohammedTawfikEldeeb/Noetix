@@ -50,10 +50,14 @@ export async function exportToNotion(apiBase: string, input: {
   return { page_url: result.page_url, documents: result.documents };
 }
 
-/** POST /exports/obsidian — Obsidian itself is a local hand-off; this only spends the shared
- *  Notion/Obsidian export allowance, so a plan that has run out refuses before it opens. */
-export async function trackObsidianExport(apiBase: string): Promise<void> {
-  const response = await authenticatedFetch(apiBase, '/exports/obsidian', { method: 'POST' });
+/** POST /exports/obsidian — Obsidian itself is a local hand-off; this spends the shared
+ *  Notion/Obsidian export allowance and records the export in the user's history, so a plan
+ *  that has run out refuses before Obsidian opens. */
+export async function trackObsidianExport(apiBase: string, input: { contentId: string | null; scope: ExportScope }): Promise<void> {
+  const response = await authenticatedFetch(apiBase, '/exports/obsidian', {
+    method: 'POST',
+    body: JSON.stringify({ content_id: input.contentId, scope: input.scope }),
+  });
   await ensureOk(response, 'Obsidian export failed');
 }
 
@@ -127,7 +131,7 @@ export async function runExport(plan: ExportPlan, context: { apiBase: string; co
         return { message: `Saved ${count} ${plan.destination === 'txt' ? 'text' : 'Markdown'} file${count > 1 ? 's' : ''} to ${where}.` };
       }
       case 'obsidian': {
-        await trackObsidianExport(context.apiBase);
+        await trackObsidianExport(context.apiBase, { contentId: context.contentId, scope: plan.scope });
         const document = plan.documents[0]!;
         await openInObsidian(document.content, document.path, gesture.handoffWindow);
         return { message: `Opening “${document.path}” in Obsidian. Allow Chrome to open the app if prompted.` };

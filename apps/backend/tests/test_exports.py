@@ -346,11 +346,28 @@ def test_route_records_scope_and_passes_client_markdown(monkeypatch):
     assert session.quotas.consumed == ["exports"]
 
 
-def test_obsidian_export_spends_the_shared_allowance(monkeypatch):
-    client, session = _client_with_session(monkeypatch, [])
-    response = client.post("/api/v1/exports/obsidian")
+def test_obsidian_export_spends_the_shared_allowance_and_is_recorded(monkeypatch):
+    content_id = uuid4()
+    client, session = _client_with_session(monkeypatch, [content_id])
+    response = client.post("/api/v1/exports/obsidian", json={"content_id": str(content_id), "scope": "notes"})
     assert response.status_code == 204
     assert session.quotas.consumed == ["exports"]
+    [row] = session.added
+    assert (row.destination, row.content_id, row.content_type, row.status) == ("obsidian", content_id, "notes", "succeeded")
+
+
+def test_an_obsidian_export_from_an_older_extension_without_a_body_is_still_recorded(monkeypatch):
+    client, session = _client_with_session(monkeypatch, [])
+    assert client.post("/api/v1/exports/obsidian").status_code == 204
+    [row] = session.added
+    assert (row.destination, row.content_id, row.content_type) == ("obsidian", None, "all")
+
+
+def test_an_obsidian_export_of_someone_elses_item_is_refused_and_not_charged(monkeypatch):
+    client, session = _client_with_session(monkeypatch, [None])
+    response = client.post("/api/v1/exports/obsidian", json={"content_id": str(uuid4()), "scope": "all"})
+    assert response.status_code == 404
+    assert session.quotas.consumed == [] and session.added == []
 
 
 def test_obsidian_export_is_refused_when_the_plan_has_no_room_left(monkeypatch):
@@ -361,4 +378,5 @@ def test_obsidian_export_is_refused_when_the_plan_has_no_room_left(monkeypatch):
     response = client.post("/api/v1/exports/obsidian")
     assert response.status_code == 402
     assert response.json()["error"]["code"] == "plan_limit_reached"
+    assert session.added == []  # a refused export leaves no history row
 
