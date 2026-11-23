@@ -227,3 +227,26 @@ def test_the_provider_registry_refuses_names_it_does_not_know():
 
     with pytest.raises(PaymentError):
         get_provider("nonesuch")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [200, 404])
+async def test_cancelling_a_membership_ends_it_now_and_treats_an_unknown_one_as_done(status):
+    seen = []
+
+    def handle(request):
+        seen.append((request.method, request.url.path, request.content))
+        return httpx.Response(status, json={"id": "mem_1"})
+
+    provider = WhopProvider(api_key="k", transport=httpx.MockTransport(handle))
+    await provider.cancel_subscription("mem_1")
+    assert seen == [("POST", "/api/v1/memberships/mem_1/cancel", b"{}")]
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_cancellation_is_an_error():
+    from app.services.payments.base import PaymentError
+
+    provider = WhopProvider(api_key="k", transport=httpx.MockTransport(lambda _r: httpx.Response(409, json={})))
+    with pytest.raises(PaymentError):
+        await provider.cancel_subscription("mem_1")

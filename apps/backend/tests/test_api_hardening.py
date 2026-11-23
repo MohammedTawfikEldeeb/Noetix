@@ -145,3 +145,46 @@ def test_openrouter_marks_long_system_prompts_cacheable_only_for_explicit_cache_
     assert provider.prepare_messages(messages, "openai/gpt-oss-20b") == messages
     short = [{"role": "system", "content": "short"}]
     assert provider.prepare_messages(short, "anthropic/claude-sonnet-5.5") == short
+
+
+def test_oversized_bodies_are_refused_before_parsing():
+    from fastapi import FastAPI, Request
+    from fastapi.testclient import TestClient
+
+    from app.utils.body_limit import BodySizeLimitMiddleware
+
+    tiny = FastAPI()
+    tiny.add_middleware(BodySizeLimitMiddleware, max_bytes=10)
+
+    @tiny.post("/echo")
+    async def echo(request: Request):
+        return {"size": len(await request.body())}
+
+    client = TestClient(tiny)
+    assert client.post("/echo", content=b"0123456789").json() == {"size": 10}
+    assert client.post("/echo", content=b"0123456789!").status_code == 413
+
+    def chunks():  # streamed with no Content-Length
+        yield b"012345"
+        yield b"6789!"
+
+    assert client.post("/echo", content=chunks()).status_code == 413
+
+
+def test_imports_and_anchors_have_total_size_caps():
+    import pytest as _pytest
+    from pydantic import ValidationError
+
+    from app.schemas.imports import ImportContentRequest
+    from app.schemas.library import HighlightCreate
+
+    segment = {"text": "x" * 20_000, "start_seconds": 0}
+    with _pytest.raises(ValidationError):
+        ImportContentRequest(source_url="https://youtube.com/watch?v=abc", title="t", transcript=[segment] * 101)
+    ImportContentRequest(source_url="https://youtube.com/watch?v=abc", title="t", transcript=[segment] * 100)
+
+    HighlightCreate(selected_text="a", anchor_data={"exact": "a" * 20_000, "prefix": "p" * 100, "suffix": "s" * 100})
+    with _pytest.raises(ValidationError):
+        HighlightCreate(selected_text="a", anchor_data={f"k{i}": "v" for i in range(9)})
+    with _pytest.raises(ValidationError):
+        HighlightCreate(selected_text="a", anchor_data={"exact": "a" * 20_000, "prefix": "p" * 1_001})

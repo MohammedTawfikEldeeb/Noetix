@@ -292,7 +292,11 @@ def test_account_deletion_removes_supabase_user(monkeypatch):
         calls.append((method, path))
         return {}
 
+    async def cancel(cancelled_for):
+        calls.append(("CANCEL", str(cancelled_for)))
+
     monkeypatch.setattr(auth_routes, "_supabase_admin_request", admin_request)
+    monkeypatch.setattr(auth_routes, "_cancel_paid_subscription", cancel)
     try:
         response = TestClient(app).request(
             "DELETE", "/api/v1/auth/account", json={"confirmation": "DELETE"},
@@ -300,7 +304,67 @@ def test_account_deletion_removes_supabase_user(monkeypatch):
     finally:
         app.dependency_overrides.pop(get_current_user, None)
     assert response.status_code == 204
-    assert calls == [("DELETE", f"admin/users/{user_id}")]
+    # The membership is cancelled before the user (and our record of it) is deleted.
+    assert calls == [("CANCEL", str(user_id)), ("DELETE", f"admin/users/{user_id}")]
+
+
+def _subscription_session(monkeypatch, sub):
+    class Session:
+        async def get(self, _model, _key):
+            return sub
+
+    @asynccontextmanager
+    async def system_session(_user_id=None):
+        yield Session()
+
+    monkeypatch.setattr(auth_routes, "get_system_session", system_session)
+
+
+class _CancellingProvider:
+    def __init__(self, error=None):
+        self.cancelled: list[str] = []
+        self.error = error
+
+    async def cancel_subscription(self, provider_subscription_id):
+        if self.error:
+            raise self.error
+        self.cancelled.append(provider_subscription_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "cancel_at_end", "expected"), [
+    ("active", False, ["mem_1"]),
+    ("past_due", False, ["mem_1"]),
+    ("active", True, []),
+    ("cancelled", False, []),
+    ("expired", False, []),
+])
+async def test_only_a_renewing_membership_is_cancelled_before_deletion(monkeypatch, status, cancel_at_end, expected):
+    from types import SimpleNamespace
+
+    sub = SimpleNamespace(provider="whop", provider_subscription_id="mem_1", status=status, cancel_at_period_end=cancel_at_end)
+    _subscription_session(monkeypatch, sub)
+    provider = _CancellingProvider()
+    monkeypatch.setattr(auth_routes, "get_provider", lambda _name: provider)
+    await auth_routes._cancel_paid_subscription(uuid4())
+    assert provider.cancelled == expected
+
+
+@pytest.mark.asyncio
+async def test_a_failed_cancellation_keeps_the_account(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.services.payments.base import PaymentError
+
+    sub = SimpleNamespace(provider="whop", provider_subscription_id="mem_1", status="active", cancel_at_period_end=False)
+    _subscription_session(monkeypatch, sub)
+    provider = _CancellingProvider(PaymentError("payment_provider_error", "nope", 502))
+    monkeypatch.setattr(auth_routes, "get_provider", lambda _name: provider)
+    with pytest.raises(HTTPException) as raised:
+        await auth_routes._cancel_paid_subscription(uuid4())
+    assert raised.value.status_code == 502
 
 
 @pytest.mark.asyncio

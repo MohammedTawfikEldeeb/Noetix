@@ -91,6 +91,8 @@ async def import_guest_content(
                 ).order_by(Summary.version.desc()).limit(1)
             )
             if current is None or current.summary_text != request.summary:
+                # Safe without an explicit lock: the content upsert above holds this item's row
+                # lock until commit, which also blocks a concurrent summary save on it.
                 version = (await session.scalar(
                     select(func.coalesce(func.max(Summary.version), 0)).where(
                         Summary.user_id == user.id,
@@ -327,18 +329,23 @@ async def draft_note(
     content_id: UUID,
     request: NoteDraftCreate,
     user: AuthenticatedUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_authenticated_db),
     requested_model: str | None = Depends(requested_model_header),
 ) -> dict[str, object]:
-    content = await db.scalar(select(ContentItem).where(
-        ContentItem.id == content_id,
-        ContentItem.user_id == user.id,
-    ))
-    if content is None:
-        raise HTTPException(status_code=404, detail="Video is not in your library.")
-    transcript, segments = await transcript_for_content(db, content_id, user.id)
-    if transcript is None or not segments:
-        raise HTTPException(status_code=409, detail="Load this video's transcript before drafting a note.")
+    # Read everything in one short transaction and release the connection before the LLM call:
+    # holding it for the whole generation would starve the pool under concurrent drafts.
+    async with get_user_session(user.id) as db:
+        content = await db.scalar(select(ContentItem).where(
+            ContentItem.id == content_id,
+            ContentItem.user_id == user.id,
+        ))
+        if content is None:
+            raise HTTPException(status_code=404, detail="Video is not in your library.")
+        title = content.title
+        transcript, segments = await transcript_for_content(db, content_id, user.id)
+        if transcript is None or not segments:
+            raise HTTPException(status_code=409, detail="Load this video's transcript before drafting a note.")
+        preference = await db.get(UserPreference, user.id)
+        output_language = preference.language if preference else None
 
     nearest_index = min(range(len(segments)), key=lambda index: abs(segments[index].start_seconds - request.start_seconds))
     nearby = [
@@ -351,11 +358,9 @@ async def draft_note(
         f"[{int(segment.start_seconds // 60):02d}:{int(segment.start_seconds % 60):02d}] {segment.text}"
         for segment in nearby
     )[:12_000]
-    preference = await db.get(UserPreference, user.id)
-    output_language = preference.language if preference else None
     llm = await authorize_ai_call(user.id, "note_draft", requested_model=requested_model)
     try:
-        body = await draft_timestamped_note(content.title, request.start_seconds, source_text, request.instruction, output_language, llm=llm)
+        body = await draft_timestamped_note(title, request.start_seconds, source_text, request.instruction, output_language, llm=llm)
     except (LLMProviderError, ValueError) as error:
         raise HTTPException(status_code=503, detail="AI note drafting is temporarily unavailable.") from error
     return {"body": body, "source_text": source_text, **llm.usage_snapshot()}
@@ -365,23 +370,25 @@ async def draft_note(
 async def draft_webpage_note_route(
     request: WebPageNoteDraftCreate,
     user: AuthenticatedUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_authenticated_db),
     requested_model: str | None = Depends(requested_model_header),
 ) -> dict[str, object]:
-    content = await db.scalar(select(ContentItem).where(
-        ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage",
-    ))
-    if content is None:
-        raise HTTPException(status_code=404, detail="Webpage is not in your library.")
-    page = await db.scalar(select(WebPageContent).where(WebPageContent.content_id == content.id, WebPageContent.user_id == user.id))
-    if page is None:
-        raise HTTPException(status_code=409, detail="Reload this webpage before drafting a note.")
-    source_text = request.selected_text.strip() if request.selected_text else page.extracted_text[:12_000]
-    preference = await db.get(UserPreference, user.id)
-    language = preference.language if preference else None
+    # Short read transaction, released before the LLM call (see draft_note).
+    async with get_user_session(user.id) as db:
+        content = await db.scalar(select(ContentItem).where(
+            ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage",
+        ))
+        if content is None:
+            raise HTTPException(status_code=404, detail="Webpage is not in your library.")
+        title = content.title
+        page = await db.scalar(select(WebPageContent).where(WebPageContent.content_id == content.id, WebPageContent.user_id == user.id))
+        if page is None:
+            raise HTTPException(status_code=409, detail="Reload this webpage before drafting a note.")
+        source_text = request.selected_text.strip() if request.selected_text else page.extracted_text[:12_000]
+        preference = await db.get(UserPreference, user.id)
+        language = preference.language if preference else None
     llm = await authorize_ai_call(user.id, "note_draft", requested_model=requested_model)
     try:
-        body = await draft_webpage_note(content.title, source_text, request.instruction, language, llm=llm)
+        body = await draft_webpage_note(title, source_text, request.instruction, language, llm=llm)
     except (LLMProviderError, ValueError) as error:
         raise HTTPException(status_code=503, detail="AI note drafting is temporarily unavailable.") from error
     return {"body": body, "source_text": source_text, **llm.usage_snapshot()}

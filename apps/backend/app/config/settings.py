@@ -18,6 +18,14 @@ class Settings(BaseSettings):
     cors_origin_regex: str | None = None
     database_url: str | None = None
     migration_database_url: str | None = None
+    # Per-process pool. Keep (pool_size + max_overflow) x workers under the database's
+    # connection ceiling, which on Supabase is shared with Auth, Storage and PostgREST.
+    database_pool_size: int = Field(default=5, ge=1, le=50)
+    database_max_overflow: int = Field(default=5, ge=0, le=50)
+    database_pool_timeout_seconds: float = Field(default=10.0, gt=0)
+    database_pool_recycle_seconds: int = Field(default=1800, ge=60)
+    database_statement_timeout_ms: int = Field(default=30_000, ge=1000)
+    database_idle_in_transaction_timeout_ms: int = Field(default=60_000, ge=1000)
     supabase_url: str | None = None
     supabase_publishable_key: str | None = None
     supabase_secret_key: str | None = None

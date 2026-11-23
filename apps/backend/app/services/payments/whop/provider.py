@@ -52,7 +52,7 @@ class WhopProvider:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.api_key}", "Api-Version-Date": self.api_version_date}
 
-    async def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+    async def _request(self, method: str, path: str, *, missing_ok: bool = False, **kwargs: Any) -> dict[str, Any]:
         if not self.api_key:
             raise PaymentError("payments_not_configured", "Payments are not configured.", 503)
         try:
@@ -61,6 +61,8 @@ class WhopProvider:
         except httpx.HTTPError as error:
             logger.warning("Whop %s %s unreachable: %r", method, path, error)
             raise PaymentError("payment_provider_unreachable", "The payment provider could not be reached.", 502) from error
+        if missing_ok and response.status_code == 404:
+            return {}
         if response.status_code >= 400:
             logger.warning("Whop %s %s -> %s: %s", method, path, response.status_code, response.text[:500])
             raise PaymentError("payment_provider_error", "The payment provider rejected the request.", 502)
@@ -112,3 +114,8 @@ class WhopProvider:
         if plan_id is not None and plan_id not in catalog.plans:
             raise IgnoredEvent(f"Plan '{plan_id}' is not in the catalog.")
         return resolved
+
+    async def cancel_subscription(self, provider_subscription_id: str) -> None:
+        # No cancel_at_period_end: the membership ends now, so nothing renews after the
+        # account (and with it our record of the membership) is gone.
+        await self._request("POST", f"/memberships/{provider_subscription_id}/cancel", json={}, missing_ok=True)

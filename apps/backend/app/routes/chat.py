@@ -50,7 +50,7 @@ async def get_conversation(
             raise HTTPException(status_code=404, detail="Conversation not found.")
         messages = list((await session.scalars(
             select(ChatMessage).where(ChatMessage.conversation_id == conversation.id, ChatMessage.user_id == user.id)
-            .order_by(ChatMessage.created_at)
+            .order_by(ChatMessage.seq)
         )).all())
         return {"id": str(conversation.id), "title": conversation.title, "messages": [
             {"id": str(message.id), "role": message.role, "body": message.body, "created_at": message.created_at.isoformat()}
@@ -95,7 +95,7 @@ async def create_chat_message(
             raise HTTPException(status_code=404, detail="Conversation not found.")
         previous_messages = list((await session.scalars(
             select(ChatMessage).where(ChatMessage.conversation_id == conversation_id, ChatMessage.user_id == user.id)
-            .order_by(desc(ChatMessage.created_at)).limit(24)
+            .order_by(desc(ChatMessage.seq)).limit(24)
         )).all()) if conversation else []
         video_title = content.title
         # Long sources are narrowed to the passages relevant to this conversation instead of
@@ -151,10 +151,10 @@ async def create_chat_message(
                 conversation = Conversation(id=conversation_id, user_id=user.id, content_id=content_id, title=request.body.strip()[:255])
                 session.add(conversation)
                 await session.flush()
-            session.add_all([
-                ChatMessage(user_id=user.id, conversation_id=conversation_id, role="user", body=request.body.strip()),
-                ChatMessage(user_id=user.id, conversation_id=conversation_id, role="assistant", body=response_text),
-            ])
+            # Flushed one at a time so the question always takes the lower seq.
+            session.add(ChatMessage(user_id=user.id, conversation_id=conversation_id, role="user", body=request.body.strip()))
+            await session.flush()
+            session.add(ChatMessage(user_id=user.id, conversation_id=conversation_id, role="assistant", body=response_text))
             await session.execute(update(Conversation).where(Conversation.id == conversation_id).values(updated_at=func.now()))
         yield sse_event({"type": "done", "conversation_id": str(conversation_id), **llm.usage_snapshot()})
 

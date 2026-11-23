@@ -257,15 +257,23 @@ def _client_with_session(monkeypatch, rows, quotas: "FakeQuotas | None" = None):
     session = FakeSession(rows)
     session.quotas = quotas or FakeQuotas()
 
-    @asynccontextmanager
-    async def user_session(_user_id):
-        yield session
+    session.kind = None
+    session.quota_session_kinds = []
+
+    def _session_of(kind):
+        @asynccontextmanager
+        async def opened(_user_id):
+            session.kind = kind
+            yield session
+        return opened
 
     async def fake_quotas_for(_session, _user_id):
+        session.quota_session_kinds.append(session.kind)
         return session.quotas
 
     user_id = uuid4()
-    monkeypatch.setattr(export_routes, "get_user_session", user_session)
+    monkeypatch.setattr(export_routes, "get_user_session", _session_of("user"))
+    monkeypatch.setattr(export_routes, "get_system_session", _session_of("system"))
     monkeypatch.setattr(export_routes, "quotas_for", fake_quotas_for)
     app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(id=user_id, claims={"sub": str(user_id)}, access_token="t")
     return TestClient(app), session
@@ -290,6 +298,14 @@ def test_notion_export_is_refused_when_the_plan_has_no_room_left(monkeypatch):
     error = response.json()["error"]
     assert (error["code"], error["required_plan"]) == ("plan_limit_reached", "pro")
     assert session.added == []  # nothing is recorded or sent to Notion
+
+
+def test_quota_is_spent_through_the_system_session(monkeypatch):
+    """Users may only read their usage rows (RLS), so a user session would fail the write."""
+    client, session = _client_with_session(monkeypatch, [])
+    assert client.post("/api/v1/exports/obsidian").status_code == 204
+    assert session.quotas.consumed == ["exports"]
+    assert session.quota_session_kinds == ["system"]
 
 
 def test_route_returns_404_when_content_is_not_owned(monkeypatch):
