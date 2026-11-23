@@ -12,8 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user, session_hash, token_expiration
 from app.config.settings import settings
-from app.db.models import Profile, RevokedAuthSession, UserPreference
-from app.db.session import get_user_session
+from app.db.models import Profile, RevokedAuthSession, Subscription, UserPreference
+from app.db.session import get_system_session, get_user_session
+from app.services.payments.base import PaymentError
+from app.services.payments.registry import get_provider
 
 logger = logging.getLogger("noetix.auth")
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -159,6 +161,30 @@ async def _supabase_admin_request(method: str, path: str) -> dict[str, object]:
         raise HTTPException(status_code=503, detail="Could not complete account deletion.") from error
 
 
+async def _cancel_paid_subscription(user_id: UUID) -> None:
+    """Deleting the user cascades away our record of their membership, and later webhooks then
+    match nobody, so a renewing membership must be cancelled at the provider first. If that
+    fails the account is kept: deleting it would leave the user billed with no way to stop it."""
+    async with get_system_session(user_id) as session:
+        sub = await session.get(Subscription, user_id)
+        renewing = (
+            sub is not None and sub.provider and sub.provider_subscription_id
+            and sub.status in ("active", "past_due") and not sub.cancel_at_period_end
+        )
+        target = (sub.provider, sub.provider_subscription_id) if renewing else None
+    if target is None:
+        return
+    try:
+        await get_provider(target[0]).cancel_subscription(target[1])
+    except PaymentError as error:
+        logger.warning("auth.account_deletion_cancel_failed", extra={"user_id": str(user_id), "code": error.code})
+        raise HTTPException(
+            status_code=502,
+            detail="We could not cancel your subscription, so your account was not deleted. Try again in a minute.",
+        ) from error
+    logger.info("auth.subscription_cancelled_for_deletion", extra={"user_id": str(user_id)})
+
+
 @router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
     request: DeleteAccountRequest,
@@ -167,5 +193,6 @@ async def delete_account(
     auth_time = int(user.claims.get("auth_time", 0))
     if datetime.now(UTC).timestamp() - auth_time > 300:
         raise HTTPException(status_code=401, detail="Reauthenticate before deleting your account.")
+    await _cancel_paid_subscription(user.id)
     await _supabase_admin_request("DELETE", f"admin/users/{user.id}")
     logger.info("auth.account_deleted", extra={"user_id": str(user.id)})

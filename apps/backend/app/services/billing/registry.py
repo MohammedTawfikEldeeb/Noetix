@@ -218,6 +218,23 @@ async def load_catalog(session: AsyncSession) -> Catalog:
     return build_catalog(models, plans, links, settings)
 
 
+def catalog_problems(catalog: Catalog) -> list[str]:
+    """Why this catalog is unsafe to serve, empty when it is fine.
+
+    Migrations reset plan limits and missing limit keys read as unlimited, so an unseeded
+    database would silently give every user unlimited usage, or unmetered AI calls.
+    """
+    problems: list[str] = []
+    if DEFAULT_PLAN_ID not in catalog.plans:
+        problems.append(f"plan '{DEFAULT_PLAN_ID}' is missing")
+    unlimited = sorted(plan.id for plan in catalog.plans.values() if plan.is_active and not plan.limits)
+    if unlimited:
+        problems.append(f"active plans with no limits: {', '.join(unlimited)}")
+    if not any(model.is_active for model in catalog.models.values()):
+        problems.append("no active priced AI model")
+    return problems
+
+
 class CatalogCache:
     """Short TTL cache so a price or access change takes effect within a minute, with no redeploy."""
 

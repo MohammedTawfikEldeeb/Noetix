@@ -14,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     Numeric,
@@ -235,7 +236,7 @@ class Conversation(TimestampMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     content_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False, server_default=text("'Video chat'"))
-    messages: Mapped[list[ChatMessage]] = relationship(back_populates="conversation", cascade="all, delete-orphan", order_by="ChatMessage.created_at")
+    messages: Mapped[list[ChatMessage]] = relationship(back_populates="conversation", cascade="all, delete-orphan", order_by="ChatMessage.seq")
 
 
 class ChatMessage(Base):
@@ -243,7 +244,7 @@ class ChatMessage(Base):
     __table_args__ = (
         CheckConstraint("role IN ('user', 'assistant')", name="ck_messages_role"),
         ForeignKeyConstraint(["conversation_id", "user_id"], ["conversations.id", "conversations.user_id"], ondelete="CASCADE", name="fk_messages_conversation_owner"),
-        Index("ix_messages_user_conversation_created", "user_id", "conversation_id", "created_at"),
+        Index("ix_messages_user_conversation_seq", "user_id", "conversation_id", "seq"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -252,6 +253,9 @@ class ChatMessage(Base):
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # Insertion order. created_at is the transaction start, so a question and its answer
+    # saved together share it exactly; seq is what orders a conversation.
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(always=False), nullable=False)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
 
@@ -382,7 +386,11 @@ class Subscription(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("status IN ('active', 'past_due', 'cancelled', 'expired')", name="ck_subscriptions_status"),
         Index("ix_subscriptions_provider_customer", "provider", "provider_customer_id"),
-        Index("ix_subscriptions_provider_subscription", "provider", "provider_subscription_id"),
+        # One membership can belong to one user only.
+        Index(
+            "uq_subscriptions_provider_subscription", "provider", "provider_subscription_id",
+            unique=True, postgresql_where=text("provider_subscription_id IS NOT NULL"),
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)

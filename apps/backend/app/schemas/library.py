@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class NoteCreate(BaseModel):
@@ -24,6 +24,19 @@ class HighlightCreate(BaseModel):
     selected_text: str = Field(min_length=1, max_length=20_000)
     color: Literal["blue", "yellow", "green", "pink"] = "yellow"
     anchor_data: dict[str, str] | None = None
+
+    @field_validator("anchor_data")
+    @classmethod
+    def _bounded_anchor(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        # A text-quote anchor is {exact, prefix, suffix}: exact matches selected_text's cap and
+        # the context is 100 characters each. Bound it so the column cannot be used as storage.
+        if value is None:
+            return None
+        if len(value) > 8 or any(len(key) > 32 for key in value):
+            raise ValueError("anchor_data has unexpected fields.")
+        if any(len(item) > 20_000 for item in value.values()) or sum(len(item) for item in value.values()) > 21_000:
+            raise ValueError("anchor_data is too large.")
+        return value
 
 
 class WebPageCreate(BaseModel):

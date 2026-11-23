@@ -76,7 +76,11 @@ async def create_webpage_summary_stream(
                 yield sse_event({"type": "error", "message": "The assistant returned an empty summary."})
                 return
             async with get_user_session(user.id) as session:
-                owned = await session.scalar(select(ContentItem.id).where(ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage"))
+                # Row lock serialises concurrent saves (two selections summarised at once), so
+                # both cannot compute the same next version and collide on the unique key.
+                owned = await session.scalar(select(ContentItem.id).where(
+                    ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage",
+                ).with_for_update())
                 if owned is None:
                     yield sse_event({"type": "error", "message": "Webpage is no longer in your library."})
                     return

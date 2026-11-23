@@ -20,7 +20,7 @@ from sqlalchemy import select
 from app.db.models import Subscription
 from app.db.session import get_system_session
 from app.services.billing.registry import load_catalog
-from app.services.billing.subscriptions import EventType, apply_event
+from app.services.billing.subscriptions import EventType, apply_event, lock_user
 from app.services.payments.base import IgnoredEvent, PaymentError, PaymentProvider, ResolvedEvent
 from app.services.payments.registry import get_provider
 
@@ -61,26 +61,34 @@ def differs(sub: Subscription, resolved: ResolvedEvent) -> bool:
 
 
 async def reconcile(provider: PaymentProvider, apply: bool) -> list[Drift]:
+    """Each provider call happens outside any transaction, and each change commits in its own
+    short one under the user's billing lock, so a slow provider never holds locks or a pooled
+    connection, and a webhook that lands meanwhile is not overwritten with an older read."""
     now = datetime.now(timezone.utc)
     drifts: list[Drift] = []
     async with get_system_session() as session:
         catalog = await load_catalog(session)
-        subs = (
-            await session.scalars(
-                select(Subscription).where(Subscription.provider == provider.name, Subscription.provider_subscription_id.is_not(None))
+        targets = (
+            await session.execute(
+                select(Subscription.user_id, Subscription.provider_subscription_id).where(
+                    Subscription.provider == provider.name, Subscription.provider_subscription_id.is_not(None)
+                )
             )
         ).all()
-        for sub in subs:
-            try:
-                resolved = await provider.fetch_state(str(sub.provider_subscription_id), catalog)
-            except (IgnoredEvent, PaymentError) as reason:
-                print(f"skip {sub.user_id}: {reason}")
+    for user_id, provider_subscription_id in targets:
+        try:
+            resolved = await provider.fetch_state(str(provider_subscription_id), catalog)
+        except (IgnoredEvent, PaymentError) as reason:
+            print(f"skip {user_id}: {reason}")
+            continue
+        async with get_system_session(user_id) as session:
+            await lock_user(session, user_id)
+            sub = await session.get(Subscription, user_id)
+            if sub is None or sub.provider_subscription_id != provider_subscription_id or not differs(sub, resolved):
                 continue
-            if not differs(sub, resolved):
-                continue
-            drifts.append(Drift(sub.user_id, str(sub.provider_subscription_id), describe_stored(sub), describe_event(resolved)))
+            drifts.append(Drift(user_id, str(provider_subscription_id), describe_stored(sub), describe_event(resolved)))
             if apply:
-                await apply_event(session, catalog, sub.user_id, resolved.event, now)
+                await apply_event(session, catalog, user_id, resolved.event, now)
                 if resolved.manage_url:
                     sub.provider_manage_url = resolved.manage_url
     return drifts

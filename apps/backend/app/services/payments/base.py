@@ -80,3 +80,7 @@ class PaymentProvider(Protocol):
     async def fetch_state(self, provider_subscription_id: str, catalog: Catalog) -> ResolvedEvent:
         """Current state straight from the provider, for reconciliation after missed webhooks."""
         ...
+
+    async def cancel_subscription(self, provider_subscription_id: str) -> None:
+        """Stop all future charges now (the account is being deleted). Already gone is fine."""
+        ...

@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 from app.auth.rate_limit import limit_guest_transcript_fetch
 from app.auth.security import AuthenticatedUser, get_optional_user
 from app.db.models import ContentItem
-from app.db.session import get_user_session
+from app.db.session import get_system_session, get_user_session
 from app.schemas.errors import error_payload
 from app.services.billing.quotas import quotas_for
 from app.services.content_store import save_transcript, transcript_for_content, upsert_youtube_content
@@ -71,9 +71,11 @@ async def _save_for_user(user: AuthenticatedUser, video_id: str, title: str, lan
     """Charge one transcript and save it to the user's library, atomically and at most once.
 
     The per-(user, video) advisory lock serialises two tabs opening the same new video: the
-    second waits, finds the transcript the first saved, and is not charged again.
+    second waits, finds the transcript the first saved, and is not charged again. It runs as
+    the system acting for the user: owner policies scope the library writes, and only the
+    system may write the quota ledger.
     """
-    async with get_user_session(user.id) as db:
+    async with get_system_session(user.id) as db:
         await db.execute(text("select pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"transcript:{user.id}:{video_id}"})
         existing = await db.scalar(select(ContentItem).where(
             ContentItem.user_id == user.id, ContentItem.source_type == "youtube", ContentItem.source_id == video_id,

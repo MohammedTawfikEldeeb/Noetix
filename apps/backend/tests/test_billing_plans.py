@@ -211,3 +211,13 @@ def test_plans_endpoint_is_public_and_returns_the_cards(monkeypatch):
     assert plans[1]["price_usd_monthly"] == 15.0
     assert plans[1]["price_egp_monthly"] == 909.0
     assert all("text" in row for row in plans[0]["quotas"])
+
+
+def test_an_unseeded_catalog_is_reported_so_production_refuses_to_start():
+    from app.services.billing.registry import catalog_problems
+
+    assert catalog_problems(make_catalog()) == ["plan 'free' is missing", "no active priced AI model"]
+    unseeded = make_catalog(models={"m": model("m", active=False)}, plans={"free": plan("free")})
+    assert catalog_problems(unseeded) == ["active plans with no limits: free", "no active priced AI model"]
+    seeded = make_catalog(models={"m": model("m")}, plans={"free": plan("free", chat_messages=20)})
+    assert catalog_problems(seeded) == []

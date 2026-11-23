@@ -106,12 +106,12 @@ async def test_a_refund_puts_the_unit_back_and_never_goes_below_zero(billing_use
 
 @pytest.mark.asyncio
 async def test_usage_is_counted_per_period_so_a_new_window_starts_clean(billing_user):
-    await _consume(billing_user, "chat_messages", 3)
-    assert await _used(billing_user, "chat_messages") == 3
+    await _consume(billing_user, "chat_messages", 2)
+    assert await _used(billing_user, "chat_messages") == 2
     async with get_system_session() as session:
         # A row from an older window is still there, but it is not what "used" reads.
         session.add(FeatureUsage(user_id=billing_user, key="chat_messages", period_start=EPOCH, used=99))
-    assert await _used(billing_user, "chat_messages") == 3
+    assert await _used(billing_user, "chat_messages") == 2
 
 
 @pytest.mark.asyncio
@@ -201,13 +201,13 @@ async def test_a_model_tier_outside_the_three_we_meter_is_refused(billing_user):
 # ---- payment-provider webhooks (app/services/payments) ----------------------------------------
 
 
-def _membership_delivery(user_id, message_id, kind="membership.activated", **data):
+def _membership_delivery(noetix_user_id, message_id, kind="membership.activated", **data):
     from app.services.payments.base import WebhookDelivery
 
     membership = {
         "id": "mem_" + message_id, "status": "active", "user_id": "user_buyer", "variant_id": "plan_pro",
         "current_period_start": (NOW - timedelta(days=1)).isoformat(), "current_period_end": (NOW + timedelta(days=29)).isoformat(),
-        "cancel_at_period_end": False, "metadata": {"noetix_user_id": str(user_id)}, "manage_url": "https://whop.com/manage/x",
+        "cancel_at_period_end": False, "metadata": {"noetix_user_id": str(noetix_user_id)}, "manage_url": "https://whop.com/manage/x",
         **data,
     }
     return WebhookDelivery(id=message_id, type=kind, payload={"type": kind, "data": membership})
@@ -300,3 +300,72 @@ async def test_users_cannot_read_the_webhook_log(billing_user):
 
     async with get_user_session(billing_user) as session:
         assert (await session.scalars(select(ProviderEvent))).all() == []
+
+
+@pytest.mark.asyncio
+async def test_saving_a_new_transcript_charges_the_quota_under_row_level_security(billing_user):
+    """The route runs as the system acting for the user: a plain user session cannot write usage."""
+    from app.auth.security import AuthenticatedUser
+    from app.routes.transcripts import _save_for_user
+
+    user = AuthenticatedUser(id=billing_user, claims={"sub": str(billing_user)}, access_token="t")
+    segments = [{"text": "hello", "start_seconds": 0.0, "duration_seconds": 1.0}]
+    content_id = await _save_for_user(user, "dQw4w9WgXcQ", "Video", "en", segments)
+    assert await _used(billing_user, "transcripts") == 1
+    # Re-opening the same video is free.
+    assert await _save_for_user(user, "dQw4w9WgXcQ", "Video", "en", segments) == content_id
+    assert await _used(billing_user, "transcripts") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failed_export_is_refunded(billing_user):
+    async with get_system_session(billing_user) as session:
+        await (await quotas_for(session, billing_user, NOW)).consume("exports")
+    assert await _used(billing_user, "exports") == 1
+    async with get_system_session(billing_user) as session:
+        await (await quotas_for(session, billing_user, NOW)).refund("exports")
+    assert await _used(billing_user, "exports") == 0
+
+
+@pytest.mark.asyncio
+async def test_a_question_and_its_answer_keep_their_order(billing_user):
+    from app.db.models import ChatMessage, ContentItem, Conversation
+
+    async with get_user_session(billing_user) as session:
+        content = ContentItem(user_id=billing_user, source_type="youtube", source_id="abcdefghijk", source_url="https://youtu.be/abcdefghijk", title="t")
+        session.add(content)
+        await session.flush()
+        conversation = Conversation(user_id=billing_user, content_id=content.id)
+        session.add(conversation)
+        await session.flush()
+        for role in ("user", "assistant", "user", "assistant"):
+            session.add(ChatMessage(user_id=billing_user, conversation_id=conversation.id, role=role, body=role))
+            await session.flush()
+        conversation_id = conversation.id
+    async with get_user_session(billing_user) as session:
+        rows = (await session.execute(
+            select(ChatMessage.role, ChatMessage.created_at).where(ChatMessage.conversation_id == conversation_id).order_by(ChatMessage.seq)
+        )).all()
+    assert [row.role for row in rows] == ["user", "assistant", "user", "assistant"]
+    assert len({row.created_at for row in rows}) == 1  # one transaction: created_at cannot order them
+
+
+@pytest.mark.asyncio
+async def test_a_very_long_provider_name_does_not_block_signup(billing_user):
+    from app.db.models import Profile
+
+    admin_url = make_url(os.environ["TEST_ADMIN_DATABASE_URL"]).set(database=make_url(os.environ["TEST_DATABASE_URL"]).database)
+    engine = create_async_engine(admin_url.set(drivername="postgresql+asyncpg").render_as_string(hide_password=False))
+    user_id = uuid4()
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO auth.users (id, raw_user_meta_data) VALUES (:id, CAST(:meta AS jsonb))"),
+                {"id": user_id, "meta": json.dumps({"full_name": "N" * 300})},
+            )
+        async with get_user_session(user_id) as session:
+            assert len((await session.get(Profile, user_id)).display_name) == 120
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(text("DELETE FROM auth.users WHERE id = :id"), {"id": user_id})
+        await engine.dispose()

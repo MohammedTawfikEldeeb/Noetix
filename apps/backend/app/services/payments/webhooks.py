@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Profile, ProviderEvent, Subscription
 from app.db.session import get_system_session
 from app.services.billing.registry import Catalog, catalog_cache
-from app.services.billing.subscriptions import apply_event
+from app.services.billing.subscriptions import apply_event, lock_user
 from app.services.payments.base import IgnoredEvent, PaymentProvider, ResolvedEvent, WebhookDelivery
 
 logger = logging.getLogger(__name__)
@@ -46,6 +46,29 @@ async def claim_delivery(session: AsyncSession, provider: str, delivery: Webhook
         return True
     existing = await session.get(ProviderEvent, (provider, delivery.id), with_for_update=True)
     return existing is not None and existing.status in {"received", "failed"}
+
+
+async def _record_failure(session: AsyncSession, provider: str, delivery: WebhookDelivery, note: str) -> None:
+    """The claim rolled back with the failed attempt, so write the row afresh (or mark the existing one)."""
+    data = delivery.payload.get("data")
+    object_id = data.get("id") if isinstance(data, dict) else None
+    await session.execute(
+        insert(ProviderEvent)
+        .values(
+            provider=provider,
+            id=delivery.id,
+            event_type=delivery.type[:64],
+            provider_object_id=str(object_id)[:128] if object_id else None,
+            payload=delivery.payload,
+            status="failed",
+            error=note[:500],
+        )
+        .on_conflict_do_update(
+            index_elements=["provider", "id"],
+            set_={"status": "failed", "error": note[:500]},
+            where=ProviderEvent.status.in_(("received", "failed")),
+        )
+    )
 
 
 async def _finish(
@@ -116,7 +139,10 @@ async def apply_delivery(
     if user_id is None:
         return "ignored", None, "No Noetix user matches this event."
     await _act_as(session, user_id)
-    sub = await session.get(Subscription, user_id)
+    # Take the user's billing lock before reading the stored period: otherwise two
+    # out-of-order deliveries could both pass the staleness check and the older one win.
+    await lock_user(session, user_id)
+    sub = await session.get(Subscription, user_id, with_for_update=True)
     reason = stale_reason(sub, resolved)
     if reason:
         return "ignored", user_id, reason
@@ -132,18 +158,23 @@ async def apply_delivery(
 
 
 async def process_webhook(provider: PaymentProvider, delivery: WebhookDelivery, now: datetime) -> str:
-    """Returns applied, ignored or duplicate. Raises on failure so the caller can answer 500."""
-    async with get_system_session() as session:
-        if not await claim_delivery(session, provider.name, delivery):
-            return "duplicate"
+    """Returns applied, ignored or duplicate. Raises on failure so the caller can answer 500.
+
+    Claiming, applying and marking the delivery happen in one transaction. A concurrent retry
+    of the same delivery blocks on its row until this one commits, then sees it finished and
+    answers duplicate; if this one fails, the rollback frees the claim and the failure is
+    recorded so the provider's next retry runs it again.
+    """
     try:
         async with get_system_session() as session:
+            if not await claim_delivery(session, provider.name, delivery):
+                return "duplicate"
             catalog = await catalog_cache.get(session)
             status, user_id, note = await apply_delivery(session, provider, delivery, catalog, now)
             await _finish(session, provider.name, delivery.id, status, user_id, note)
     except Exception as error:
         logger.exception("Payment webhook %s failed", delivery.id)
         async with get_system_session() as session:
-            await _finish(session, provider.name, delivery.id, "failed", None, f"{type(error).__name__}: {error}")
+            await _record_failure(session, provider.name, delivery, f"{type(error).__name__}: {error}")
         raise
     return status
