@@ -46,7 +46,6 @@ class Profile(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("auth.users.id", ondelete="CASCADE"), primary_key=True)
     display_name: Mapped[str | None] = mapped_column(String(120))
-    avatar_url: Mapped[str | None] = mapped_column(String(2048))
 
     preferences: Mapped[UserPreference | None] = relationship(back_populates="profile", cascade="all, delete-orphan")
 
@@ -67,8 +66,6 @@ class UserPreference(TimestampMixin, Base):
     language: Mapped[str | None] = mapped_column(String(35))
     auto_open_youtube: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     default_tab: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'summary'"))
-    ai_training_opt_out: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
-    telemetry_sharing: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
     profile: Mapped[Profile] = relationship(back_populates="preferences")
 

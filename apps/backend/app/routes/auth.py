@@ -30,8 +30,6 @@ class OutputLanguagePreference(BaseModel):
     webpage_summary_type: Literal["quick", "detailed"] | None = None
     auto_open_youtube: bool | None = None
     default_tab: Literal["summary", "transcript", "notes", "chat"] | None = None
-    ai_training_opt_out: bool | None = None
-    telemetry_sharing: bool | None = None
 
 
 DEFAULT_PREFERENCES: dict[str, object] = {
@@ -40,8 +38,6 @@ DEFAULT_PREFERENCES: dict[str, object] = {
     "webpage_summary_type": "detailed",
     "auto_open_youtube": True,
     "default_tab": "summary",
-    "ai_training_opt_out": True,
-    "telemetry_sharing": False,
 }
 
 
@@ -57,8 +53,6 @@ def _preferences_payload(preference: UserPreference | None) -> dict[str, object]
         "webpage_summary_type": preference.webpage_summary_type,
         "auto_open_youtube": preference.auto_open_youtube,
         "default_tab": preference.default_tab,
-        "ai_training_opt_out": preference.ai_training_opt_out,
-        "telemetry_sharing": preference.telemetry_sharing,
     }
     return {key: default if stored[key] is None else stored[key] for key, default in DEFAULT_PREFERENCES.items()}
 
@@ -80,7 +74,6 @@ async def get_me(
     return {
         "id": str(user.id),
         "display_name": profile.display_name,
-        "avatar_url": profile.avatar_url,
         "created_at": profile.created_at.isoformat(),
     }
 
@@ -113,10 +106,6 @@ async def update_preferences(
         preference.auto_open_youtube = request.auto_open_youtube
     if request.default_tab is not None:
         preference.default_tab = request.default_tab
-    if request.ai_training_opt_out is not None:
-        preference.ai_training_opt_out = request.ai_training_opt_out
-    if request.telemetry_sharing is not None:
-        preference.telemetry_sharing = request.telemetry_sharing
     await db.flush()
     return _preferences_payload(preference)
 

@@ -69,7 +69,7 @@ All endpoints are under `/api/v1` and authenticated with `Authorization: Bearer 
 | Conversations | GET `/chat/conversations?content_id=` | — | `{items[{id,title,updated_at}]}` (≤50) | required | `chat.api.listConversations` |
 | Messages | GET `/chat/conversations/{id}` | — | `{id, title, messages[{id,role,body,created_at}]}` | required | `chat.api.getConversationMessages` |
 | | POST `/chat/{content_id}/messages` (SSE) | `{conversation_id?, body}` | `delta`, `done{conversation_id}`, `error` | required | `chat.api.sendChatMessage` |
-| Profile | GET `/auth/me` | — | `{id, display_name, avatar_url, created_at}` — identity only | required | — |
+| Profile | GET `/auth/me` | — | `{id, display_name, created_at}` — identity only | required | — |
 | Preferences | GET `/auth/preferences` | — | the 7 preference fields (the AI model is not one of them) | required | `preferences.service.fetchPreferences` |
 | | PUT `/auth/preferences` | any subset of the 7 preference fields | saved preferences (same shape as GET) | required | `preferences.service.updatePreferences` |
 | AI models | GET `/models` | — | `{plan, default, models[{id, display_name, provider, description, context_window, capabilities, is_premium, is_default, locked, required_plan, credits_per_typical_request}]}`; `locked` is display-only | optional (guests see the free plan) | `models.service.fetchModelCatalog` |

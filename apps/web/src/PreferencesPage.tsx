@@ -30,8 +30,6 @@ export interface UserPreferences {
   webpage_summary_type: WebpageSummaryStyle;
   auto_open_youtube: boolean;
   default_tab: DefaultTab;
-  ai_training_opt_out: boolean;
-  telemetry_sharing: boolean;
 }
 
 export interface NotionConnectionInfo {
@@ -45,8 +43,6 @@ const defaultPreferences: UserPreferences = {
   webpage_summary_type: 'detailed',
   auto_open_youtube: true,
   default_tab: 'summary',
-  ai_training_opt_out: true,
-  telemetry_sharing: false,
 };
 
 const PREFERENCES_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -360,8 +356,6 @@ export function PreferencesPage({ session }: { session: Session }) {
             webpage_summary_type: (body.webpage_summary_type as WebpageSummaryStyle) || 'detailed',
             auto_open_youtube: body.auto_open_youtube ?? true,
             default_tab: (body.default_tab as DefaultTab) || 'summary',
-            ai_training_opt_out: body.ai_training_opt_out ?? true,
-            telemetry_sharing: body.telemetry_sharing ?? false,
           };
           setPreferences((curr) => {
             const isDirty = initialRef.current && JSON.stringify(curr) !== JSON.stringify(initialRef.current);

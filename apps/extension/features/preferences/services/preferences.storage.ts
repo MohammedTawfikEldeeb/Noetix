@@ -28,8 +28,6 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   webpage_summary_type: 'detailed',
   auto_open_youtube: true,
   default_tab: 'summary',
-  ai_training_opt_out: true,
-  telemetry_sharing: false,
 };
 
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
@@ -46,8 +44,6 @@ export function normalizePreferences(raw: unknown, base: UserPreferences = DEFAU
     webpage_summary_type: pick(value.webpage_summary_type, WEBPAGE_SUMMARY_TYPES, base.webpage_summary_type),
     auto_open_youtube: bool(value.auto_open_youtube, base.auto_open_youtube),
     default_tab: pick(value.default_tab, DEFAULT_TABS, base.default_tab),
-    ai_training_opt_out: bool(value.ai_training_opt_out, base.ai_training_opt_out),
-    telemetry_sharing: bool(value.telemetry_sharing, base.telemetry_sharing),
   };
 }
 
