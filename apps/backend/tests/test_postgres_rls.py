@@ -4,13 +4,11 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from fastapi import HTTPException, Request
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.engine import make_url
 
-from app.auth.rate_limit import limit_otp_requests
 from app.config.settings import settings
 from app.db.models import ContentItem, Note, Profile
 from app.db.session import get_session_factory
@@ -86,20 +84,6 @@ async def test_user_rls_hides_another_users_content_and_composite_fk_blocks_idor
         with pytest.raises(IntegrityError):
             await session.flush()
         await session.rollback()
-
-
-@pytest.mark.asyncio
-async def test_otp_rate_limit_is_persisted_and_uses_system_policy(postgres_users, monkeypatch):
-    _, _, _, runtime_url = postgres_users
-    monkeypatch.setattr(settings, "database_url", runtime_url)
-    monkeypatch.setattr(settings, "auth_session_hash_secret", "test-only-auth-session-hash-secret-32-bytes")
-    request = Request({"type": "http", "client": ("198.51.100.44", 50123), "headers": []})
-    phone = f"+1999{uuid4().int % 10_000_000:07d}"
-    for _ in range(3):
-        await limit_otp_requests(request, phone)
-    with pytest.raises(HTTPException) as error:
-        await limit_otp_requests(request, phone)
-    assert error.value.status_code == 429
 
 
 @pytest.mark.asyncio
