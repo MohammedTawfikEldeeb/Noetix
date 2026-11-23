@@ -15,7 +15,7 @@ import time
 from decimal import Decimal, InvalidOperation
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.db.models import BillingSetting
@@ -75,7 +75,7 @@ async def _store_rate(rate: Decimal) -> None:
     try:
         async with get_system_session() as session:
             stmt = insert(BillingSetting).values(key=RATE_KEY, value=rate)
-            await session.execute(stmt.on_conflict_do_update(index_elements=["key"], set_={"value": stmt.excluded.value}))
+            await session.execute(stmt.on_conflict_do_update(index_elements=["key"], set_={"value": stmt.excluded.value, "updated_at": func.now()}))
     except Exception:
         logger.warning("fx.store_failed", exc_info=True)
 
