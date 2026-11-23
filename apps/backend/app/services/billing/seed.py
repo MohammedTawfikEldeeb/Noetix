@@ -13,6 +13,8 @@ from app.db.models import AiModel, BillingSetting, Plan, PlanModel
 from app.db.session import get_system_session
 
 CATALOG_PATH = Path(__file__).with_name("catalog.json")
+# Settings the app keeps current itself: the catalog value only seeds a missing row.
+RUNTIME_SETTINGS = frozenset({"egp_per_usd"})
 PRICE_FIELDS = (
     "input_cost_per_million",
     "output_cost_per_million",
@@ -58,7 +60,12 @@ def plan_model_pairs(catalog: dict) -> set[tuple[str, str]]:
 async def apply_catalog(session: AsyncSession, catalog: dict) -> dict[str, list[str]]:
     for key, value in catalog["settings"].items():
         stmt = insert(BillingSetting).values(key=key, value=Decimal(str(value)))
-        await session.execute(stmt.on_conflict_do_update(index_elements=["key"], set_={"value": stmt.excluded.value}))
+        if key in RUNTIME_SETTINGS:
+            await session.execute(stmt.on_conflict_do_nothing(index_elements=["key"]))
+        else:
+            await session.execute(stmt.on_conflict_do_update(index_elements=["key"], set_={"value": stmt.excluded.value}))
+    # A setting dropped from the catalog would otherwise linger in the table forever.
+    await session.execute(delete(BillingSetting).where(BillingSetting.key.not_in(set(catalog["settings"]) | RUNTIME_SETTINGS)))
 
     # Models first: plans reference them as default_model_id.
     for entry in catalog["models"]:
@@ -73,7 +80,6 @@ async def apply_catalog(session: AsyncSession, catalog: dict) -> dict[str, list[
             "id": entry["id"],
             "name": entry["name"],
             "description": entry.get("description"),
-            "price_egp_monthly": entry.get("price_egp_monthly"),
             "price_usd_monthly": entry.get("price_usd_monthly"),
             "limits": entry.get("limits", {}),
             "features": entry.get("features", {}),

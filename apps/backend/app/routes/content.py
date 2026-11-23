@@ -125,7 +125,6 @@ async def list_library(
         "url": item.source_url,
         "title": item.title,
         "author": item.author,
-        "duration_seconds": item.duration_seconds,
         "processing_status": item.processing_status,
         "updated_at": item.updated_at.isoformat(),
     } for item in items]}
@@ -183,7 +182,7 @@ def _note_payload(note: Note) -> dict[str, object]:
 def _highlight_payload(row: Highlight) -> dict[str, object]:
     return {
         "id": str(row.id), "selected_text": row.selected_text, "color": row.color, "anchor_data": row.anchor_data,
-        "note": row.note, "created_at": row.created_at.isoformat() if row.created_at else None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
     }
 
 
@@ -203,7 +202,7 @@ async def upsert_webpage(
         values = {
             "user_id": user.id, "source_type": "webpage", "source_id": source_id,
             "source_url": canonical_url, "title": request.title.strip()[:500] or canonical_url,
-            "author": None, "duration_seconds": None, "processing_status": "ready",
+            "author": None, "processing_status": "ready",
         }
         content_id = await session.scalar(insert(ContentItem).values(**values).on_conflict_do_update(
             index_elements=[ContentItem.user_id, ContentItem.source_type, ContentItem.source_id],
@@ -412,10 +411,6 @@ async def create_highlight(
         raise HTTPException(status_code=404, detail="Content is not in your library.")
     if content_item.source_type != "webpage":
         raise HTTPException(status_code=400, detail="Highlights are only supported for web pages.")
-    if request.end_seconds is not None and request.start_seconds is None:
-        raise HTTPException(status_code=422, detail="A highlight end timestamp requires a start timestamp.")
-    if request.end_seconds is not None and request.start_seconds is not None and request.end_seconds < request.start_seconds:
-        raise HTTPException(status_code=422, detail="The highlight end timestamp must follow its start timestamp.")
     existing_rows = list((await db.scalars(select(Highlight).where(
         Highlight.user_id == user.id, Highlight.content_id == content_id,
         Highlight.selected_text == request.selected_text.strip(),

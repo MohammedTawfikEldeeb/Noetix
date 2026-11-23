@@ -44,7 +44,6 @@ def test_revoked_sessions_are_removed_when_account_is_deleted():
 def test_domain_checks_are_present():
     content_checks = {constraint.name for constraint in ContentItem.__table__.constraints if isinstance(constraint, CheckConstraint)}
     assert "ck_content_items_processing_status" in content_checks
-    assert "ck_content_items_duration_nonnegative" in content_checks
     pref_checks = {constraint.name for constraint in UserPreference.__table__.constraints if isinstance(constraint, CheckConstraint)}
     assert "ck_user_preferences_default_tab" in pref_checks
     assert "ck_user_preferences_video_summary_type" in pref_checks

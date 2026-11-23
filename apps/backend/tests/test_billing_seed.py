@@ -251,12 +251,7 @@ def test_priced_models_activate_and_prices_are_decimals():
     assert model_row({**entry, "is_active": False})["is_active"] is False
 
 
-def test_every_paid_plan_shows_an_egp_price_close_to_its_dollar_price():
-    catalog = load_catalog()
-    rate = catalog["settings"]["egp_per_usd"]
-    for plan in active_plans(catalog):
-        if not plan["price_usd_monthly"]:
-            assert plan["price_egp_monthly"] == 0
-            continue
-        exact = plan["price_usd_monthly"] * rate
-        assert exact <= plan["price_egp_monthly"] <= exact * 1.02, plan["id"]
+def test_the_catalog_no_longer_freezes_an_egp_plan_price():
+    """EGP prices follow the live rate (app.services.billing.fx), so the catalog holds USD only."""
+    for plan in load_catalog()["plans"]:
+        assert "price_egp_monthly" not in plan, plan["id"]

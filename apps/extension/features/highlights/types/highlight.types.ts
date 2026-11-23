@@ -18,8 +18,6 @@ export type Highlight = {
   selected_text: string;
   color: HighlightColor;
   anchor_data: TextAnchor | null;
-  /** Present for time-based (YouTube) highlights; the backend currently accepts webpage highlights only. */
-  start_seconds?: number | null;
 };
 
 export type HighlightCreateInput = {

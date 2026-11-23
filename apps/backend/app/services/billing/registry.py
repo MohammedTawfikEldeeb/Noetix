@@ -76,7 +76,6 @@ class PlanSpec:
     id: str
     name: str
     description: str | None
-    price_egp_monthly: Decimal | None
     default_model_id: str | None
     sort_order: int
     is_active: bool
@@ -189,7 +188,6 @@ def build_catalog(
             id=p.id,
             name=p.name,
             description=p.description,
-            price_egp_monthly=p.price_egp_monthly,
             default_model_id=p.default_model_id,
             sort_order=p.sort_order,
             is_active=p.is_active,
