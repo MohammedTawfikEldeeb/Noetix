@@ -100,7 +100,6 @@ class ContentItem(TimestampMixin, Base):
         CheckConstraint("source_type IN ('youtube', 'webpage')", name="ck_content_items_source_type"),
         CheckConstraint("(source_type = 'youtube' AND source_id ~ '^[A-Za-z0-9_-]{11}$') OR (source_type = 'webpage' AND source_id ~ '^[a-f0-9]{64}$')", name="ck_content_items_source_id"),
         CheckConstraint("processing_status IN ('new', 'processing', 'ready', 'failed')", name="ck_content_items_processing_status"),
-        CheckConstraint("duration_seconds IS NULL OR duration_seconds >= 0", name="ck_content_items_duration_nonnegative"),
         UniqueConstraint("id", "user_id", name="uq_content_items_id_user"),
         UniqueConstraint("user_id", "source_type", "source_id", name="uq_content_items_user_source"),
         Index("ix_content_items_user_updated", "user_id", "updated_at"),
@@ -113,7 +112,6 @@ class ContentItem(TimestampMixin, Base):
     source_url: Mapped[str] = mapped_column(Text, nullable=False)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     author: Mapped[str | None] = mapped_column(String(255))
-    duration_seconds: Mapped[int | None] = mapped_column(Integer)
     processing_status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'new'"))
 
 
@@ -213,7 +211,6 @@ class Note(TimestampMixin, Base):
 class Highlight(TimestampMixin, Base):
     __tablename__ = "highlights"
     __table_args__ = (
-        CheckConstraint("end_seconds IS NULL OR (start_seconds IS NOT NULL AND end_seconds >= start_seconds)", name="ck_highlights_time_order"),
         ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_highlights_content_owner"),
         Index("ix_highlights_user_content_created", "user_id", "content_id", "created_at"),
     )
@@ -222,9 +219,6 @@ class Highlight(TimestampMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     content_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     selected_text: Mapped[str] = mapped_column(Text, nullable=False)
-    note: Mapped[str | None] = mapped_column(Text)
-    start_seconds: Mapped[float | None] = mapped_column()
-    end_seconds: Mapped[float | None] = mapped_column()
     color: Mapped[str] = mapped_column(String(12), nullable=False, server_default=text("'yellow'"))
     anchor_data: Mapped[dict | None] = mapped_column(JSON)
 

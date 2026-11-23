@@ -24,7 +24,6 @@ async def upsert_youtube_content(
     *,
     title: str,
     author: str | None = None,
-    duration_seconds: int | None = None,
 ) -> UUID:
     values = {
         "user_id": user_id,
@@ -33,7 +32,6 @@ async def upsert_youtube_content(
         "source_url": f"https://www.youtube.com/watch?v={video_id}",
         "title": title[:500] or "YouTube video",
         "author": author[:255] if author else None,
-        "duration_seconds": duration_seconds,
         "processing_status": "processing",
     }
     statement = insert(ContentItem).values(**values).on_conflict_do_update(
@@ -41,7 +39,6 @@ async def upsert_youtube_content(
         set_={
             "title": values["title"],
             "author": values["author"],
-            "duration_seconds": duration_seconds,
             "updated_at": func.now(),
         },
     ).returning(ContentItem.id)

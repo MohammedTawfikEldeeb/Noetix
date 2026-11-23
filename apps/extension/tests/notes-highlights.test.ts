@@ -107,8 +107,4 @@ describe('highlight anchoring', () => {
     expect(normalizeAnchor({ exact: '' })).toBeNull();
     expect(normalizeAnchor('nonsense')).toBeNull();
   });
-
-  it('keeps timestamps for time-based highlights', () => {
-    expect(toHighlight({ id: 'h', selected_text: 'x', start_seconds: 42 })).toMatchObject({ start_seconds: 42, color: 'yellow' });
-  });
 });

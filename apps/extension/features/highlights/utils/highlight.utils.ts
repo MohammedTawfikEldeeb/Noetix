@@ -20,12 +20,11 @@ export function isSameHighlightTarget(highlight: Pick<Highlight, 'selected_text'
 }
 
 /** Coerces a backend or legacy-cache row into a `Highlight`. */
-export function toHighlight(row: { id: string; selected_text: string; color?: unknown; anchor_data?: unknown; start_seconds?: number | null }): Highlight {
+export function toHighlight(row: { id: string; selected_text: string; color?: unknown; anchor_data?: unknown }): Highlight {
   return {
     id: row.id,
     selected_text: row.selected_text,
     color: isHighlightColor(row.color) ? row.color : 'yellow',
     anchor_data: normalizeAnchor(row.anchor_data),
-    ...(row.start_seconds !== undefined ? { start_seconds: row.start_seconds } : {}),
   };
 }

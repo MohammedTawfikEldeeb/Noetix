@@ -22,9 +22,6 @@ class NoteUpdate(BaseModel):
 
 class HighlightCreate(BaseModel):
     selected_text: str = Field(min_length=1, max_length=20_000)
-    note: str | None = Field(default=None, max_length=20_000)
-    start_seconds: float | None = Field(default=None, ge=0)
-    end_seconds: float | None = Field(default=None, ge=0)
     color: Literal["blue", "yellow", "green", "pink"] = "yellow"
     anchor_data: dict[str, str] | None = None
 
