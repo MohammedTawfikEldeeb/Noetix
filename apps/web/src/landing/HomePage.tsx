@@ -30,7 +30,7 @@ const ArtSummary = () => <div className="art-card art-sum">
   <p className="art-in" style={stagger(0)}>Agents shrink a growing chat so it fits the model’s window: when it triggers, the common strategies, and how to lose less.</p>
   <ol>{['Compaction is inevitable', 'Triggers vary, often at 75%', 'Summarising is the default'].map((t, n) => <li key={t} className="art-in" style={stagger(n + 1)}><em>{n + 1}</em>{t}</li>)}</ol>
 </div>;
-const ArtHighlight = () => <div className="art-hl"><p><mark>Highlight the line</mark> that matters, keep the rest.</p><div className="art-hl-dots"><i className="blue"/><i className="yellow"/><i className="green"/><i className="pink"/></div><span className="art-pill art-in" style={stagger(3)}><Check size={11}/> Saved to Highlights</span></div>;
+const ArtHighlight = () => <div className="art-hl"><p><mark>Highlight the line</mark> that matters, keep the rest.</p><div className="art-hl-dots"><i className="blue"/><i className="yellow"/><i className="green"/><i className="pink"/><i className="purple"/><i className="orange"/><i className="red"/></div><span className="art-pill art-in" style={stagger(3)}><Check size={11}/> Saved to Highlights</span></div>;
 const ArtNote = () => <div className="art-card art-note2">
   <div className="art-modes"><span className="on">Draft with AI</span><span>Write manually</span></div>
   <div className="art-note-body art-in" style={stagger(1)}><div className="art-row"><span className="art-time">02:15</span><span className="art-pill"><Check size={10}/> Saved automatically</span></div><p><b>Main idea:</b> compaction starts near 75% of the window, leaving room for the reply.</p></div>
@@ -220,7 +220,7 @@ export function HomePage({ session }: { session: Session | null }) {
       <SectionHead kicker="ON ANY WEB PAGE" title={<>Summarise the page, then <span className="lp-u">keep what matters.</span></>} lead="Four tabs keep everything about a page in one place. Select any text and a small toolbar appears, the same way it does on a video."/>
       <div className="lp-bento">
         <Tile i={0} wide icon={<Sparkles size={20}/>} title="Page summary" art={<ArtSummary/>}>A short overview and numbered key takeaways with an estimated reading time. Regenerate it, copy it, and choose how detailed it should be.</Tile>
-        <Tile i={1} icon={<Highlighter size={20}/>} title="Highlights in four colours" art={<ArtHighlight/>}>Blue, yellow, green or pink. Every passage is saved in the Highlights tab with its colour.</Tile>
+        <Tile i={1} icon={<Highlighter size={20}/>} title="Highlights in seven colours" art={<ArtHighlight/>}>Blue, yellow, green, pink, purple, orange or red. Every passage is saved in the Highlights tab with its colour.</Tile>
         <Tile i={2} icon={<FileText size={20}/>} title="Notes from a selection" art={<ArtNote/>}>Draft a note with AI or write it yourself. Notes save automatically and stay editable.</Tile>
         <Tile i={3} icon={<Search size={20}/>} title="Summarize a selection" art={<ArtShrink/>}>Not the whole page? Summarise just the paragraph you selected.</Tile>
         <Tile i={4} icon={<MessageCircle size={20}/>} title="Ask about this page" art={<ArtChat/>}>Press Ask and the passage is quoted into chat, so answers stay tied to what you read.</Tile>
@@ -229,7 +229,7 @@ export function HomePage({ session }: { session: Session | null }) {
 
     {/* ---------------- STATS ---------------- */}
     <section className="wrap"><div className="lp-stats" data-reveal>
-      <div><strong><CountUp to={4}/></strong><span>highlight colours</span></div>
+      <div><strong><CountUp to={7}/></strong><span>highlight colours</span></div>
       <div><strong><CountUp to={4}/></strong><span>export destinations</span></div>
       <div><strong><CountUp to={30} suffix="+"/></strong><span>AI models to choose from</span></div>
       <div><strong><CountUp to={10} suffix="+"/></strong><span>output languages</span></div>

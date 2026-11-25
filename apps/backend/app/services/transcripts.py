@@ -34,6 +34,16 @@ def normalize_language_code(language: str | None) -> str:
     return language.strip().replace("_", "-").lower()[:35] if language else ""
 
 
+def caption_language_for_preference(preference_language: str | None) -> str | None:
+    """Map a user's output language preference to a YouTube caption language code, or None for default."""
+    normalized = normalize_language_code(preference_language)
+    if not normalized or normalized == "auto":
+        return None
+    if normalized.startswith("ar-"):
+        return "ar"
+    return normalized
+
+
 async def get_youtube_transcript(video_id: str, language: str | None = None) -> dict[str, object]:
     headers = {"Authorization": f"Bearer {settings.freetranscript_api_key}"} if settings.freetranscript_api_key else {}
     params = {"video_url": video_id}

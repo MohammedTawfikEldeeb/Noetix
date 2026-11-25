@@ -76,7 +76,7 @@ export function AccountSettings({
       // Persist to the backend first; the preference service rolls back on failure.
       if (userId) await updatePreferences(apiBase, userId, { language: code as OutputLanguage });
       onOutputLanguageChange(code);
-      setSavedMessage('Summary language updated.');
+      setSavedMessage('Output language updated.');
       setTimeout(() => setSavedMessage(null), 2500);
     } catch (err) {
       setOutputLanguage(previous);
@@ -141,10 +141,10 @@ export function AccountSettings({
         <section className="settings-section">
           <div className="section-title-group">
             <Languages size={15} />
-            <h3>Summary & Chat Language</h3>
+            <h3>Output Language</h3>
           </div>
           <p className="section-description">
-            Choose what language summaries and assistant answers are generated in.
+            Choose the preferred language for video transcripts (when available), summaries, notes, and chat.
           </p>
           <div className="language-selector-wrap">
             <LanguageSelect value={outputLanguage} disabled={languageSaving} onChange={(code) => void handleLanguageSelect(code)} />

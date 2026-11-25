@@ -1,9 +1,9 @@
 (() => {
   if (window.__noetixPageAgent) return;
   window.__noetixPageAgent = true;
-  const colors = ['blue', 'yellow', 'green', 'pink'];
+  const colors = ['blue', 'yellow', 'green', 'pink', 'purple', 'orange', 'red'];
   const style = document.createElement('style');
-  style.textContent = `::highlight(noetix-blue){background:#9ec5ff;color:inherit}::highlight(noetix-yellow){background:#ffe58d;color:inherit}::highlight(noetix-green){background:#a9e7c0;color:inherit}::highlight(noetix-pink){background:#ffc0d3;color:inherit}`;
+  style.textContent = `::highlight(noetix-blue){background:#9ec5ff;color:inherit}::highlight(noetix-yellow){background:#ffe58d;color:inherit}::highlight(noetix-green){background:#a9e7c0;color:inherit}::highlight(noetix-pink){background:#ffc0d3;color:inherit}::highlight(noetix-purple){background:#d8b4fe;color:inherit}::highlight(noetix-orange){background:#fed7aa;color:inherit}::highlight(noetix-red){background:#fecaca;color:inherit}`;
   (document.head || document.documentElement).appendChild(style);
   const host = document.createElement('div'); host.id = 'noetix-selection-ui';
   const shadow = host.attachShadow({ mode: 'open' });
@@ -119,6 +119,12 @@
       .swatch.green:hover { box-shadow: 0 0 0 1.5px #fff, 0 2px 7px rgba(16, 185, 129, 0.45); }
       .swatch.pink { background: #f472b6; }
       .swatch.pink:hover { box-shadow: 0 0 0 1.5px #fff, 0 2px 7px rgba(236, 72, 153, 0.45); }
+      .swatch.purple { background: #a855f7; }
+      .swatch.purple:hover { box-shadow: 0 0 0 1.5px #fff, 0 2px 7px rgba(168, 85, 247, 0.45); }
+      .swatch.orange { background: #fb923c; }
+      .swatch.orange:hover { box-shadow: 0 0 0 1.5px #fff, 0 2px 7px rgba(249, 115, 22, 0.45); }
+      .swatch.red { background: #f87171; }
+      .swatch.red:hover { box-shadow: 0 0 0 1.5px #fff, 0 2px 7px rgba(239, 68, 68, 0.45); }
       .label {
         font-size: 11.5px;
         line-height: 1;
@@ -223,7 +229,7 @@
     if (!startRow || !endRow) return null;
     const range = document.createRange(); range.setStart(startRow.node, at - startRow.start); range.setEnd(endRow.node, end - endRow.start); return range;
   }
-  const colorHex = { blue: '#9ec5ff', yellow: '#ffe58d', green: '#a9e7c0', pink: '#ffc0d3' };
+  const colorHex = { blue: '#9ec5ff', yellow: '#ffe58d', green: '#a9e7c0', pink: '#ffc0d3', purple: '#d8b4fe', orange: '#fed7aa', red: '#fecaca' };
   function wrapRange(range, color) {
     const nodes = allTextNodes().rows.map((row) => row.node).filter((node) => { try { return range.intersectsNode(node); } catch { return false; } });
     for (const original of nodes) {

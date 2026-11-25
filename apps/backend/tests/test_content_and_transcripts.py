@@ -640,3 +640,95 @@ def test_transcript_stream_serves_matching_lang_and_switches_lang_without_rechar
     assert quota_checks == []
     assert quota_consumes == []
     assert stored_state["language"] == "ar"
+
+
+@pytest.mark.parametrize("color", ["blue", "yellow", "green", "pink", "purple", "orange", "red"])
+def test_highlight_create_accepts_all_seven_colors(color):
+    assert HighlightCreate(selected_text="important line", color=color).color == color
+
+
+def test_highlight_create_rejects_unknown_color():
+    with pytest.raises(ValidationError):
+        HighlightCreate(selected_text="important line", color="black")
+
+
+@pytest.mark.parametrize(
+    ("pref", "expected"),
+    [
+        (None, None),
+        ("auto", None),
+        ("AUTO", None),
+        ("ar", "ar"),
+        ("ar-EG", "ar"),
+        ("ar-SA", "ar"),
+        ("fr", "fr"),
+        ("EN", "en"),
+    ],
+)
+def test_caption_language_for_preference_maps_regional_arabic_and_auto(pref, expected):
+    assert transcript_service.caption_language_for_preference(pref) == expected
+
+
+def test_transcript_stream_uses_preference_language_and_falls_back_when_unavailable(monkeypatch):
+    content_id = uuid4()
+    requested_langs: list[str | None] = []
+    saved_langs: list[str | None] = []
+
+    class FakeQuotas:
+        async def check(self, _key):
+            return None
+
+        async def consume(self, _key):
+            return None
+
+    class FakeSession:
+        async def execute(self, *_args, **_kwargs):
+            return None
+
+        async def scalar(self, _statement):
+            return None
+
+        async def get(self, _model, _key):
+            return SimpleNamespace(language="ar-EG")
+
+    @asynccontextmanager
+    async def user_session(_user_id):
+        yield FakeSession()
+
+    @asynccontextmanager
+    async def system_session(_user_id=None):
+        yield FakeSession()
+
+    async def fake_quotas_for(_db, _user_id):
+        return FakeQuotas()
+
+    async def fake_upsert(_db, _user_id, _video_id, **_kwargs):
+        return content_id
+
+    async def fake_save(_db, *, user_id, content_id, language, provider, segments):
+        saved_langs.append(language)
+        return uuid4()
+
+    async def fake_load(video_id, lang=None):
+        requested_langs.append(lang)
+        if lang == "ar":
+            raise transcript_service.TranscriptProviderError("TRANSCRIPT_UNAVAILABLE", "No Arabic captions.", False)
+        return {
+            "title": "English Tutorial",
+            "language": "en",
+            "segments": [{"text": "Fallback English line", "start_seconds": 0.0, "duration_seconds": 1.0}],
+        }
+
+    monkeypatch.setattr(transcript_routes, "get_user_session", user_session)
+    monkeypatch.setattr(transcript_routes, "get_system_session", system_session)
+    monkeypatch.setattr(transcript_routes, "quotas_for", fake_quotas_for)
+    monkeypatch.setattr(transcript_routes, "upsert_youtube_content", fake_upsert)
+    monkeypatch.setattr(transcript_routes, "save_transcript", fake_save)
+    monkeypatch.setattr(transcript_routes, "load_youtube_transcript", fake_load)
+    app.dependency_overrides[get_optional_user] = lambda: USER
+
+    res = TestClient(app).get("/api/v1/transcripts/youtube/dQw4w9WgXcQ/stream")
+    assert res.status_code == 200
+    assert "Fallback English line" in res.text
+    assert requested_langs == ["ar", None]
+    assert saved_langs == ["en"]

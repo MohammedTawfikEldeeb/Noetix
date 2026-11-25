@@ -1,6 +1,6 @@
-export type HighlightColor = 'blue' | 'yellow' | 'green' | 'pink';
+export type HighlightColor = 'blue' | 'yellow' | 'green' | 'pink' | 'purple' | 'orange' | 'red';
 
-export const HIGHLIGHT_COLORS: readonly HighlightColor[] = ['blue', 'yellow', 'green', 'pink'];
+export const HIGHLIGHT_COLORS: readonly HighlightColor[] = ['blue', 'yellow', 'green', 'pink', 'purple', 'orange', 'red'];
 
 /**
  * Text-quote anchor stored in `highlights.anchor_data`. It does not depend on

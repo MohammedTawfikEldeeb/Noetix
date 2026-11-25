@@ -13,8 +13,8 @@ import appIcon from '../../../../assets/n_icon_withoutbackground.png';
 /* Small building blocks that mirror the real extension UI             */
 /* ------------------------------------------------------------------ */
 
-export type Color = 'blue' | 'yellow' | 'green' | 'pink';
-const COLORS: Color[] = ['blue', 'yellow', 'green', 'pink'];
+export type Color = 'blue' | 'yellow' | 'green' | 'pink' | 'purple' | 'orange' | 'red';
+const COLORS: Color[] = ['blue', 'yellow', 'green', 'pink', 'purple', 'orange', 'red'];
 
 export function ModelChip({ name = 'Claude Sonnet 5.5', left = '42 left', auto = true, open = false, onClick }: { name?: string; left?: string; auto?: boolean; open?: boolean; onClick?: () => void }) {
   return <button type="button" className={`mk-chip${open ? ' open' : ''}`} onClick={onClick} aria-expanded={open}>

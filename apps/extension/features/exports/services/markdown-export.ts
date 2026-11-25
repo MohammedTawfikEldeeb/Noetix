@@ -99,8 +99,16 @@ export function notesBody(input: { source: ExportSourceType; url: string; notes:
   }).join('\n\n---\n\n');
 }
 
-const COLOR_LABEL: Record<HighlightColor, string> = { yellow: 'Yellow', green: 'Green', blue: 'Blue', pink: 'Pink' };
-const COLOR_ORDER: HighlightColor[] = ['yellow', 'green', 'blue', 'pink'];
+const COLOR_LABEL: Record<HighlightColor, string> = {
+  yellow: 'Yellow',
+  green: 'Green',
+  blue: 'Blue',
+  pink: 'Pink',
+  purple: 'Purple',
+  orange: 'Orange',
+  red: 'Red',
+};
+const COLOR_ORDER: HighlightColor[] = ['yellow', 'green', 'blue', 'pink', 'purple', 'orange', 'red'];
 
 /** Highlights grouped by color, each as a quoted passage. */
 export function highlightsBody(input: { highlights: readonly Highlight[] }): string {

@@ -7,12 +7,17 @@ from sqlalchemy import select, text
 
 from app.auth.rate_limit import claim_guest_video
 from app.auth.security import AuthenticatedUser, get_optional_user
-from app.db.models import ContentItem
+from app.db.models import ContentItem, UserPreference
 from app.db.session import get_system_session, get_user_session
 from app.schemas.errors import error_payload
 from app.services.billing.quotas import quotas_for
 from app.services.content_store import save_transcript, transcript_for_content, upsert_youtube_content
-from app.services.transcripts import TranscriptProviderError, load_youtube_transcript, normalize_language_code
+from app.services.transcripts import (
+    TranscriptProviderError,
+    caption_language_for_preference,
+    load_youtube_transcript,
+    normalize_language_code,
+)
 from app.utils.sse import sse_event
 
 router = APIRouter(prefix="/transcripts", tags=["transcripts"])
@@ -57,10 +62,13 @@ async def _check_user_transcript(
     user: AuthenticatedUser,
     video_id: str,
     lang: str | None,
-) -> tuple[dict[str, object], UUID] | None:
-    """Return a user's stored transcript when it matches `lang`, else verify quota before fetching.
+) -> tuple[tuple[dict[str, object], UUID] | None, str | None]:
+    """Return `(stored, preferred_lang)` for a signed-in user.
 
-    Switching languages on an already-saved video does not check or spend another transcript unit.
+    If a stored transcript matches `lang`, returns it immediately. Otherwise checks quota for new
+    videos and resolves the user's preferred caption language from `UserPreference.language` when
+    `lang` was not explicitly requested. Switching languages on an already-saved video does not
+    check or spend another transcript unit.
     """
     async with get_user_session(user.id) as db:
         content = await db.scalar(select(ContentItem).where(
@@ -72,19 +80,23 @@ async def _check_user_transcript(
             transcript, stored_segments = await transcript_for_content(db, content.id, user.id)
             if transcript is not None and stored_segments:
                 if _lang_matches(transcript.language, lang):
-                    return {
+                    return ({
                         "title": content.title,
                         "language": transcript.language,
                         "segments": [
                             {"text": row.text, "start_seconds": row.start_seconds, "duration_seconds": row.duration_seconds}
                             for row in stored_segments
                         ],
-                    }, content.id
-                return None
+                    }, content.id), None
+                return None, None
         # Refuse before any provider call when the plan has no transcripts left. Re-reading a
         # transcript the user already loaded (above) is free, so revisiting never costs twice.
         await (await quotas_for(db, user.id)).check("transcripts")
-        return None
+        preferred_lang: str | None = None
+        if lang is None:
+            preference = await db.get(UserPreference, user.id)
+            preferred_lang = caption_language_for_preference(preference.language if preference else None)
+        return None, preferred_lang
 
 
 async def _save_for_user(
@@ -134,8 +146,9 @@ async def get_youtube_transcript_stream(
     if lang is not None and not re.fullmatch(r"[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})*", lang):
         raise HTTPException(status_code=422, detail="Invalid language code.")
 
+    preferred_lang: str | None = None
     if user:
-        stored = await _check_user_transcript(user, video_id, lang)
+        stored, preferred_lang = await _check_user_transcript(user, video_id, lang)
         if stored is not None:
             data, content_id = stored
             return StreamingResponse(
@@ -147,13 +160,22 @@ async def get_youtube_transcript_stream(
         # video's transcript is already cached.
         await claim_guest_video(request, video_id)
 
+    effective_lang = lang or preferred_lang
     try:
-        data = await load_youtube_transcript(video_id, lang)
+        data = await load_youtube_transcript(video_id, effective_lang)
     except TranscriptProviderError as error:
-        return StreamingResponse(_failed_events(error), media_type="text/event-stream", headers=SSE_HEADERS)
+        if lang is None and preferred_lang is not None and error.code == "TRANSCRIPT_UNAVAILABLE":
+            # User preference language wasn't available on this video; fall back to default captions.
+            try:
+                data = await load_youtube_transcript(video_id, None)
+                effective_lang = None
+            except TranscriptProviderError as fallback_error:
+                return StreamingResponse(_failed_events(fallback_error), media_type="text/event-stream", headers=SSE_HEADERS)
+        else:
+            return StreamingResponse(_failed_events(error), media_type="text/event-stream", headers=SSE_HEADERS)
 
     title = str(data.get("title") or "YouTube video")[:500]
-    language = str(data.get("language"))[:35] if data.get("language") else lang
+    language = str(data.get("language"))[:35] if data.get("language") else effective_lang
     segments = list(data["segments"])
     content_id = await _save_for_user(user, video_id, title, language, segments, requested_lang=lang) if user else None
     return StreamingResponse(_stream_events(title, language, segments, content_id), media_type="text/event-stream", headers=SSE_HEADERS)

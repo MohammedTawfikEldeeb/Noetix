@@ -88,10 +88,16 @@ describe('highlights API', () => {
 
   it('fetches highlights by content item and normalizes them', async () => {
     responder = () => json({ id: 'c', page_id: 'p', url: 'u', title: 't', extracted_text: '', text_sha256: '', summary: null, selection_summaries: [], notes: [], conversations: [],
-      highlights: [{ id: 'h1', selected_text: 'x', color: 'purple', anchor_data: { exact: 'x', prefix: 'p'.repeat(300), suffix: '' } }] });
+      highlights: [
+        { id: 'h1', selected_text: 'x', color: 'magenta', anchor_data: { exact: 'x', prefix: 'p'.repeat(300), suffix: '' } },
+        { id: 'h2', selected_text: 'p', color: 'purple', anchor_data: null },
+        { id: 'h3', selected_text: 'o', color: 'orange', anchor_data: null },
+        { id: 'h4', selected_text: 'r', color: 'red', anchor_data: null },
+      ] });
     const page = await getWebpage(API, 'p');
     expect(page?.highlights[0]).toMatchObject({ color: 'yellow', anchor_data: { exact: 'x', suffix: '' } });
     expect(page?.highlights[0]!.anchor_data!.prefix).toHaveLength(100);
+    expect(page?.highlights.slice(1).map((h) => h.color)).toEqual(['purple', 'orange', 'red']);
   });
 });
 

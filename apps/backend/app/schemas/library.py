@@ -30,7 +30,7 @@ class NoteUpdate(BaseModel):
 
 class HighlightCreate(BaseModel):
     selected_text: Annotated[str, Field(min_length=1, max_length=20_000), AfterValidator(non_blank)]
-    color: Literal["blue", "yellow", "green", "pink"] = "yellow"
+    color: Literal["blue", "yellow", "green", "pink", "purple", "orange", "red"] = "yellow"
     anchor_data: dict[str, str] | None = None
 
     @field_validator("anchor_data")

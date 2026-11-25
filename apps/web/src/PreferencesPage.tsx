@@ -574,7 +574,7 @@ export function PreferencesPage({ session }: { session: Session }) {
                     </div>
                     <div className="pref-row-text">
                       <h3>Output language</h3>
-                      <p>Summaries, notes, and chat replies use this language.</p>
+                      <p>Transcripts (when available), summaries, notes, and chat replies use this language.</p>
                     </div>
                   </div>
                   <AnimatedSelect
