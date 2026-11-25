@@ -27,7 +27,7 @@ Persistent data includes YouTube videos, transcripts/segments, versioned summari
 
 The extension posts the current video URL and transcript to `POST /api/v1/summaries/stream`. The API checks the video belongs to the caller, uses the saved transcript as source material, streams Markdown deltas as SSE, and stores a new summary version when generation succeeds. Provider credentials remain in the backend environment.
 
-Set `LLM_PROVIDER=groq` and `GROQ_API_KEY` to use Groq. `GROQ_MODEL` selects its model. To use OpenRouter, set `LLM_PROVIDER=openrouter`, `OPENROUTER_API_KEY`, and `OPENROUTER_MODEL`.
+Set `SOVEREIGNEG_API_KEY` to connect to SovereignEG. `SOVEREIGNEG_MODEL` selects the fallback model when the catalog has no active priced models.
 
 ## Tests and implementation notes
 

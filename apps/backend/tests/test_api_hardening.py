@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -7,7 +8,7 @@ from app.auth import rate_limit
 from app.schemas.summaries import CreateSummaryRequest, TranscriptSegment
 from app.services import summaries
 from app.services import transcripts as transcript_service
-from app.services.llm.providers.openrouter import OpenRouterProvider
+from app.services.llm.base import mark_cacheable
 from app.services.retrieval import GAP, group_lines, select_passages
 from app.services.transcripts import transcript_source_hash
 
@@ -57,12 +58,26 @@ def test_group_lines_respects_the_passage_size():
 # --- long-video summaries --------------------------------------------------------------------
 
 class RecordingLLM:
+    model_id = None
+    context_window = None
+
+    @asynccontextmanager
+    async def multi_pass(self):
+        yield
+
+    def usage_snapshot(self):
+        return {}
+
     def __init__(self):
         self.calls: list[list[dict[str, str]]] = []
 
-    async def stream_chat(self, messages):
+    async def stream_chat(self, messages, **_kwargs):
         self.calls.append(messages)
         yield f"notes {len(self.calls)}"
+
+    async def complete(self, messages, **_kwargs):
+        self.calls.append(messages)
+        return f"notes {len(self.calls)}"
 
 
 def _summary_request(segment_count: int, text_size: int) -> CreateSummaryRequest:
@@ -83,14 +98,17 @@ async def test_short_videos_are_summarised_in_one_call():
 @pytest.mark.asyncio
 async def test_long_videos_are_summarised_in_parts_then_combined():
     llm = RecordingLLM()
+    stages: list[str] = []
     request = _summary_request(600, 400)  # ~250k characters
     assert summaries.needs_multi_pass(request.transcript)
-    output = [chunk async for chunk in summaries.stream_video_summary(request, llm=llm)]
+    output = [chunk async for chunk in summaries.stream_video_summary(request, llm=llm, on_stage=stages.append)]
     parts = len(llm.calls) - 1
     assert parts >= 4
     final_prompt = llm.calls[-1][1]["content"]
     assert all(f"notes {index}" in final_prompt for index in range(1, parts + 1))
     assert output == [f"notes {parts + 1}"]
+    assert len(stages) == parts + 1
+    assert stages[-1] == "Combining notes into your summary…"
 
 
 @pytest.mark.asyncio
@@ -136,15 +154,21 @@ async def test_concurrent_requests_for_one_video_share_a_single_provider_call(mo
 
 # --- prompt caching ---------------------------------------------------------------------------
 
-def test_openrouter_marks_long_system_prompts_cacheable_only_for_explicit_cache_models():
-    provider = OpenRouterProvider()
+def test_long_system_prompts_are_marked_cacheable():
     messages = [{"role": "system", "content": "s" * 5_000}, {"role": "user", "content": "q"}]
-    marked = provider.prepare_messages(messages, "anthropic/claude-sonnet-5.5")
+    marked = mark_cacheable(messages)
     assert marked[0]["content"][0]["cache_control"] == {"type": "ephemeral"}
     assert marked[1] == messages[1]
-    assert provider.prepare_messages(messages, "openai/gpt-oss-20b") == messages
     short = [{"role": "system", "content": "short"}]
-    assert provider.prepare_messages(short, "anthropic/claude-sonnet-5.5") == short
+    assert mark_cacheable(short) == short
+
+
+def test_catalog_flags_explicit_cache_models():
+    from app.services.billing.seed import load_catalog
+
+    flagged = {m["id"] for m in load_catalog()["models"] if "explicit_cache" in m.get("capabilities", [])}
+    assert {"claude-sonnet-5.5", "gemini-3.8-flash"} <= flagged
+    assert "gpt-oss-20b" not in flagged
 
 
 def test_oversized_bodies_are_refused_before_parsing():

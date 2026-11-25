@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import aclosing
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -15,7 +17,14 @@ from app.services.billing.errors import BillingError
 from app.services.billing.metering import authorize_ai_call, requested_model_header
 from app.services.content_store import transcript_for_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
-from app.services.summaries import needs_multi_pass, stream_video_summary, stream_webpage_summary_style, suggest_video_questions
+from app.services.summaries import (
+    needs_multi_pass,
+    stream_video_summary,
+    stream_webpage_summary_style,
+    suggest_video_questions,
+    video_transcript_problem,
+    webpage_source_problem,
+)
 from app.services.transcripts import cached_transcript_for_summary, transcript_source_hash
 from app.utils.sse import sse_event
 
@@ -60,17 +69,28 @@ async def create_webpage_summary_stream(
 
     source_text = selected_text if selected_text is not None else page_text
     llm = None if cached_summary else await authorize_ai_call(user.id, "webpage_summary", requested_model=requested_model)
+    # The page's size limit depends on the model, so it is checked right after authorising;
+    # a rejected page hands its unit straight back instead of costing the user an action.
+    problem = webpage_source_problem(source_text, llm) if llm is not None else None
+    if problem:
+        await llm.release()
 
     async def events():
         if cached_summary:
             yield sse_event({"type": "delta", "text": cached_summary})
             yield sse_event({"type": "done"})
             return
+        if problem:
+            yield sse_event({"type": "error", "message": problem})
+            return
         parts: list[str] = []
         try:
-            async for delta in stream_webpage_summary_style(title, url, source_text, summary_type, output_language, selected=selected_text is not None, llm=llm):
-                parts.append(delta)
-                yield sse_event({"type": "delta", "text": delta})
+            async with aclosing(stream_webpage_summary_style(
+                title, url, source_text, summary_type, output_language, selected=selected_text is not None, llm=llm,
+            )) as stream:
+                async for delta in stream:
+                    parts.append(delta)
+                    yield sse_event({"type": "delta", "text": delta})
             result = "".join(parts).strip()
             if not result:
                 yield sse_event({"type": "error", "message": "The assistant returned an empty summary."})
@@ -95,8 +115,17 @@ async def create_webpage_summary_stream(
             yield sse_event({"type": "done", **llm.usage_snapshot()})
         except BillingError as error:
             yield sse_event({"type": "error", **error.payload()["error"]})
-        except (LLMProviderError, ValueError) as error:
+        except LLMProviderError as error:
+            logger.warning(
+                "summaries.webpage_provider_failed",
+                extra={"provider": error.provider, "status_code": error.status_code, "error": str(error)},
+            )
+            yield sse_event({"type": "error", "message": "The summary assistant is temporarily unavailable."})
+        except ValueError as error:
             yield sse_event({"type": "error", "message": str(error)})
+        finally:
+            # Anything that ended the request before the model produced text gives the unit back.
+            await asyncio.shield(llm.release())
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
@@ -137,12 +166,14 @@ async def create_question_suggestions(
     request: SuggestQuestionsRequest,
     http_request: Request,
     user: AuthenticatedUser | None = Depends(get_optional_user),
-    requested_model: str | None = Depends(requested_model_header),
 ) -> dict[str, object]:
     """Suggested chat questions. The transcript always comes from the server — the user's library,
     or the shared cache for guests — never from the request, so this cannot be used to run
-    arbitrary text through the LLM. Signed-in calls are rate limited per user, since at the
-    basic tier they spend no plan quota."""
+    arbitrary text through the LLM.
+
+    Always runs the plan's default model, which is basic tier, so it spends no plan quota: the
+    model picker's choice is ignored here, or a background nicety would eat a user's premium
+    allowance. Signed-in calls are rate limited per user instead."""
     usage: dict[str, object] = {}
     questions: list[dict[str, str]] | None = None
     try:
@@ -162,7 +193,7 @@ async def create_question_suggestions(
         if segments:
             if user:
                 await limit_user_questions(user.id)
-            llm = await authorize_ai_call(user.id if user else None, "questions", http_request, requested_model)
+            llm = await authorize_ai_call(user.id if user else None, "questions", http_request)
             transcript = [{"text": segment.text, "start_seconds": segment.start_seconds} for segment in segments]
             questions = await suggest_video_questions(title, transcript, output_language, llm=llm)
             usage = llm.usage_snapshot()
@@ -245,6 +276,11 @@ async def create_summary_stream(
         transcript=segments,
     )
     llm = None if cached_summary_text else await authorize_ai_call(user.id if user else None, "video_summary", http_request, requested_model)
+    # Checked right after authorising (the limit depends on the model); a rejected video hands
+    # its unit straight back instead of costing the user an action.
+    problem = video_transcript_problem(segments, llm) if llm is not None else None
+    if problem:
+        await llm.release()
 
     async def events():
         if cached_summary_text:
@@ -252,14 +288,54 @@ async def create_summary_stream(
             yield sse_event({"type": "delta", "text": cached_summary_text})
             yield sse_event({"type": "done"})
             return
+        if problem:
+            yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", problem, False)["error"]})
+            return
 
         chunks: list[str] = []
-        long_video = needs_multi_pass(segments)
+        long_video = needs_multi_pass(segments, llm=llm)
         yield sse_event({"type": "stage", "message": "Reading this long video in parts…" if long_video else "Preparing your video summary…"})
         try:
-            async for delta in stream_video_summary(summary_request, output_language, llm=llm):
-                chunks.append(delta)
-                yield sse_event({"type": "delta", "text": delta})
+            if long_video:
+                queue: asyncio.Queue[tuple[str, str] | BaseException | None] = asyncio.Queue()
+
+                async def produce() -> None:
+                    try:
+                        async with aclosing(stream_video_summary(
+                            summary_request,
+                            output_language,
+                            llm=llm,
+                            on_stage=lambda message: queue.put_nowait(("stage", message)),
+                        )) as stream:
+                            async for delta in stream:
+                                queue.put_nowait(("delta", delta))
+                        queue.put_nowait(None)
+                    except BaseException as exc:
+                        queue.put_nowait(exc)
+
+                producer = asyncio.create_task(produce())
+                try:
+                    while True:
+                        item = await queue.get()
+                        if item is None:
+                            break
+                        if isinstance(item, BaseException):
+                            raise item
+                        kind, payload_text = item
+                        if kind == "stage":
+                            yield sse_event({"type": "stage", "message": payload_text})
+                        else:
+                            chunks.append(payload_text)
+                            yield sse_event({"type": "delta", "text": payload_text})
+                finally:
+                    if not producer.done():
+                        producer.cancel()
+                    await asyncio.gather(producer, return_exceptions=True)
+            else:
+                async with aclosing(stream_video_summary(summary_request, output_language, llm=llm)) as stream:
+                    async for delta in stream:
+                        chunks.append(delta)
+                        yield sse_event({"type": "delta", "text": delta})
             result = "".join(chunks).strip()
             if result and user and content_id:
                 async with get_user_session(user.id) as session:
@@ -289,7 +365,16 @@ async def create_summary_stream(
             yield sse_event({"type": "done", **llm.usage_snapshot()})
         except BillingError as error:
             yield sse_event({"type": "error", **error.payload()["error"]})
-        except (LLMProviderError, ValueError) as error:
-            yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", str(error), True)["error"]})
+        except LLMProviderError as error:
+            logger.warning(
+                "summaries.video_provider_failed",
+                extra={"provider": error.provider, "status_code": error.status_code, "error": str(error)},
+            )
+            yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", "The summary assistant is temporarily unavailable.", True)["error"]})
+        except ValueError as error:
+            yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", str(error), False)["error"]})
+        finally:
+            # Anything that ended the request before the model produced text gives the unit back.
+            await asyncio.shield(llm.release())
 
-    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})

@@ -4,7 +4,7 @@ from sqlalchemy import select, update
 from app.auth.security import AuthenticatedUser, get_current_user
 from app.db.models import ContentItem, Export, IntegrationConnection
 from app.db.session import get_system_session, get_user_session
-from app.schemas.exports import NotionExportRequest, NotionExportResponse
+from app.schemas.exports import NotionExportRequest, NotionExportResponse, ObsidianExportRequest
 from app.services.billing.quotas import quotas_for
 from app.services.exports.notion import NotionExportError, export_to_notion
 from app.services.integrations.token_crypto import decrypt_token
@@ -13,14 +13,31 @@ router = APIRouter(prefix="/exports", tags=["exports"])
 
 
 @router.post("/obsidian", status_code=204)
-async def export_obsidian(user: AuthenticatedUser = Depends(get_current_user)) -> None:
-    """Obsidian itself is a local clipboard-and-URL hand-off the extension does on its own; this
-    call only spends the shared Notion/Obsidian export allowance, so the server stays the single
-    place that counts it.
+async def export_obsidian(
+    request: ObsidianExportRequest | None = None,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> None:
+    """Obsidian itself is a local clipboard-and-URL hand-off the extension does on its own; the
+    server spends the shared Notion/Obsidian allowance and records the export, in one
+    transaction, so the count and the history never disagree.
 
-    Quota rows are system-written (users may only read their usage), hence the system session."""
+    Quota rows are system-written (users may only read their usage), hence the system session.
+    The hand-off happens on the user's machine, so the server records it as succeeded.
+    """
+    request = request or ObsidianExportRequest()
     async with get_system_session(user.id) as session:
+        if request.content_id is not None:
+            owned = await session.scalar(select(ContentItem.id).where(ContentItem.id == request.content_id, ContentItem.user_id == user.id))
+            if owned is None:
+                raise HTTPException(status_code=404, detail="This item is not in your library.")
         await (await quotas_for(session, user.id)).consume("exports")
+        session.add(Export(
+            user_id=user.id,
+            content_id=request.content_id,
+            destination="obsidian",
+            content_type=request.scope,
+            status="succeeded",
+        ))
 
 
 @router.post("/notion", response_model=NotionExportResponse)

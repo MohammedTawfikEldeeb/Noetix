@@ -369,3 +369,28 @@ async def test_a_very_long_provider_name_does_not_block_signup(billing_user):
         async with engine.begin() as connection:
             await connection.execute(text("DELETE FROM auth.users WHERE id = :id"), {"id": user_id})
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_an_obsidian_export_is_recorded_and_deleted_with_the_account(billing_user):
+    from app.auth.security import AuthenticatedUser
+    from app.db.models import Export
+    from app.routes.exports import export_obsidian
+    from app.schemas.exports import ObsidianExportRequest
+
+    user = AuthenticatedUser(id=billing_user, claims={"sub": str(billing_user)}, access_token="t")
+    await export_obsidian(ObsidianExportRequest(content_id=None, scope="notes"), user)
+    assert await _used(billing_user, "exports") == 1
+    async with get_user_session(billing_user) as session:
+        rows = (await session.scalars(select(Export).where(Export.user_id == billing_user))).all()
+    assert [(row.destination, row.content_type, row.status) for row in rows] == [("obsidian", "notes", "succeeded")]
+
+    admin_url = make_url(os.environ["TEST_ADMIN_DATABASE_URL"]).set(database=make_url(os.environ["TEST_DATABASE_URL"]).database)
+    engine = create_async_engine(admin_url.set(drivername="postgresql+asyncpg").render_as_string(hide_password=False))
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text("DELETE FROM auth.users WHERE id = :id"), {"id": billing_user})
+            # No content_id, so only the direct user FK can remove it.
+            assert await connection.scalar(text("SELECT count(*) FROM exports WHERE user_id = :id"), {"id": billing_user}) == 0
+    finally:
+        await engine.dispose()

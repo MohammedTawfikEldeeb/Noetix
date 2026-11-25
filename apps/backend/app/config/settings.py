@@ -39,11 +39,6 @@ class Settings(BaseSettings):
     notion_redirect_uri: str | None = None
     notion_token_encryption_key: str | None = None
     freetranscript_api_key: str | None = None
-    llm_provider: str = "groq"
-    groq_api_key: str | None = None
-    groq_model: str = "openai/gpt-oss-120b"
-    openrouter_api_key: str | None = None
-    openrouter_model: str = "openai/gpt-oss-20b"
     sovereigneg_api_key: str | None = None
     sovereigneg_model: str = "gpt-oss-20b"
     notion_api_version: str = "2026-03-11"

@@ -8,14 +8,15 @@ summary on GPT-OSS draws on the basic one. A basic-tier action also spends a sha
 "ai_actions" ceiling (summaries + chat + note drafts combined), on top of its own monthly cap,
 so Starter/Pro/Ultimate's higher numbers still have a hard daily top.
 
-`MeteredLLM.stream_chat` is a drop-in for the provider's `stream_chat`. A call that produces
-nothing at all gives its unit back, so a provider outage never costs the user an action.
+`MeteredLLM` implements `LLMClient`. A call (or multi-pass operation) that produces nothing at
+all gives its unit back once, so a provider outage never costs the user an action.
 """
 
 import asyncio
 import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -28,7 +29,7 @@ from app.services.billing.entitlements import default_model, resolve_model
 from app.services.billing.pricing import estimate_input_tokens, provider_cost_egp
 from app.services.billing.quotas import quotas_for
 from app.services.billing.registry import Catalog, ModelSpec, catalog_cache
-from app.services.llm.base import TokenUsage
+from app.services.llm.base import DEFAULT_TEMPERATURE, TokenUsage
 from app.services.llm.factory import get_llm_provider
 
 logger = logging.getLogger("noetix.billing")
@@ -73,19 +74,54 @@ def requested_model_header(x_noetix_model: str | None = Header(default=None, max
 
 
 class UnmeteredLLM:
-    """The pre-billing behaviour: the env-configured provider and model, no quota.
+    """The pre-billing behaviour: the env-configured SovereignEG provider and model, no quota.
 
     Used only while the catalog has no priced, active model, so deploying the plan system
     before pricing is entered cannot take the AI features down.
     """
 
     model_id: str | None = None
+    context_window: int | None = None
 
-    def stream_chat(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
-        return get_llm_provider().stream_chat(messages)
+    @asynccontextmanager
+    async def multi_pass(self) -> AsyncIterator[None]:
+        yield
+
+    def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float | None = DEFAULT_TEMPERATURE,
+        max_tokens: int | None = None,
+        response_format: dict[str, object] | None = None,
+    ) -> AsyncIterator[str]:
+        return get_llm_provider().stream_chat(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            response_format=response_format,
+        )
+
+    async def complete(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float | None = DEFAULT_TEMPERATURE,
+        max_tokens: int | None = None,
+        response_format: dict[str, object] | None = None,
+    ) -> str:
+        return await get_llm_provider().complete(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            response_format=response_format,
+        )
 
     def usage_snapshot(self) -> dict[str, object]:
         return {}
+
+    async def release(self) -> None:
+        return None
 
 
 @dataclass
@@ -97,12 +133,46 @@ class MeteredLLM:
     max_output_tokens: int
     quota_key: str | None = None
     fair_use_spent: bool = False
+    # When the unit was taken. Refunds go back to that moment's quota window, so a request
+    # that straddles midnight or a billing rollover refunds the window it was charged to.
+    charged_at: datetime | None = None
     provider_factory: Callable = field(default=get_llm_provider, repr=False)
     quota_after: dict[str, object] | None = field(default=None, init=False)
+    _produced_any: bool = field(default=False, init=False, repr=False)
+    _quota_refunded: bool = field(default=False, init=False, repr=False)
+    _defer_refund: bool = field(default=False, init=False, repr=False)
 
     @property
     def model_id(self) -> str:
         return self.model.id
+
+    @property
+    def context_window(self) -> int | None:
+        return self.model.context_window
+
+    @asynccontextmanager
+    async def multi_pass(self) -> AsyncIterator[None]:
+        """Groups multiple sub-calls (e.g., map-reduce summaries) under one quota unit.
+
+        Individual calls still record their own UsageEvent for cost telemetry, while quota
+        refunds are deferred until the full multi-pass finishes so partial failures never
+        refund after earlier passes already produced output, and concurrent failures can
+        never double-refund.
+        """
+        previous = self._defer_refund
+        self._defer_refund = True
+        try:
+            yield
+        finally:
+            self._defer_refund = previous
+            if not previous and not self._produced_any and not self._quota_refunded and self.user_id is not None:
+                await asyncio.shield(self._refund_if_unused())
+
+    async def release(self) -> None:
+        """Give the unit back if nothing has been produced yet, e.g. the request was rejected
+        after authorisation or ended before reaching the model. Safe to call more than once
+        and after a call already refunded: at most one refund ever happens."""
+        await self._refund_if_unused()
 
     def usage_snapshot(self) -> dict[str, object]:
         """What is left of the quota this call spent, to ride along with the response.
@@ -114,19 +184,37 @@ class MeteredLLM:
             return {}
         return {"usage": {self.quota_key: self.quota_after}}
 
-    async def stream_chat(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float | None = DEFAULT_TEMPERATURE,
+        max_tokens: int | None = None,
+        response_format: dict[str, object] | None = None,
+    ) -> AsyncIterator[str]:
         request_id = uuid.uuid4()
         input_chars = sum(len(message.get("content", "")) for message in messages)
+        effective_max_tokens = min(max_tokens, self.max_output_tokens) if max_tokens else self.max_output_tokens
 
-        provider = self.provider_factory()
         produced_chars = 0
         status = "completed"
+        stream = None
         try:
-            async for chunk in provider.stream_chat(
-                messages, model=self.model.provider_model_id, max_tokens=self.max_output_tokens
-            ):
-                produced_chars += len(chunk)
-                yield chunk
+            # Inside the try so even an error opening the stream is recorded (and refunded).
+            stream = self.provider_factory().stream_chat(
+                messages,
+                model=self.model.provider_model_id,
+                max_tokens=effective_max_tokens,
+                temperature=temperature,
+                response_format=response_format,
+                cache_prompt=self.model.explicit_cache,
+            )
+            async with aclosing(stream):
+                async for chunk in stream:
+                    if chunk:
+                        produced_chars += len(chunk)
+                        self._produced_any = True
+                    yield chunk
         except (asyncio.CancelledError, GeneratorExit):
             status = "interrupted"
             raise
@@ -134,16 +222,58 @@ class MeteredLLM:
             status = "failed"
             raise
         finally:
+            usage = getattr(stream, "usage", None)
+            if usage and usage.output_tokens > 0:
+                self._produced_any = True
             if self.user_id is not None:
                 # Shielded so a cancelled request still records what it used.
                 await asyncio.shield(
-                    self._record(request_id, input_chars, produced_chars, getattr(provider, "last_usage", None), status)
+                    self._record(request_id, input_chars, produced_chars, usage, status)
                 )
+
+    async def complete(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float | None = DEFAULT_TEMPERATURE,
+        max_tokens: int | None = None,
+        response_format: dict[str, object] | None = None,
+    ) -> str:
+        chunks: list[str] = []
+        async with aclosing(
+            self.stream_chat(
+                messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                response_format=response_format,
+            )
+        ) as stream:
+            async for chunk in stream:
+                chunks.append(chunk)
+        return "".join(chunks).strip()
+
+    async def _refund_if_unused(self) -> None:
+        if self._produced_any or self._quota_refunded or self._defer_refund or self.user_id is None:
+            return
+        if not self.quota_key and not self.fair_use_spent:
+            return
+        self._quota_refunded = True
+        try:
+            async with get_system_session(self.user_id) as session:
+                quotas = await quotas_for(session, self.user_id, self.charged_at)
+                if self.quota_key:
+                    await quotas.refund(self.quota_key)
+                if self.fair_use_spent:
+                    await quotas.refund_fair_use()
+                if self.quota_key:
+                    self.quota_after = (await quotas.state(self.quota_key)).payload()
+        except Exception:
+            logger.exception("billing.usage_refund_failed", extra={"user_id": str(self.user_id)})
 
     async def _record(
         self, request_id: uuid.UUID, input_chars: int, produced_chars: int, usage: TokenUsage | None, status: str
     ) -> None:
-        """Log what the call cost us and, if it produced nothing, hand the quota unit back."""
+        """Log what the call cost us and, if the whole action produced nothing, hand the quota unit back."""
         if usage is None:
             usage = (
                 TokenUsage(estimate_input_tokens(input_chars), estimate_input_tokens(produced_chars))
@@ -151,10 +281,18 @@ class MeteredLLM:
                 else TokenUsage()
             )
         produced_nothing = produced_chars == 0 and usage.output_tokens == 0
+        should_refund = (
+            produced_nothing
+            and not self._defer_refund
+            and not self._produced_any
+            and not self._quota_refunded
+        )
+        if should_refund:
+            self._quota_refunded = True
         try:
             async with get_system_session(self.user_id) as session:
-                quotas = await quotas_for(session, self.user_id)
-                if produced_nothing:
+                quotas = await quotas_for(session, self.user_id, self.charged_at)
+                if should_refund:
                     if self.quota_key:
                         await quotas.refund(self.quota_key)
                     if self.fair_use_spent:
@@ -218,7 +356,8 @@ async def authorize_ai_call(
         if not _is_priced(catalog):
             logger.warning("billing.catalog_unpriced_using_legacy_provider")
             return UnmeteredLLM()
-        quotas = await quotas_for(session, user_id, _now())
+        charged_at = _now()
+        quotas = await quotas_for(session, user_id, charged_at)
         model = resolve_model(catalog, quotas.plan_id, requested=requested_model)
         key = quota_key_for(route, model.tier)
         fair_use_spent = False
@@ -229,5 +368,5 @@ async def authorize_ai_call(
                 fair_use_spent = True
     return MeteredLLM(
         model, quotas.plan_id, route, user_id, catalog.max_output_for(model),
-        quota_key=key, fair_use_spent=fair_use_spent,
+        quota_key=key, fair_use_spent=fair_use_spent, charged_at=charged_at,
     )

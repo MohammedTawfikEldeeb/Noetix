@@ -22,6 +22,7 @@ def model(
     price: ModelPricing | None = None,
     description: str | None = None,
     context_window: int | None = None,
+    capabilities: tuple[str, ...] = (),
 ) -> ModelSpec:
     return ModelSpec(
         id=model_id,
@@ -32,7 +33,7 @@ def model(
         context_window=context_window,
         max_output_tokens=None,
         pricing=price or PRICE,
-        capabilities=(),
+        capabilities=capabilities,
         is_active=active,
         tier=tier,
         sort_order=order,
