@@ -26,6 +26,10 @@ export type BillingErrorCode = keyof typeof BILLING_STATUS;
 export const billingStatusForCode = (code: unknown): number | undefined =>
   typeof code === 'string' && code in BILLING_STATUS ? BILLING_STATUS[code as BillingErrorCode] : undefined;
 
+/** The API's refusal once a guest has used their one free try: only signing in helps. */
+export const isSignInRequired = (error: unknown): boolean =>
+  error instanceof ApiRequestError && error.code === 'sign_in_required';
+
 /** The billing code of an error, or null for any other failure. */
 export function billingErrorCode(error: unknown): BillingErrorCode | null {
   const code = error instanceof ApiRequestError ? error.code : undefined;

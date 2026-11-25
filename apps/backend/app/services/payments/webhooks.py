@@ -119,12 +119,33 @@ def stale_reason(sub: Subscription | None, resolved: ResolvedEvent) -> str | Non
         sub.provider_subscription_id and event.provider_subscription_id and sub.provider_subscription_id != event.provider_subscription_id
     )
     if event.type.value in _PLAN_CHANGING_VALUES:
-        if not other_membership and event.period_start and sub.current_period_start > event.period_start:
+        if event.period_start and sub.current_period_start > event.period_start:
+            # For another membership this is the one an early renewal replaced, reporting late:
+            # its period began before the replacement's, so it must not take the account back.
+            if other_membership:
+                return "Event is about a membership that an early renewal replaced."
             return "Event is older than the stored billing period."
         return None
     if other_membership:
         return "Event is about a membership that is no longer the current one."
     return None
+
+
+def superseded_membership(sub: Subscription | None, provider: str, resolved: ResolvedEvent, now: datetime) -> str | None:
+    """The stored membership this event replaces, if it is still live and must be cancelled.
+
+    A plan-changing event about a different membership of the same provider means the user
+    bought again (early renewal or upgrade) while the old one was still running.
+    """
+    event = resolved.event
+    if sub is None or event.type.value not in _PLAN_CHANGING_VALUES:
+        return None
+    old = sub.provider_subscription_id
+    if not old or not event.provider_subscription_id or old == event.provider_subscription_id or sub.provider != provider:
+        return None
+    if sub.status == "expired" or now >= sub.current_period_end:
+        return None
+    return old
 
 
 async def apply_delivery(
@@ -147,7 +168,15 @@ async def apply_delivery(
     if reason:
         return "ignored", user_id, reason
 
+    superseded = superseded_membership(sub, provider.name, resolved, now)
     await apply_event(session, catalog, user_id, resolved.event, now)
+    if superseded:
+        # Early renewal or upgrade: the new membership now carries the account, so end the old
+        # one before it bills again. Inside the transaction on purpose: if the provider cannot
+        # be reached this raises, the change rolls back and the provider retries the delivery,
+        # so a user is never left paying for two memberships. Already-gone is fine.
+        await provider.cancel_subscription(superseded)
+        logger.info("payments.superseded_membership_cancelled", extra={"user_id": str(user_id), "membership": superseded})
     sub = await session.get(Subscription, user_id)
     if sub is not None:
         if resolved.provider_customer_id:

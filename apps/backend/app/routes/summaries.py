@@ -4,9 +4,10 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 from sqlalchemy import func, or_, select
 
-from app.auth.rate_limit import limit_user_questions
+from app.auth.rate_limit import limit_user_questions, require_guest_video, sign_in_required
 from app.auth.security import AuthenticatedUser, get_optional_user
 from app.db.models import ContentItem, Summary, UserPreference, WebPageContent
 from app.db.session import get_user_session
@@ -14,7 +15,7 @@ from app.schemas.errors import error_payload
 from app.schemas.summaries import CreateSummaryRequest, SuggestQuestionsRequest, TranscriptSegment
 from app.schemas.library import WebPageSummaryCreate
 from app.services.billing.errors import BillingError
-from app.services.billing.metering import authorize_ai_call, requested_model_header
+from app.services.billing.metering import ReleaseIfUnstarted, authorize_ai_call, requested_model_header
 from app.services.content_store import transcript_for_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
 from app.services.summaries import (
@@ -127,7 +128,10 @@ async def create_webpage_summary_stream(
             # Anything that ended the request before the model produced text gives the unit back.
             await asyncio.shield(llm.release())
 
-    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+    # A client that leaves before the stream starts never runs the generator's `finally`.
+    unstarted = ReleaseIfUnstarted(llm)
+    return StreamingResponse(unstarted.wrap(events()), media_type="text/event-stream", background=BackgroundTask(unstarted),
+                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
 
 def _segments(rows) -> list[TranscriptSegment]:
@@ -187,6 +191,7 @@ async def create_question_suggestions(
             if content is not None:
                 title, segments = content.title, _segments(rows)
         elif video_id:
+            await require_guest_video(http_request, video_id)
             cached = await cached_transcript_for_summary(video_id)
             if cached:
                 title, segments = str(cached.get("title") or title), _segments(cached["segments"])
@@ -260,6 +265,12 @@ async def create_summary_stream(
                 else None
             )
     else:
+        # A guest gets one summary of their one free video. Regenerating is an account feature:
+        # each one is a full model call, and the guest's per-IP allowance is meant for that
+        # first summary, not for re-rolling it.
+        if request.force_regenerate:
+            raise sign_in_required("Sign in to regenerate summaries; it's free.")
+        await require_guest_video(http_request, video_id)
         # Guests are summarised only from a transcript this server fetched for that video.
         cached = await cached_transcript_for_summary(video_id)
         if not cached or not cached.get("segments"):
@@ -377,4 +388,7 @@ async def create_summary_stream(
             # Anything that ended the request before the model produced text gives the unit back.
             await asyncio.shield(llm.release())
 
-    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+    # A client that leaves before the stream starts never runs the generator's `finally`.
+    unstarted = ReleaseIfUnstarted(llm)
+    return StreamingResponse(unstarted.wrap(events()), media_type="text/event-stream", background=BackgroundTask(unstarted),
+                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})

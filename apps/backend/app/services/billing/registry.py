@@ -1,5 +1,6 @@
 """Read-only, cached view of the model/plan catalog stored in the database."""
 
+import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -250,13 +251,22 @@ class CatalogCache:
         self._clock = clock
         self._catalog: Catalog | None = None
         self._loaded_at = 0.0
+        # One reload at a time: when the TTL lapses under load, the first request reloads and
+        # the rest wait for it instead of each running the same catalog queries.
+        self._lock = asyncio.Lock()
+
+    def _fresh(self, now: float) -> bool:
+        return self._catalog is not None and now - self._loaded_at < self._ttl
 
     async def get(self, session: AsyncSession) -> Catalog:
-        now = self._clock()
-        if self._catalog is None or now - self._loaded_at >= self._ttl:
-            self._catalog = await load_catalog(session)
-            self._loaded_at = now
-        return self._catalog
+        if self._fresh(self._clock()):
+            return self._catalog  # type: ignore[return-value]
+        async with self._lock:
+            now = self._clock()
+            if not self._fresh(now):
+                self._catalog = await load_catalog(session)
+                self._loaded_at = now
+            return self._catalog  # type: ignore[return-value]
 
     def invalidate(self) -> None:
         self._catalog = None

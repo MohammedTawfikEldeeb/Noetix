@@ -35,7 +35,7 @@ import { readCurrentVideoTime, seekVideo } from '../services/youtube-player.clie
 import type { PanelTab } from '../types/video.types';
 import { PanelFooter } from '../../../shared/components/PanelFooter';
 import { errorMessage } from '../../../shared/utils/guards';
-import { billingErrorCode } from '../../../infrastructure/api/api-errors';
+import { isSignInRequired, billingErrorCode } from '../../../infrastructure/api/api-errors';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
 import { errorAction } from '../../models/utils/error-action';
 import { ModelChip } from '../../models/components/ModelChip';
@@ -43,6 +43,8 @@ import { containsArabic, formatTimestamp } from '../../../shared/utils/text';
 import { classifyPage, displayVideoTitle, youtubeVideoId } from '../../../shared/utils/url';
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
 import videoPreview from '../../../../../assets/youtube-learning-thumbnail.png';
+
+const GUEST_TRY_USED = 'You’ve used your free try. Sign in to keep using Noetix — it’s free.';
 
 type SavedVideo = { summary: string | null; transcript: Segment[] };
 
@@ -546,7 +548,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         if (usedVideoId && usedVideoId !== videoId) {
           setGuestLocked(true);
           setTranscriptLoaded(true);
-          setStatus('Your free video is used. Sign in to process and save another video.');
+          setStatus(GUEST_TRY_USED);
           return null;
         }
         setGuestLocked(false);
@@ -603,6 +605,13 @@ export function VideoPanel({ session }: { session: Session | null }) {
         setStatus(`Transcript ready${result.language ? ` · ${result.language}` : ''}.`);
         return segments.length ? segments : null;
       } catch (error) {
+        if (!session && isSignInRequired(error)) {
+          // The server pins a guest to one video, whatever this browser's storage says.
+          setGuestLocked(true);
+          setTranscriptLoaded(true);
+          setStatus(GUEST_TRY_USED);
+          return null;
+        }
         if (hadCachedTranscript) setCacheStale(true);
         setStatus(hadCachedTranscript ? 'Could not refresh this video; showing the saved copy.' : errorMessage(error, 'Could not load this transcript.'));
         setTranscriptLoaded(true);
@@ -641,6 +650,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
 
   async function generateSummary(sourceTranscript = transcript, forceRegenerate = false) {
     if (!page || !sourceTranscript.length || summaryBusy || summaryInFlight.current) return;
+    // Guests get one summary of their free video; regenerating needs an account (the API refuses it too).
+    if (forceRegenerate && !session) { void openSignIn(); return; }
     summaryInFlight.current = true;
     setSummary(''); setSummaryError(''); setSummaryCause(null); setSummaryBusy(true);
     try {
@@ -657,6 +668,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         cacheVideoSummary(cacheOwner, videoId, { summaryType: defaultSummaryType, language: outputLanguage, transcript: sourceTranscript, text: generatedSummary });
       }
     } catch (error) {
+      if (!session && isSignInRequired(error)) setGuestLocked(true);
       setSummaryError(errorMessage(error, 'Could not generate the summary.'));
       setSummaryCause(error);
     } finally { summaryInFlight.current = false; setSummaryBusy(false); }
@@ -927,10 +939,10 @@ export function VideoPanel({ session }: { session: Session | null }) {
        : activeTab === 'Summary' ? <div className="summary-live">
           <div className="summary-heading"><div><div className="eyebrow">VIDEO INSIGHTS</div><h2>Summary</h2></div></div>
           <p className="summary-intro">{defaultSummaryType === 'quick' ? 'A concise executive overview with the most useful takeaways.' : defaultSummaryType === 'transcript' ? 'A timestamp-by-timestamp walkthrough of the video.' : 'A detailed, transcript-grounded guide to the full video.'}</p>
-          {summaryPreparing && !transcript.length ? <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Preparing your video summary…</strong><span>We’re gathering the key ideas and organizing them for you.</span></div> : !transcript.length ? <div className="empty summary-empty"><BookOpen size={23}/><h2>Summary unavailable</h2><p>{summaryError || (guestLocked ? 'Sign in to summarize another video.' : page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</p></div> : <>
-            <div className="summary-actions"><div className="summary-action-buttons">{summary && <button type="button" className="export-open-button" disabled={summaryBusy || summaryPreparing} onClick={() => openExport('summary')}><Download size={13}/>Export</button>}<button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate {defaultSummaryType === 'quick' ? 'concise' : defaultSummaryType === 'transcript' ? 'transcript breakdown' : 'detailed'} summary</>}</button></div></div>
+          {summaryPreparing && !transcript.length ? <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Preparing your video summary…</strong><span>We’re gathering the key ideas and organizing them for you.</span></div> : !transcript.length ? <div className="empty summary-empty"><BookOpen size={23}/><h2>Summary unavailable</h2><p>{summaryError || (guestLocked ? GUEST_TRY_USED : page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</p>{guestLocked && !session && <button type="button" className="primary-action" onClick={() => void openSignIn()}><LockKeyhole size={13}/>Sign in free</button>}</div> : <>
+            <div className="summary-actions"><div className="summary-action-buttons">{summary && <button type="button" className="export-open-button" disabled={summaryBusy || summaryPreparing} onClick={() => openExport('summary')}><Download size={13}/>Export</button>}{summary && !session ? <button className="primary-action" onClick={() => void openSignIn()} disabled={summaryBusy || summaryPreparing} title="Guests get one summary; sign in to regenerate it."><LockKeyhole size={13}/>Sign in to regenerate</button> : <button className="primary-action" onClick={() => void generateSummary(transcript, Boolean(summary))} disabled={summaryBusy || summaryPreparing}>{summaryBusy || summaryPreparing ? <><span className="button-spinner"/>{summaryPreparing ? 'Preparing…' : 'Generating…'}</> : summary ? <><RefreshCw size={13}/>Regenerate</> : <><WandSparkles size={14}/>Generate {defaultSummaryType === 'quick' ? 'concise' : defaultSummaryType === 'transcript' ? 'transcript breakdown' : 'detailed'} summary</>}</button>}</div></div>
             {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span>{errorAction(summaryCause, Boolean(session)) ? <UpgradeNotice error={summaryCause} signedIn={Boolean(session)}/> : <small>Please try again in a moment.</small>}</div>}
-            {summary ? <SummaryResponseCard type="video" text={summary} onTimestamp={(seconds) => void jumpToTimestamp(seconds)} onRegenerate={() => void generateSummary(transcript, true)}/> : !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The summary streams in as it is written.</span></div> : null}
+            {summary ? <SummaryResponseCard type="video" text={summary} onTimestamp={(seconds) => void jumpToTimestamp(seconds)} onRegenerate={session ? () => void generateSummary(transcript, true) : undefined}/> : !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The summary streams in as it is written.</span></div> : null}
             {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Writing your summary…</strong><span>Turning the video’s key ideas into clear notes.</span></div>}
             {summaryBusy && summary && <div className="stream-indicator"><span className="pulse"/>Writing summary…</div>}
             {!!summary && (questionSuggestionsLoading || !!visibleChatQuestionSuggestions.length || !!questionSuggestionsError) && <section className="summary-questions"><div><span>BASED ON THIS VIDEO</span><h3>Questions to explore</h3></div>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="summary-question-list" onSelect={(question) => { setActiveTab('Chat'); void sendChatMessage(question); }}/>: questionSuggestionsLoading || questionSuggestionsError ? <p className="question-suggestions-status">{questionSuggestionsLoading ? 'Finding questions from the video…' : questionSuggestionsError}</p> : null}</section>}

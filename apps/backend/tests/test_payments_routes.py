@@ -115,19 +115,40 @@ def test_checkout_refuses_plans_that_do_not_exist_cost_nothing_or_are_not_on_sal
     assert whop.requests == []
 
 
-def test_checkout_refuses_the_plan_the_user_is_already_on(client, monkeypatch):
+@pytest.mark.parametrize("current, wanted", [("pro", "pro"), ("starter", "starter"), ("starter", "pro")])
+def test_a_subscriber_can_renew_early_or_upgrade_through_a_new_checkout(client, monkeypatch, current, wanted):
+    # The old membership is cancelled by the webhook of the new one, so this never bills twice.
+    whop = use(monkeypatch, Whop())
+    client.state["plan_id"] = current
+    response = client.post("/api/v1/billing/checkout", json={"plan_id": wanted})
+    assert response.status_code == 200 and response.json()["plan_id"] == wanted
+    assert json.loads(whop.requests[0].content)["variant_id"] == VARIANTS[wanted]
+
+
+def test_a_purchase_from_a_paid_period_tells_the_billing_page_which_period_it_replaces(client, monkeypatch):
+    """Renewing the same plan leaves the plan id unchanged, so the page waits for the period to move."""
+    from urllib.parse import parse_qs, urlsplit
+
     whop = use(monkeypatch, Whop())
     client.state["plan_id"] = "pro"
-    response = client.post("/api/v1/billing/checkout", json={"plan_id": "pro"})
-    assert (response.status_code, response.json()["error"]["code"]) == (409, "already_on_plan")
-    assert whop.requests == []
+    assert client.post("/api/v1/billing/checkout", json={"plan_id": "pro"}).status_code == 200
+    query = parse_qs(urlsplit(json.loads(whop.requests[0].content)["redirect_url"]).query)
+    assert query["checkout"] == ["success"] and query["plan"] == ["pro"]
+    since = datetime.fromisoformat(query["since"][0])
+    assert timedelta(hours=23) < datetime.now(timezone.utc) - since < timedelta(hours=25)  # FakeDb: started a day ago
 
 
-def test_a_user_with_a_renewing_paid_plan_cannot_start_a_second_checkout_for_another_plan(client, monkeypatch):
+def test_a_first_purchase_has_no_period_to_wait_past(client, monkeypatch):
     whop = use(monkeypatch, Whop())
-    client.state["plan_id"] = "starter"
-    response = client.post("/api/v1/billing/checkout", json={"plan_id": "pro"})
-    assert (response.status_code, response.json()["error"]["code"]) == (409, "already_subscribed")
+    assert client.post("/api/v1/billing/checkout", json={"plan_id": "pro"}).status_code == 200
+    assert "since=" not in json.loads(whop.requests[0].content)["redirect_url"]
+
+
+def test_a_renewing_subscriber_moves_to_a_cheaper_plan_through_their_subscription_not_a_checkout(client, monkeypatch):
+    whop = use(monkeypatch, Whop())
+    client.state["plan_id"] = "pro"
+    response = client.post("/api/v1/billing/checkout", json={"plan_id": "starter"})
+    assert (response.status_code, response.json()["error"]["code"]) == (409, "downgrade_via_subscription")
     assert whop.requests == []
 
 
@@ -215,7 +236,8 @@ def test_a_duplicate_delivery_is_acknowledged_so_whop_stops_retrying(client, mon
 
 
 def test_the_webhook_route_answers_503_when_the_secret_is_missing_and_404_style_for_unknown_providers(client, monkeypatch):
-    use(monkeypatch, Whop(webhook_secret=None))
+    # "" rather than None: None falls back to settings, which a developer's .env may fill in.
+    use(monkeypatch, Whop(webhook_secret=""))
     raw, headers = signed(EVENT)
     assert client.post("/api/v1/billing/webhooks/whop", content=raw, headers=headers).status_code == 503
     monkeypatch.undo()

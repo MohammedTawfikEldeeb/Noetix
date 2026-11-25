@@ -322,6 +322,33 @@ class MeteredLLM:
             )
 
 
+class ReleaseIfUnstarted:
+    """Gives an AI unit back when a streamed response is abandoned before its body ever starts.
+
+    A route's event generator releases the unit in its own `finally`, but a generator that is
+    never iterated (the client left first) never runs that. Wrap the generator with `wrap` and
+    pass this object as the response's background task: it releases only if the body never
+    began, so the release still happens exactly once.
+    """
+
+    def __init__(self, llm: "MeteredLLM | UnmeteredLLM | None"):
+        self.llm = llm
+        self.started = False
+
+    def wrap(self, events: AsyncIterator[str]) -> AsyncIterator[str]:
+        async def run() -> AsyncIterator[str]:
+            self.started = True
+            async with aclosing(events) as stream:
+                async for item in stream:
+                    yield item
+
+        return run()
+
+    async def __call__(self) -> None:
+        if not self.started and self.llm is not None:
+            await self.llm.release()
+
+
 def _guest_llm(catalog: Catalog, route: str) -> MeteredLLM:
     model = default_model(catalog, "free")
     return MeteredLLM(model, "free", route, None, catalog.max_output_for(model))
@@ -346,7 +373,7 @@ async def authorize_ai_call(
     """
     if user_id is None:
         if request is not None:
-            await limit_guest_ai(request)
+            await limit_guest_ai(request, route)
         async with get_system_session() as session:
             catalog = await catalog_cache.get(session)
         return _guest_llm(catalog, route) if _is_priced(catalog) else UnmeteredLLM()

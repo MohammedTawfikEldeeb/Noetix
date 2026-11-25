@@ -32,6 +32,21 @@ def test_client_ip_reads_the_address_the_trusted_proxy_appended(monkeypatch):
     assert rate_limit.client_ip(_request("10.0.0.1")) == "10.0.0.1"
 
 
+def test_client_ip_groups_ipv6_addresses_by_their_64_prefix(monkeypatch):
+    monkeypatch.setattr(rate_limit.settings, "trusted_proxy_hops", 1)
+    # Two addresses in the same /64 (e.g. after a daily privacy-extension rotation) share a bucket.
+    first = rate_limit.client_ip(_request("10.0.0.1", "2001:db8:abcd:0012:1111:2222:3333:4444"))
+    rotated = rate_limit.client_ip(_request("10.0.0.1", "2001:db8:abcd:12::9999"))
+    other_subnet = rate_limit.client_ip(_request("10.0.0.1", "2001:db8:abcd:13::1"))
+    assert first == rotated == "2001:db8:abcd:12::/64"
+    assert other_subnet == "2001:db8:abcd:13::/64"
+
+
+def test_client_ip_unwraps_ipv4_mapped_ipv6_addresses(monkeypatch):
+    monkeypatch.setattr(rate_limit.settings, "trusted_proxy_hops", 0)
+    assert rate_limit.client_ip(_request("::ffff:1.2.3.4")) == "1.2.3.4"
+
+
 # --- chat retrieval -------------------------------------------------------------------------
 
 def test_short_sources_pass_through_unchanged():

@@ -224,6 +224,17 @@ class Quotas:
         if await self.session.scalar(statement) is None:
             self._refuse(quota.key, quota, await self.used(quota.key, quota), recommend_upgrade)
 
+    async def claim_once(self, key: str) -> bool:
+        """A lifetime one-shot allowance outside the plan (the guest hand-off import). True the
+        first time for this user, False ever after; atomic like `consume`."""
+        statement = (
+            insert(FeatureUsage)
+            .values(user_id=self.user_id, key=key, period_start=EPOCH, used=1)
+            .on_conflict_do_nothing(index_elements=["user_id", "key", "period_start"])
+            .returning(FeatureUsage.used)
+        )
+        return await self.session.scalar(statement) is not None
+
     async def refund(self, key: str, amount: int = 1) -> None:
         """Give back units a request reserved but never used (the provider produced nothing)."""
         if self.quota(key).unlimited:
@@ -263,6 +274,15 @@ async def quotas_for(session: AsyncSession, user_id: uuid.UUID, now: datetime | 
     return Quotas(session, user_id, catalog, plan_id, now, period.start, period.end)
 
 
-async def enforce_rows(session: AsyncSession, user_id: uuid.UUID, key: str, used: int) -> None:
-    """Guard a stored-row quota (saved highlights, saved notes) before inserting one more."""
-    await (await quotas_for(session, user_id)).check_rows(key, used)
+async def enforce_rows(session: AsyncSession, user_id: uuid.UUID, key: str) -> None:
+    """Guard a stored-row quota (saved highlights, saved notes) before inserting one more.
+
+    Takes a per-(user, quota) transaction lock first, so two concurrent saves cannot both count
+    the same last free slot: the second waits until the first commits, then counts its row.
+    Call it in the same transaction as the INSERT.
+    """
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"rows:{user_id}:{key}"}
+    )
+    quotas = await quotas_for(session, user_id)
+    await quotas.check_rows(key, await quotas.used(key))

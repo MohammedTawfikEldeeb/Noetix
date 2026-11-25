@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select, text
 
-from app.auth.rate_limit import limit_guest_transcript_fetch
+from app.auth.rate_limit import claim_guest_video
 from app.auth.security import AuthenticatedUser, get_optional_user
 from app.db.models import ContentItem
 from app.db.session import get_system_session, get_user_session
@@ -114,12 +114,13 @@ async def get_youtube_transcript_stream(
         # transcript the user already loaded (above) is free, so revisiting never costs twice.
         async with get_user_session(user.id) as db:
             await (await quotas_for(db, user.id)).check("transcripts")
+    else:
+        # A guest's one try: the first video this IP opens, and only that one, even when another
+        # video's transcript is already cached.
+        await claim_guest_video(request, video_id)
 
     try:
-        data = await load_youtube_transcript(
-            video_id, lang,
-            before_fetch=None if user else (lambda: limit_guest_transcript_fetch(request)),
-        )
+        data = await load_youtube_transcript(video_id, lang)
     except TranscriptProviderError as error:
         return StreamingResponse(_failed_events(error), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 

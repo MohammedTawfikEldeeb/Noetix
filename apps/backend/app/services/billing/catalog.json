@@ -43,7 +43,7 @@
         "deep_actions": {"limit": 0, "period": "month"},
         "chat_messages": {"limit": 200, "period": "month"},
         "note_drafts": {"limit": 200, "period": "month"},
-        "transcripts": {"limit": null, "period": "month"},
+        "transcripts": {"limit": 500, "period": "month"},
         "highlights": {"limit": 1000, "period": "total"},
         "notes": {"limit": 500, "period": "total"},
         "exports": {"limit": 300, "period": "month"}
@@ -65,7 +65,7 @@
         "deep_actions": {"limit": 0, "period": "month"},
         "chat_messages": {"limit": 500, "period": "month"},
         "note_drafts": {"limit": 500, "period": "month"},
-        "transcripts": {"limit": null, "period": "month"},
+        "transcripts": {"limit": 1500, "period": "month"},
         "highlights": {"limit": null, "period": "total"},
         "notes": {"limit": null, "period": "total"},
         "exports": {"limit": null, "period": "month"}

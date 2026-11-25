@@ -241,6 +241,7 @@ class FakeQuotas:
 
     def __init__(self, refuse_with: Exception | None = None):
         self.refuse_with = refuse_with
+        self.now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
         self.consumed: list[str] = []
         self.refunded: list[str] = []
 
@@ -267,7 +268,7 @@ def _client_with_session(monkeypatch, rows, quotas: "FakeQuotas | None" = None):
             yield session
         return opened
 
-    async def fake_quotas_for(_session, _user_id):
+    async def fake_quotas_for(_session, _user_id, _now=None):
         session.quota_session_kinds.append(session.kind)
         return session.quotas
 

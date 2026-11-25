@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     # X-Forwarded-For. 0 trusts only the socket address; never set it higher than the real
     # number of proxies, or clients can forge their IP and dodge per-IP limits.
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+    # Hourly rate-limit cleanup and daily subscription reconciliation (app.services.maintenance).
+    # Unset means on in production and off elsewhere.
+    run_maintenance_jobs: bool | None = None
 
     @property
     def is_production(self) -> bool:

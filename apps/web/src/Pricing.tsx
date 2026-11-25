@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, Crown, Loader2, Minus, Rocket, Sparkles, Zap } from 'lucide-react';
+import { ArrowRight, Check, Crown, Loader2, Minus, RefreshCw, Rocket, Sparkles, Zap } from 'lucide-react';
 import { getApiBase } from './PreferencesPage';
 import type { CheckoutState } from './checkout';
 import { alternatePrice, priceParts, priceText, useCurrency, type Currency } from './currency';
@@ -29,6 +29,7 @@ export interface PlanFeature {
 
 /** One entry of GET /plans. Everything on the page comes from here, so a catalog change needs no frontend edit. */
 export interface PlanCardData {
+  fair_use_daily_ai_actions?: number | null;
   id: string;
   name: string;
   description: string | null;
@@ -108,8 +109,10 @@ export interface PlanChange { url: string | null }
 
 /**
  * The plan cards. Paid plans start a hosted checkout (Whop: cards, Apple Pay, Google Pay).
- * `change` is set for someone already on a renewing paid plan: switching then goes through
- * their subscription page, because a second checkout would bill them twice.
+ * `change` is set for someone already on a renewing paid plan. They can renew early (buy their
+ * own plan again) or upgrade through a new checkout: the new membership starts a fresh period
+ * and the old one is cancelled server-side, so they are never billed twice. A cheaper plan goes
+ * through their subscription page instead, so the time already paid for is not thrown away.
  */
 export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, billingHref, chosenPlanId }: {
   currentPlanId?: string | null; signedIn: boolean; storeUrl?: string; checkout?: CheckoutState; change?: PlanChange;
@@ -122,6 +125,16 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
   if (failed) return <p className="plan-error" role="alert">We couldn’t load the plans just now. Please refresh in a moment.</p>;
   if (!plans) return <PlanSkeleton />;
   const currentIndex = plans.findIndex((plan) => plan.id === currentPlanId);
+  const fairUse = plans.find((plan) => plan.fair_use_daily_ai_actions)?.fair_use_daily_ai_actions ?? null;
+  const currentPrice = currentIndex >= 0 ? price(plans[currentIndex]!) : 0;
+  const checkoutButton = (plan: PlanCardData, tone: string, label: ReactNode) => {
+    const pending = checkout?.pendingPlanId === plan.id;
+    return (
+      <button type="button" className={`plan-cta ${tone}${pending ? ' is-loading' : ''}`} disabled={Boolean(checkout?.pendingPlanId)} aria-busy={pending} onClick={() => checkout?.start(plan.id)}>
+        {pending ? <><Loader2 size={14} className="spin" /> Opening checkout…</> : label}
+      </button>
+    );
+  };
   return (
     <>
       <div className="plan-grid">
@@ -132,11 +145,12 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
           const featured = plan.badge === 'Most popular';
           const shown = priceParts(plan, currency);
           const alternate = free ? null : alternatePrice(plan, shown.code);
-          const pending = checkout?.pendingPlanId === plan.id;
           const tone = featured ? 'is-primary' : 'is-outline';
           const verb = currentIndex >= 0 && index < currentIndex ? 'Switch to' : 'Upgrade to';
           let cta;
-          if (current) {
+          if (current && change && !free && !billingHref) {
+            cta = checkoutButton(plan, 'is-outline', <><RefreshCw size={14} /> Renew now</>);
+          } else if (current) {
             cta = <span className="plan-cta is-disabled"><Check size={14} /> Your current plan</span>;
           } else if (free) {
             cta = (
@@ -148,16 +162,12 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
             cta = <a className={`plan-cta ${tone}`} href="/login?next=%2Fpricing">Sign in to get {plan.name} <ArrowRight size={14} /></a>;
           } else if (billingHref) {
             cta = <a className={`plan-cta ${tone}`} href={billingHref(plan.id)}>Choose {plan.name} <ArrowRight size={14} /></a>;
-          } else if (change) {
+          } else if (change && price(plan) < currentPrice) {
             cta = change.url
-              ? <a className={`plan-cta ${tone}`} href={change.url} target="_blank" rel="noreferrer">Change plan <ArrowRight size={14} /></a>
-              : <span className={`plan-cta ${tone} is-disabled`} aria-disabled="true">Change in your subscription</span>;
+              ? <a className={`plan-cta ${tone}`} href={change.url} target="_blank" rel="noreferrer">Switch in your subscription <ArrowRight size={14} /></a>
+              : <span className={`plan-cta ${tone} is-disabled`} aria-disabled="true">Switch in your subscription</span>;
           } else {
-            cta = (
-              <button type="button" className={`plan-cta ${tone}${pending ? ' is-loading' : ''}`} disabled={Boolean(checkout?.pendingPlanId)} aria-busy={pending} onClick={() => checkout?.start(plan.id)}>
-                {pending ? <><Loader2 size={14} className="spin" /> Opening checkout…</> : <>{verb} {plan.name} <ArrowRight size={14} /></>}
-              </button>
-            );
+            cta = checkoutButton(plan, tone, <>{verb} {plan.name} <ArrowRight size={14} /></>);
           }
           return (
             <article key={plan.id} className={`plan-card${featured ? ' is-featured' : ''}${current ? ' is-current' : ''}${chosenPlanId === plan.id && !current ? ' is-chosen' : ''}`}>
@@ -181,9 +191,15 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
         })}
       </div>
       {checkout?.error && <p className="plan-error" role="alert">{checkout.error}</p>}
+      {change && !billingHref && (
+        <p className="plan-footnote">
+          Ran out early? Renew now or upgrade: a new billing period starts today with every allowance reset, and your current
+          subscription is cancelled automatically, so you are never charged twice. Days left on the current period are not carried over.
+        </p>
+      )}
       <p className="plan-footnote">
         Every limit counts the thing itself, not credits. Monthly allowances run with your billing period and reset when it renews;
-        daily ones reset at midnight UTC. Unlimited means unlimited for normal use, with a fair-use ceiling of 150 AI actions a day.
+        daily ones reset at midnight UTC.{fairUse ? <> On every plan, summaries, chat messages and AI note drafts together also have a fair-use ceiling of {fairUse.toLocaleString()} a day.</> : null}
         Cards are charged in US dollars; EGP amounts are estimates at today’s rate and your bank may convert slightly differently.
         Paying from Egypt? Use a Visa or Mastercard enabled for online payments, Apple Pay or Google Pay.
       </p>

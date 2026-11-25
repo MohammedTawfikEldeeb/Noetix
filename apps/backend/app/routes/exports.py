@@ -1,3 +1,6 @@
+import asyncio
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, update
 
@@ -40,6 +43,12 @@ async def export_obsidian(
         ))
 
 
+async def _fail_export(user_id, export_id, charged_at: datetime) -> None:
+    async with get_system_session(user_id) as session:
+        await session.execute(update(Export).where(Export.id == export_id, Export.user_id == user_id).values(status="failed"))
+        await (await quotas_for(session, user_id, charged_at)).refund("exports")
+
+
 @router.post("/notion", response_model=NotionExportResponse)
 async def export_notion(request: NotionExportRequest, user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, object]:
     # System session acting for the user: owner policies still scope the reads, and it may
@@ -56,7 +65,11 @@ async def export_notion(request: NotionExportRequest, user: AuthenticatedUser = 
         if connection is None:
             raise HTTPException(status_code=409, detail="Connect your Notion account before exporting.")
         # Only spend the allowance once we know the export can actually be attempted.
-        await (await quotas_for(session, user.id)).consume("exports")
+        quotas = await quotas_for(session, user.id)
+        await quotas.consume("exports")
+        # A refund goes back to the window the unit came from, even if the period rolls over
+        # while Notion is still answering.
+        charged_at = quotas.now
         export = Export(
             user_id=user.id,
             content_id=content.id,
@@ -80,10 +93,13 @@ async def export_notion(request: NotionExportRequest, user: AuthenticatedUser = 
             token=token,
         )
     except NotionExportError as error:
-        async with get_system_session(user.id) as session:
-            await session.execute(update(Export).where(Export.id == export_id, Export.user_id == user.id).values(status="failed"))
-            await (await quotas_for(session, user.id)).refund("exports")
+        await _fail_export(user.id, export_id, charged_at)
         raise HTTPException(status_code=502, detail=f"Notion export failed: {error}") from error
+    except BaseException:
+        # Cancelled (the client left) or an unexpected error: nothing reached Notion that we
+        # know of, so the export is marked failed and the unit returned rather than lost.
+        await asyncio.shield(_fail_export(user.id, export_id, charged_at))
+        raise
 
     async with get_user_session(user.id) as session:
         await session.execute(update(Export).where(Export.id == export_id, Export.user_id == user.id).values(

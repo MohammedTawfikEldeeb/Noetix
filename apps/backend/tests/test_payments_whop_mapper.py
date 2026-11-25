@@ -120,6 +120,11 @@ def test_the_same_or_a_newer_period_is_applied_so_replays_and_renewals_work():
 
 def test_a_new_membership_replaces_an_older_one_but_the_old_ones_expiry_cannot_end_the_new_one():
     older = datetime(2026, 11, 1, tzinfo=timezone.utc)
-    assert stale_reason(stored("mem_new"), resolved(EventType.CREATED, "mem_old", start=older)) is None
+    newer = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    # An early renewal or upgrade: a different membership whose period starts later takes over.
+    assert stale_reason(stored("mem_old"), resolved(EventType.CREATED, "mem_new", start=newer)) is None
+    # The membership it replaced, reporting late, cannot take the account back.
+    assert stale_reason(stored("mem_new"), resolved(EventType.CREATED, "mem_old", start=older)) is not None
+    assert stale_reason(stored("mem_new"), resolved(EventType.RENEWED, "mem_old", start=older)) is not None
     assert stale_reason(stored("mem_new"), resolved(EventType.EXPIRED, "mem_old")) is not None
     assert stale_reason(stored("mem_new"), resolved(EventType.EXPIRED, "mem_new")) is None

@@ -98,6 +98,8 @@ def build_plan_cards(catalog: Catalog, egp_per_usd: Decimal | None = None) -> li
             "price_usd_monthly": float(plan.price_usd_monthly) if plan.price_usd_monthly is not None else None,
             "price_egp_monthly": egp_price(plan.price_usd_monthly, egp_per_usd),
             "quotas": [quota_row(catalog, plan, key) for key in QUOTA_KEYS],
+            # The shared daily ceiling on summaries + chat + note drafts (fine print, every plan).
+            "fair_use_daily_ai_actions": catalog.fair_use_daily_actions,
             "features": [
                 {"key": key, "label": label, "included": plan.allows(key)} for key, label in FEATURE_COPY.items()
             ],

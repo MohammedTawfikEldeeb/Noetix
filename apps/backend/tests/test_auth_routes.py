@@ -30,13 +30,13 @@ def _guest_transcripts(monkeypatch, fetched: list[str], limited: list[str]):
         fetched.append(video_id)
         return {key: value for key, value in GUEST_TRANSCRIPT.items() if key != "source_hash"}
 
-    async def guest_limit(_request):
-        limited.append("checked")
+    async def guest_limit(_request, video_id):
+        limited.append(video_id)
 
     monkeypatch.setattr(transcript_service, "read_cached_transcript", read_cached)
     monkeypatch.setattr(transcript_service, "_store_cached_transcript", store)
     monkeypatch.setattr(transcript_service, "get_youtube_transcript", provider)
-    monkeypatch.setattr(transcript_routes, "limit_guest_transcript_fetch", guest_limit)
+    monkeypatch.setattr(transcript_routes, "claim_guest_video", guest_limit)
 
 
 def test_guest_processing_is_public_but_account_data_requires_bearer_token(monkeypatch):
@@ -58,7 +58,7 @@ def test_guest_processing_is_public_but_account_data_requires_bearer_token(monke
     }).status_code == 401
 
 
-def test_guest_transcripts_are_fetched_once_and_rate_limited_only_on_a_miss(monkeypatch):
+def test_guest_transcripts_are_fetched_once_and_every_load_checks_the_trial_video(monkeypatch):
     fetched: list[str] = []
     limited: list[str] = []
     _guest_transcripts(monkeypatch, fetched, limited)
@@ -66,20 +66,22 @@ def test_guest_transcripts_are_fetched_once_and_rate_limited_only_on_a_miss(monk
     for _ in range(3):
         assert "Guest segment" in client.get("/api/v1/transcripts/youtube/dQw4w9WgXcQ/stream").text
     assert fetched == ["dQw4w9WgXcQ"]
-    assert limited == ["checked"]
+    # Cached or not, every guest load goes through the one-video trial check.
+    assert limited == ["dQw4w9WgXcQ"] * 3
 
 
-def test_guest_transcript_limit_blocks_provider_calls(monkeypatch):
-    from fastapi import HTTPException
+def test_a_guest_past_their_trial_must_sign_in_and_no_provider_call_is_made(monkeypatch):
+    from app.auth.rate_limit import sign_in_required
 
     fetched: list[str] = []
     _guest_transcripts(monkeypatch, fetched, [])
 
-    async def over_limit(_request):
-        raise HTTPException(status_code=429, detail="Sign in to load more videos, or try again later.")
+    async def over_limit(_request, _video_id):
+        raise sign_in_required()
 
-    monkeypatch.setattr(transcript_routes, "limit_guest_transcript_fetch", over_limit)
-    assert TestClient(app).get("/api/v1/transcripts/youtube/dQw4w9WgXcQ/stream").status_code == 429
+    monkeypatch.setattr(transcript_routes, "claim_guest_video", over_limit)
+    response = TestClient(app).get("/api/v1/transcripts/youtube/dQw4w9WgXcQ/stream")
+    assert (response.status_code, response.json()["error"]["code"]) == (429, "sign_in_required")
     assert fetched == []
 
 
@@ -114,6 +116,39 @@ def test_guest_summary_stream_does_not_require_login(monkeypatch):
     assert "Guest summary" in response.text
     assert authorized == [(None, "video_summary")]
     assert summarised == ["Guest segment"]
+
+
+def test_a_guest_cannot_regenerate_a_summary_and_no_ai_call_is_spent(monkeypatch):
+    async def authorize(*_args, **_kwargs):
+        raise AssertionError("a guest regenerate must be refused before any AI call or rate-limit hit")
+
+    monkeypatch.setattr("app.routes.summaries.authorize_ai_call", authorize)
+    monkeypatch.setattr("app.routes.summaries.cached_transcript_for_summary", _cached_guest_transcript)
+    response = TestClient(app).post("/api/v1/summaries/stream", json={
+        "video_title": "Guest video",
+        "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "force_regenerate": True,
+    })
+    assert (response.status_code, response.json()["error"]["code"]) == (429, "sign_in_required")
+
+
+def test_a_guest_cannot_summarise_a_video_other_than_their_trial_video(monkeypatch):
+    from app.auth.rate_limit import sign_in_required
+
+    async def not_their_video(_request, _video_id):
+        raise sign_in_required()
+
+    async def authorize(*_args, **_kwargs):
+        raise AssertionError("no AI call for a video outside the guest's trial")
+
+    monkeypatch.setattr("app.routes.summaries.require_guest_video", not_their_video)
+    monkeypatch.setattr("app.routes.summaries.authorize_ai_call", authorize)
+    monkeypatch.setattr("app.routes.summaries.cached_transcript_for_summary", _cached_guest_transcript)
+    response = TestClient(app).post("/api/v1/summaries/stream", json={
+        "video_title": "Another video",
+        "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    })
+    assert (response.status_code, response.json()["error"]["code"]) == (429, "sign_in_required")
 
 
 def test_guest_summary_needs_a_server_fetched_transcript(monkeypatch):

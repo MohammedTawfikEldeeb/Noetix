@@ -1,4 +1,4 @@
-import { ApiRequestError, billingErrorCode } from '../../../infrastructure/api/api-errors';
+import { ApiRequestError, billingErrorCode, isSignInRequired } from '../../../infrastructure/api/api-errors';
 
 export type ErrorAction =
   | { kind: 'plans'; label: string; path: string }
@@ -15,6 +15,8 @@ export function errorAction(error: unknown, signedIn: boolean): ErrorAction | nu
     return { kind: 'plans', label: 'View your plan usage', path: '/account/billing' };
   }
   if (code) return { kind: 'plans', label: 'See plans', path: '/pricing' };
-  if (!signedIn && error instanceof ApiRequestError && error.status === 429) return { kind: 'signin', label: 'Sign in' };
+  if (!signedIn && (isSignInRequired(error) || (error instanceof ApiRequestError && error.status === 429))) {
+    return { kind: 'signin', label: 'Sign in' };
+  }
   return null;
 }

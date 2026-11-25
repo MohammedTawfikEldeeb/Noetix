@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ipaddress
+import logging
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, Request
@@ -10,6 +12,10 @@ from app.auth.security import session_hash
 from app.config.settings import settings
 from app.db.models import AuthRateLimit
 from app.db.session import get_system_session
+from app.services.billing.errors import BillingError
+
+logger = logging.getLogger(__name__)
+_warned_untrusted_forwarding = False
 
 
 async def _consume(session, bucket: str, maximum: int, window: timedelta, now: datetime) -> bool:
@@ -33,8 +39,30 @@ async def _consume(session, bucket: str, maximum: int, window: timedelta, now: d
     return count is None or count > maximum
 
 
+def _normalize_ip(raw: str) -> str:
+    """Normalise an address into a stable rate-limit key.
+
+    IPv6 clients control an entire /64 and rotate the host suffix (RFC 8981 privacy extensions)
+    daily, so bucketing by the full address would hand out a fresh guest try every day. Folding
+    IPv6 to its /64 network closes that hole; IPv4-mapped IPv6 addresses (::ffff:1.2.3.4) unwrap
+    to their IPv4 address so dual-stack sockets share one bucket.
+    """
+    value = raw.strip()
+    if not value:
+        return "unknown"
+    try:
+        addr = ipaddress.ip_address(value)
+    except ValueError:
+        return value
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.IPv6Network((addr, 64), strict=False))
+    return str(addr)
+
+
 def client_ip(request: Request) -> str:
-    """The caller's IP for per-IP limits.
+    """The caller's IP (or IPv6 /64 prefix) for per-IP limits.
 
     Behind `trusted_proxy_hops` proxies, the real client is the address the outermost trusted
     proxy appended to X-Forwarded-For — counted from the right, because anything to its left was
@@ -42,11 +70,25 @@ def client_ip(request: Request) -> str:
     the only trustworthy value.
     """
     hops = settings.trusted_proxy_hops
+    if not hops and settings.is_production and request.headers.get("x-forwarded-for"):
+        _warn_untrusted_forwarding()
     if hops:
         forwarded = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
         if len(forwarded) >= hops:
-            return forwarded[-hops]
-    return request.client.host if request.client else "unknown"
+            return _normalize_ip(forwarded[-hops])
+    return _normalize_ip(request.client.host) if request.client else "unknown"
+
+
+def _warn_untrusted_forwarding() -> None:
+    """A proxy is forwarding to us but none is trusted, so every guest shares the proxy's IP
+    and one guest's use spends everyone's per-IP allowance. Said once per process."""
+    global _warned_untrusted_forwarding
+    if not _warned_untrusted_forwarding:
+        _warned_untrusted_forwarding = True
+        logger.warning(
+            "rate_limit.untrusted_forwarding: requests carry X-Forwarded-For but TRUSTED_PROXY_HOPS is 0; "
+            "per-IP guest limits are being counted against the proxy address. Set it to the number of proxies."
+        )
 
 
 async def _limit(bucket: str, maximum: int, window: timedelta, detail: str) -> None:
@@ -57,29 +99,80 @@ async def _limit(bucket: str, maximum: int, window: timedelta, detail: str) -> N
         raise HTTPException(status_code=429, detail=detail)
 
 
-GUEST_AI_LIMIT = 30
-GUEST_AI_WINDOW = timedelta(hours=1)
+# A guest gets one try: one video, its transcript and its summary. Anything more needs an
+# account (sign-in is free). The try is pinned to the client IP for GUEST_TRIAL_WINDOW, so
+# clearing the extension's storage or opening a private window does not hand out another.
+GUEST_TRIAL_WINDOW = timedelta(days=30)
+GUEST_TRIAL_VIDEOS = 1
+# Summary attempts on the trial video. Regenerating is refused outright, so the second
+# attempt only exists to retry a first one that failed.
+GUEST_SUMMARY_LIMIT = 2
+# Suggested questions for the trial video.
+GUEST_QUESTIONS_LIMIT = 5
+# Bookkeeping ceiling for the per-(IP, video) marker; only its existence matters.
+_SEEN_MARKER_MAX = 1_000_000
 
-# A guest gets one free video, so a handful of fresh transcript fetches an hour is generous;
-# each one is a paid call to the transcript provider. Re-reading a cached one is not counted.
-GUEST_TRANSCRIPT_FETCH_LIMIT = 10
-GUEST_TRANSCRIPT_FETCH_WINDOW = timedelta(hours=1)
+SIGN_IN_REQUIRED = "sign_in_required"
+SIGN_IN_MESSAGE = "You've used your free try. Sign in to keep using Noetix; it's free."
 
 # Suggested questions spend no plan quota at the basic tier, so they get their own ceiling.
 USER_QUESTIONS_LIMIT = 60
 USER_QUESTIONS_WINDOW = timedelta(hours=1)
 
 
-async def limit_guest_ai(request: Request) -> None:
-    """Signed-out AI calls have no plan allowance, so they are capped per client IP instead."""
-    await _limit(f"guest-ai:ip:{client_ip(request)}", GUEST_AI_LIMIT, GUEST_AI_WINDOW,
-                 "Sign in to keep using AI features, or try again later.")
+def sign_in_required(message: str = SIGN_IN_MESSAGE) -> BillingError:
+    """The refusal every guest limit raises, with a stable code the extension turns into its
+    sign-in prompt. Kept at HTTP 429 (not 403) so older extension builds that only match 429
+    on signed-out refusals still show their sign-in button alongside `error.message`."""
+    return BillingError(SIGN_IN_REQUIRED, message, 429)
 
 
-async def limit_guest_transcript_fetch(request: Request) -> None:
-    """Caps signed-out transcript fetches that have to go to the paid provider, per client IP."""
-    await _limit(f"guest-transcript:ip:{client_ip(request)}", GUEST_TRANSCRIPT_FETCH_LIMIT, GUEST_TRANSCRIPT_FETCH_WINDOW,
-                 "Sign in to load more videos, or try again later.")
+def _seen_bucket(request: Request, video_id: str) -> str:
+    return f"guest-video:ip:{client_ip(request)}:{video_id}"
+
+
+async def _seen(session, bucket: str, now: datetime) -> bool:
+    row = await session.get(AuthRateLimit, session_hash(bucket))
+    return row is not None and row.expires_at > now
+
+
+async def claim_guest_video(request: Request, video_id: str) -> None:
+    """Let a guest use `video_id` only if it is their one trial video.
+
+    The first video an IP opens becomes its trial video; opening it again is free (the panel
+    reloads it often). Any other video, cached or not, is refused with `sign_in_required`.
+    One transaction: a refused claim records nothing.
+    """
+    now = datetime.now(UTC)
+    bucket = _seen_bucket(request, video_id)
+    async with get_system_session() as session:
+        if await _seen(session, bucket, now):
+            return
+        if await _consume(session, f"guest-videos:ip:{client_ip(request)}", GUEST_TRIAL_VIDEOS, GUEST_TRIAL_WINDOW, now):
+            raise sign_in_required()
+        await _consume(session, bucket, _SEEN_MARKER_MAX, GUEST_TRIAL_WINDOW, now)
+
+
+async def require_guest_video(request: Request, video_id: str) -> None:
+    """Refuse guest AI work on any video other than the IP's trial video."""
+    now = datetime.now(UTC)
+    async with get_system_session() as session:
+        if not await _seen(session, _seen_bucket(request, video_id), now):
+            raise sign_in_required()
+
+
+async def limit_guest_ai(request: Request, route: str) -> None:
+    """Signed-out AI calls have no plan allowance: a few attempts per IP on the trial video.
+
+    Questions have their own bucket; every other guest AI route (only the video summary today)
+    shares the summary bucket, so a new guest route is limited by default rather than free.
+    """
+    now = datetime.now(UTC)
+    kind, maximum = ("questions", GUEST_QUESTIONS_LIMIT) if route == "questions" else ("summary", GUEST_SUMMARY_LIMIT)
+    async with get_system_session() as session:
+        exceeded = await _consume(session, f"guest-{kind}:ip:{client_ip(request)}", maximum, GUEST_TRIAL_WINDOW, now)
+    if exceeded:
+        raise sign_in_required()
 
 
 async def limit_user_questions(user_id) -> None:

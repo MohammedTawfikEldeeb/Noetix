@@ -60,10 +60,19 @@ period is skipped, and an event about a membership other than the stored one can
 
 ## Plan changes
 
-A user whose paid plan is still renewing cannot start another checkout (`409 already_subscribed`),
-because a second membership would bill them twice. The web app sends them to their Whop subscription
-page (`/billing/me` -> `subscription.manage_url`). A user whose plan is cancelled or ending can buy
-again. Whether Whop's manage page offers an in-place plan switch has not been verified.
+**Early renewal and upgrades go through a new checkout.** A subscriber may buy their own plan again
+("Renew now", typically after an allowance runs out) or any dearer plan while the current one still
+runs. The new membership starts a fresh billing period, which resets every allowance. When its
+webhook is applied, `superseded_membership` finds the old membership and `apply_delivery` cancels it
+at Whop *inside the same transaction*: if Whop cannot be reached the delivery fails, rolls back and
+is retried, so nobody is left paying for two memberships. Days left on the old period are not
+carried over (the web app says so). A late event from the replaced membership is ignored by
+`stale_reason`, because its period started before the replacement's.
+
+**Downgrades** while the plan still renews are refused at checkout (`409 downgrade_via_subscription`)
+and go through the Whop subscription page (`/billing/me` -> `subscription.manage_url`), so the time
+already paid for is kept. A user whose plan is cancelled or ending can buy any plan. Whether Whop's
+manage page offers an in-place plan switch has not been verified; upgrades no longer depend on it.
 
 ## Egypt
 
@@ -103,5 +112,8 @@ Backend env (`apps/backend/.env.example`): `PAYMENTS_PROVIDER`, `WHOP_API_BASE`,
 
 ## Operations
 
-Whop disables a webhook endpoint after 72 hours of failures and does not resend that window. After
-any outage run `python -m app.services.payments.reconcile` (dry run) and `--apply`.
+Whop disables a webhook endpoint after 72 hours of failures and does not resend that window. The API
+reconciles every subscription against Whop once a day and deletes expired `auth_rate_limits` rows
+every hour (`app.services.maintenance`, on by default in production; `RUN_MAINTENANCE_JOBS` turns it
+on or off). One worker runs each tick under an advisory lock. After an outage you can still run
+`python -m app.services.payments.reconcile` (dry run) and `--apply` by hand.

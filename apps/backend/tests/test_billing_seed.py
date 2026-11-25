@@ -4,6 +4,9 @@ from app.services.billing.seed import load_catalog, model_row, plan_model_pairs
 
 # One long-video summary, the reference request used to size the plans.
 SUMMARY_INPUT, SUMMARY_OUTPUT = 25_000, 2_000
+# Per-fetch cost on FreeTranscriptAPI (~€1.29 per 1,000 credits ≈ $0.0014 USD/fetch).
+# Update this if the transcript provider or tier changes.
+TRANSCRIPT_FETCH_COST_USD = 0.0014
 
 
 def summary_cost_egp(model: dict) -> float:
@@ -155,6 +158,9 @@ def worst_case_cogs_egp(catalog: dict, plan: dict) -> float:
     total = basic_actions * dearest["basic"]
     total += (monthly_cap(limits, "advanced_actions") or 0) * dearest["advanced"]
     total += (monthly_cap(limits, "deep_actions") or 0) * dearest["deep"]
+    transcripts_monthly = monthly_cap(limits, "transcripts")
+    assert transcripts_monthly is not None, f"{plan['id']} has unlimited transcripts (unbounded provider cost)"
+    total += transcripts_monthly * TRANSCRIPT_FETCH_COST_USD * catalog["settings"]["egp_per_usd"]
     return total
 
 
@@ -202,10 +208,9 @@ def test_stored_things_are_capped_for_the_life_of_the_account_and_actions_by_per
 def test_paid_plans_get_more_of_everything_than_the_plan_below():
     from app.services.billing.quotas import QUOTA_KEYS
 
-    # Deliberate exception: Ultimate's transcripts is a concrete 4,000/month rather than
-    # "Unlimited" (an explicit owner call, so the card never claims something unbounded), even
-    # though Starter and Pro leave transcripts uncapped. Every other key still only grows.
-    monotonic_keys = [key for key in QUOTA_KEYS if key != "transcripts"]
+    # Every key only grows, transcripts included: Ultimate once capped transcripts at 4,000
+    # while Starter and Pro were unlimited, so the dearest plan read as the most limited.
+    monotonic_keys = list(QUOTA_KEYS)
     plans = active_plans(load_catalog())
     for lower, higher in zip(plans, plans[1:]):
         assert higher["price_usd_monthly"] > lower["price_usd_monthly"]

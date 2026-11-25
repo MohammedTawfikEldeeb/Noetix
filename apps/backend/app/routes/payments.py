@@ -10,7 +10,7 @@ from app.config.settings import settings
 from app.db.session import get_user_session
 from app.schemas.errors import error_payload
 from app.services.billing.errors import BillingError
-from app.services.billing.registry import catalog_cache
+from app.services.billing.registry import DEFAULT_PLAN_ID, catalog_cache
 from app.services.billing.subscriptions import effective_plan_id, get_subscription, has_paid_access
 from app.services.payments.base import CheckoutRequest, InvalidWebhookError, PaymentError
 from app.services.payments.registry import get_provider
@@ -35,20 +35,35 @@ async def start_checkout(body: CheckoutBody, user: AuthenticatedUser = Depends(g
         catalog = await catalog_cache.get(session)
         sub = await get_subscription(session, user.id)
         current = effective_plan_id(sub, now)
-    # Someone whose paid plan is still renewing must change it through their subscription:
-    # a second checkout would start a second membership and bill them twice.
-    renewing = bool(sub and has_paid_access(sub, now) and sub.status != "cancelled" and not sub.cancel_at_period_end)
     plan = catalog.plans.get(body.plan_id)
     if plan is None or not plan.is_active:
         raise BillingError("unknown_plan", "That plan does not exist.", 404)
     if not plan.price_usd_monthly:
         raise BillingError("plan_not_purchasable", "The free plan does not need a payment.", 400)
-    if renewing and body.plan_id == current:
-        raise BillingError("already_on_plan", "You are already on this plan.", 409)
-    if renewing:
-        raise BillingError("already_subscribed", "You already have an active subscription. Change plans from your subscription page.", 409)
+    # Early renewal: someone on a paid plan may buy the same plan again, or a dearer one, before
+    # their period ends — typically because an allowance ran out. The new membership starts a
+    # fresh billing period (which resets every allowance), and when its webhook lands the old
+    # membership is cancelled so they are never billed for two (see payments.webhooks).
+    # A cheaper plan while the current one still renews is a downgrade, not a renewal: that goes
+    # through the subscription page so the time already paid for is not thrown away. A plan that
+    # is already ending may be replaced by any plan, as before.
+    renewing = bool(sub and has_paid_access(sub, now) and sub.status != "cancelled" and not sub.cancel_at_period_end)
+    if renewing and current != DEFAULT_PLAN_ID:
+        current_price = catalog.plan(current).price_usd_monthly or 0
+        if plan.price_usd_monthly < current_price:
+            raise BillingError(
+                "downgrade_via_subscription",
+                "To move to a cheaper plan, change it from your subscription page; it takes effect when your current period ends.",
+                409,
+            )
 
-    success_url = f"{settings.web_app_base_url.rstrip('/')}/account/billing?" + urlencode({"checkout": "success", "plan": plan.id})
+    query = {"checkout": "success", "plan": plan.id}
+    if sub is not None and has_paid_access(sub, now):
+        # A renewal of the plan they already have does not change the plan id, so the billing
+        # page cannot tell from the plan alone that the new membership has landed. It waits for
+        # the period to move off this start instead (and then reloads the reset allowances).
+        query["since"] = sub.current_period_start.isoformat()
+    success_url = f"{settings.web_app_base_url.rstrip('/')}/account/billing?" + urlencode(query)
     try:
         session_ = await get_provider().create_checkout(CheckoutRequest(user_id=user.id, plan_id=plan.id, success_url=success_url))
     except PaymentError as error:

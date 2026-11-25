@@ -102,6 +102,7 @@ function GoogleMark() { return <svg className="google-mark" viewBox="0 0 24 24" 
 
 interface BillingOverview {
   plan: { id: string; name: string };
+  period_start: string;
   period_end: string;
   status?: string;
   cancel_at_period_end?: boolean;
@@ -142,10 +143,21 @@ function fetchBilling(token: string, fresh: boolean): Promise<BillingOverview | 
 }
 
 /**
- * The signed-in user's plan. After a checkout the paid plan arrives by webhook a moment
- * later, so with `awaitPlan` it keeps asking until the plan matches (or gives up).
+ * Has the purchase the user just came back from landed? The plan must match, and when they
+ * bought from an existing paid period (`since`), the period must have moved on too: renewing
+ * the plan they already have changes nothing else, so the plan alone would confirm at once.
  */
-function useBilling(session: Session | null, awaitPlan: string | null = null): { billing: BillingOverview | null; timedOut: boolean } {
+function checkoutLanded(billing: BillingOverview | null, awaitPlan: string | null, since: string | null): boolean {
+  if (!awaitPlan) return true;
+  if (billing?.plan.id !== awaitPlan) return false;
+  return !since || new Date(billing.period_start).getTime() !== new Date(since).getTime();
+}
+
+/**
+ * The signed-in user's plan. After a checkout the new membership arrives by webhook a moment
+ * later, so with `awaitPlan` it keeps asking until it has landed (or gives up).
+ */
+function useBilling(session: Session | null, awaitPlan: string | null = null, since: string | null = null): { billing: BillingOverview | null; timedOut: boolean } {
   const [billing, setBilling] = useState<BillingOverview | null>(null);
   const [timedOut, setTimedOut] = useState(false);
   const token = session?.access_token;
@@ -163,15 +175,15 @@ function useBilling(session: Session | null, awaitPlan: string | null = null): {
       const body = await fetchBilling(token, Boolean(awaitPlan));
       if (!active) return;
       if (body?.plan) setBilling(body);
-      if (body?.plan?.id !== awaitPlan) retry();
+      if (!checkoutLanded(body, awaitPlan, since)) retry();
     };
     void load();
     return () => { active = false; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [token, awaitPlan]);
+  }, [token, awaitPlan, since]);
   return { billing, timedOut };
 }
 
-/** Someone on a renewing paid plan changes plans through their subscription, never a second checkout. */
+/** Someone on a renewing paid plan renews early or upgrades by checkout; cheaper plans go through their subscription. */
 const renewsOnPaidPlan = (billing: BillingOverview | null) =>
   Boolean(billing && billing.plan.id !== 'free' && billing.status !== 'cancelled' && !billing.cancel_at_period_end);
 
@@ -205,8 +217,9 @@ function PricingPlans({ session }: { session: Session | null }) {
 const PERIOD_WORD: Record<string, string> = { day: 'today', week: 'this week', month: 'this period', total: 'saved' };
 
 /** What the user has left of each allowance. Rendered straight from the API, so the labels,
- *  the numbers and the wording all come from the same place the backend enforces. */
-function UsageMeters({ session, planId }: { session: Session; planId: string | undefined }) {
+ *  the numbers and the wording all come from the same place the backend enforces. Reloaded
+ *  when the plan or the billing period changes, so a renewal shows its reset allowances. */
+function UsageMeters({ session, planId, periodStart }: { session: Session; planId: string | undefined; periodStart?: string }) {
   const [rows, setRows] = useState<Entitlement[] | null>(null);
   const token = session.access_token;
   useEffect(() => {
@@ -216,7 +229,7 @@ function UsageMeters({ session, planId }: { session: Session; planId: string | u
       .then((body: { quotas?: Entitlement[] } | null) => { if (active && Array.isArray(body?.quotas)) setRows(body.quotas); })
       .catch(() => { /* the meters are a nicety; the plan above still renders */ });
     return () => { active = false; };
-  }, [token, planId]);
+  }, [token, planId, periodStart]);
   if (!rows?.length) return null;
   return (
     <div className="usage-meters">
@@ -255,7 +268,9 @@ function UsageMeters({ session, planId }: { session: Session; planId: string | u
 function BillingPage({ session }: { session: Session | null }) {
   const returned = new URLSearchParams(window.location.search).get('checkout') === 'success' ? new URLSearchParams(window.location.search).get('plan') : null;
   const awaitPlan = returned && /^[a-z0-9_-]{1,32}$/.test(returned) ? returned : null;
-  const { billing, timedOut } = useBilling(session, awaitPlan);
+  const sinceParam = awaitPlan ? new URLSearchParams(window.location.search).get('since') : null;
+  const since = sinceParam && !Number.isNaN(Date.parse(sinceParam)) ? sinceParam : null;
+  const { billing, timedOut } = useBilling(session, awaitPlan, since);
   const chosen = new URLSearchParams(window.location.search).get('plan');
   const chosenPlanId = !awaitPlan && chosen && /^[a-z0-9_-]{1,32}$/.test(chosen) ? chosen : null;
   const plansRef = useRef<HTMLDivElement | null>(null);
@@ -267,18 +282,22 @@ function BillingPage({ session }: { session: Session | null }) {
   const endsOn = billing ? new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
   const cancelling = Boolean(billing?.cancel_at_period_end || billing?.status === 'cancelled');
   const manageUrl = billing?.subscription?.manage_url ?? null;
-  const confirming = Boolean(awaitPlan) && billing?.plan.id !== awaitPlan;
+  const confirming = Boolean(awaitPlan) && !checkoutLanded(billing, awaitPlan, since);
+  // `since` with the same plan id means they renewed the plan they were already on.
+  const renewedSamePlan = Boolean(since && billing && billing.plan.id === awaitPlan);
   const notice = awaitPlan
     ? confirming
       ? (timedOut ? 'Payment received. Your plan will update in a moment; refresh this page shortly.' : 'Confirming your payment…')
-      : `You’re all set. Welcome to the ${billing?.plan.name} plan.`
+      : renewedSamePlan
+        ? `You’re all set. Your ${billing?.plan.name} plan has renewed and every allowance is reset.`
+        : `You’re all set. Welcome to the ${billing?.plan.name} plan.`
     : null;
   const planBlurb = !billing ? 'Loading your plan…'
     : !paid ? 'You’re on the Free plan. Upgrade any time for more summaries, more chat, the advanced models and unlimited highlights.'
     : cancelling ? `Your subscription is cancelled and stays active until ${endsOn}.`
     : billing.status === 'past_due' ? 'Your last payment did not go through. Update your payment method to keep your plan.'
     : `Your subscription renews on ${endsOn}.`;
-  return <main className="account-page wrap"><div className="account-links"><a href="/account/preferences"><Settings2 size={14}/> Preferences</a><a href="/pricing"><FileText size={14}/> Compare plans</a></div><div className="section-kicker">YOUR ACCOUNT</div><h1>Billing &amp; plans</h1><p className="account-email">Signed in as <strong>{session.user.email}</strong></p><section className="billing-current"><div><span className="section-kicker">CURRENT PLAN</span><h2>{billing ? `${billing.plan.name} plan` : 'Free account'}</h2>{notice && <p className={`billing-notice${confirming ? '' : ' is-done'}`} role="status">{notice}</p>}<p>{planBlurb}</p>{paid && manageUrl && <p><a className="billing-manage" href={manageUrl} target="_blank" rel="noreferrer">Manage subscription</a></p>}{billing && <div className="billing-meter"><p className="billing-usage-head">What you have used · resets {new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p><UsageMeters session={session} planId={billing.plan.id}/></div>}</div><span className="account-status"><i/>{paid ? (cancelling ? `Ends ${endsOn}` : 'Active subscription') : 'No active subscription'}</span></section><div className="account-plans" ref={plansRef}><div className="section-kicker">PLANS</div><h2>More room to learn.</h2><Plans session={session} billing={billing} assumeFree chosenPlanId={chosenPlanId}/></div><button className="button button-outline signout-button" onClick={async () => { await supabase.auth.signOut(); window.location.assign('/'); }}>Sign out</button></main>;
+  return <main className="account-page wrap"><div className="account-links"><a href="/account/preferences"><Settings2 size={14}/> Preferences</a><a href="/pricing"><FileText size={14}/> Compare plans</a></div><div className="section-kicker">YOUR ACCOUNT</div><h1>Billing &amp; plans</h1><p className="account-email">Signed in as <strong>{session.user.email}</strong></p><section className="billing-current"><div><span className="section-kicker">CURRENT PLAN</span><h2>{billing ? `${billing.plan.name} plan` : 'Free account'}</h2>{notice && <p className={`billing-notice${confirming ? '' : ' is-done'}`} role="status">{notice}</p>}<p>{planBlurb}</p>{paid && manageUrl && <p><a className="billing-manage" href={manageUrl} target="_blank" rel="noreferrer">Manage subscription</a></p>}{billing && <div className="billing-meter"><p className="billing-usage-head">What you have used · resets {new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p><UsageMeters session={session} planId={billing.plan.id} periodStart={billing.period_start}/></div>}</div><span className="account-status"><i/>{paid ? (cancelling ? `Ends ${endsOn}` : 'Active subscription') : 'No active subscription'}</span></section><div className="account-plans" ref={plansRef}><div className="section-kicker">PLANS</div><h2>More room to learn.</h2><Plans session={session} billing={billing} assumeFree chosenPlanId={chosenPlanId}/></div><button className="button button-outline signout-button" onClick={async () => { await supabase.auth.signOut(); window.location.assign('/'); }}>Sign out</button></main>;
 }
 
 function PricingPage({ session, currentPath }: { session: Session | null; currentPath?: string }) {

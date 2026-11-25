@@ -7,7 +7,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import desc, func, or_, select
+from sqlalchemy import desc, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,13 +15,13 @@ from app.auth.security import AuthenticatedUser, get_authenticated_db, get_curre
 from app.db.models import ContentItem, Conversation, Highlight, Note, Summary, UserPreference, WebPageContent
 from app.schemas.imports import ImportContentRequest
 from app.schemas.library import HighlightCreate, NoteCreate, NoteDraftCreate, NoteUpdate, WebPageCreate, WebPageNoteDraftCreate
-from app.services.billing.quotas import enforce_rows
+from app.services.billing.quotas import enforce_rows, quotas_for
 from app.services.billing.metering import authorize_ai_call, requested_model_header
 from app.services.content_store import save_transcript, transcript_for_content, upsert_youtube_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
 from app.services.notes import draft_timestamped_note, draft_webpage_note
 from app.services.transcripts import read_cached_transcript, transcript_source_hash
-from app.db.session import get_user_session
+from app.db.session import get_system_session, get_user_session
 
 router = APIRouter(prefix="/content", tags=["content"])
 
@@ -52,6 +52,12 @@ def sha256_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+# The one free hand-off of a guest's video into a new account. A guest gets that video without
+# signing in, so the first import into an account is free; every later one is charged like the
+# work it stands for, or signing out, using the free guest path and importing would bypass the plan.
+GUEST_IMPORT_KEY = "guest_import"
+
+
 @router.post("/import", status_code=status.HTTP_200_OK)
 async def import_guest_content(
     request: ImportContentRequest,
@@ -66,7 +72,34 @@ async def import_guest_content(
     cached = await read_cached_transcript(video_id, allow_stale=True)
     segments = list(cached["segments"]) if cached else [segment.model_dump() for segment in request.transcript]
     language = (cached or {}).get("language") or request.language
-    async with get_user_session(user.id) as session:
+    # System session acting for the user: owner policies still scope the library writes, and
+    # only the system may write the quota ledger.
+    async with get_system_session(user.id) as session:
+        # Same lock as a normal transcript load, so an import racing a load (or a second
+        # import) of this video waits, sees what the first saved, and is not charged twice.
+        await session.execute(text("select pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"transcript:{user.id}:{video_id}"})
+        existing_id = await session.scalar(select(ContentItem.id).where(
+            ContentItem.user_id == user.id, ContentItem.source_type == "youtube", ContentItem.source_id == video_id,
+        ))
+        has_transcript = False
+        current = None
+        if existing_id is not None:
+            transcript, stored = await transcript_for_content(session, existing_id, user.id)
+            has_transcript = transcript is not None and bool(stored)
+            current = await session.scalar(
+                select(Summary).where(
+                    Summary.user_id == user.id, Summary.content_id == existing_id, Summary.summary_type == "detailed",
+                ).order_by(Summary.version.desc()).limit(1)
+            )
+        new_summary = bool(request.summary) and (current is None or current.summary_text != request.summary)
+        if not has_transcript or new_summary:
+            quotas = await quotas_for(session, user.id)
+            if not await quotas.claim_once(GUEST_IMPORT_KEY):
+                if not has_transcript:
+                    await quotas.consume("transcripts")
+                if new_summary:
+                    await quotas.consume("basic_summaries")
+
         content_id = await upsert_youtube_content(
             session,
             user.id,
@@ -74,40 +107,33 @@ async def import_guest_content(
             title=request.title,
             author=request.author,
         )
-        await save_transcript(
-            session,
-            user_id=user.id,
-            content_id=content_id,
-            language=language,
-            provider="freetranscript",
-            segments=segments,
-        )
-        if request.summary:
-            current = await session.scalar(
-                select(Summary).where(
+        if not has_transcript:
+            await save_transcript(
+                session,
+                user_id=user.id,
+                content_id=content_id,
+                language=language,
+                provider="freetranscript",
+                segments=segments,
+            )
+        if new_summary:
+            # Safe without an explicit lock: the content upsert above holds this item's row
+            # lock until commit, which also blocks a concurrent summary save on it.
+            version = (await session.scalar(
+                select(func.coalesce(func.max(Summary.version), 0)).where(
                     Summary.user_id == user.id,
                     Summary.content_id == content_id,
                     Summary.summary_type == "detailed",
-                ).order_by(Summary.version.desc()).limit(1)
-            )
-            if current is None or current.summary_text != request.summary:
-                # Safe without an explicit lock: the content upsert above holds this item's row
-                # lock until commit, which also blocks a concurrent summary save on it.
-                version = (await session.scalar(
-                    select(func.coalesce(func.max(Summary.version), 0)).where(
-                        Summary.user_id == user.id,
-                        Summary.content_id == content_id,
-                        Summary.summary_type == "detailed",
-                    )
-                )) + 1
-                session.add(Summary(
-                    user_id=user.id,
-                    content_id=content_id,
-                    summary_type="detailed",
-                    version=version,
-                    summary_text=request.summary,
-                    source_hash=transcript_source_hash(segments),
-                ))
+                )
+            )) + 1
+            session.add(Summary(
+                user_id=user.id,
+                content_id=content_id,
+                summary_type="detailed",
+                version=version,
+                summary_text=request.summary,
+                source_hash=transcript_source_hash(segments),
+            ))
     return {"content_id": str(content_id)}
 
 
@@ -293,8 +319,7 @@ async def create_note(
 ) -> dict[str, object]:
     if await db.scalar(select(ContentItem.id).where(ContentItem.id == content_id, ContentItem.user_id == user.id)) is None:
         raise HTTPException(status_code=404, detail="Video is not in your library.")
-    saved_notes = await db.scalar(select(func.count()).select_from(Note).where(Note.user_id == user.id))
-    await enforce_rows(db, user.id, "notes", int(saved_notes or 0))
+    await enforce_rows(db, user.id, "notes")
     note = Note(
         user_id=user.id,
         content_id=content_id,
@@ -427,8 +452,7 @@ async def create_highlight(
         existing.color = request.color
         await db.flush()
         return _highlight_payload(existing)
-    saved = await db.scalar(select(func.count()).select_from(Highlight).where(Highlight.user_id == user.id))
-    await enforce_rows(db, user.id, "highlights", int(saved or 0))
+    await enforce_rows(db, user.id, "highlights")
     highlight = Highlight(user_id=user.id, content_id=content_id, **request.model_dump())
     db.add(highlight)
     await db.flush()
