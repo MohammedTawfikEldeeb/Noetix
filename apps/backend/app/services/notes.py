@@ -1,5 +1,5 @@
-from app.services.llm.factory import get_llm_provider
 from app.services.language import output_language_instruction
+from app.services.llm.base import LLMClient
 
 
 async def draft_timestamped_note(
@@ -8,7 +8,8 @@ async def draft_timestamped_note(
     transcript_excerpt: str,
     instruction: str,
     output_language: str | None = None,
-    llm=None,
+    *,
+    llm: LLMClient,
 ) -> str:
     minutes, seconds = divmod(int(start_seconds), 60)
     timestamp = f"{minutes:02d}:{seconds:02d}"
@@ -32,10 +33,7 @@ async def draft_timestamped_note(
             ),
         },
     ]
-    response: list[str] = []
-    async for part in (llm or get_llm_provider()).stream_chat(messages):
-        response.append(part)
-    note = "".join(response).strip()
+    note = await llm.complete(messages)
     if not note:
         raise ValueError("The note assistant returned an empty draft.")
     return note[:8_000]
@@ -46,7 +44,8 @@ async def draft_webpage_note(
     source_text: str,
     instruction: str,
     output_language: str | None = None,
-    llm=None,
+    *,
+    llm: LLMClient,
 ) -> str:
     focus = instruction.strip() or "Write a concise note with the main idea and one useful detail."
     messages = [
@@ -61,10 +60,7 @@ async def draft_webpage_note(
         },
         {"role": "user", "content": f"Page: {page_title}\nInstruction: {focus}\n\nSelected passage:\n<source>\n{source_text[:12_000]}\n</source>"},
     ]
-    parts: list[str] = []
-    async for part in (llm or get_llm_provider()).stream_chat(messages):
-        parts.append(part)
-    result = "".join(parts).strip()
+    result = await llm.complete(messages)
     if not result:
         raise ValueError("The note assistant returned an empty draft.")
     return result[:8_000]

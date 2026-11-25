@@ -17,6 +17,7 @@ DEFAULT_MAX_OUTPUT_TOKENS = 4096
 DEFAULT_FAIR_USE_DAILY_ACTIONS = 300
 TIERS = ("basic", "advanced", "deep")
 PERIODS = ("day", "week", "month", "total")
+EXPLICIT_CACHE_CAPABILITY = "explicit_cache"
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,12 @@ class ModelSpec:
     def is_premium(self) -> bool:
         """Anything above the basic tier: metered against its own quota, flagged in the picker."""
         return self.tier != "basic"
+
+    @property
+    def explicit_cache(self) -> bool:
+        """The model caches a prompt prefix only when the request marks it (Claude, Gemini);
+        most others cache repeated prefixes automatically."""
+        return EXPLICIT_CACHE_CAPABILITY in self.capabilities
 
 
 @dataclass(frozen=True)

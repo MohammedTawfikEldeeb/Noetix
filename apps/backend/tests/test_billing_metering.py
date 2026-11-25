@@ -9,7 +9,7 @@ from app.services.billing import metering
 from app.services.billing.errors import QuotaExceededError
 from app.services.billing.quotas import QuotaState
 from app.services.billing.registry import Quota
-from app.services.llm.base import LLMProviderError, TokenUsage
+from app.services.llm.base import ChatStream, LLMClient, LLMProviderError, TokenUsage
 from tests.billing_factories import catalog as make_catalog, model, plan, pricing
 
 PRICING = pricing(output=8, inp=2)
@@ -71,16 +71,25 @@ class FakeQuotas:
 
 class FakeProvider:
     def __init__(self, chunks, usage=None, fail_after=None):
-        self.chunks, self.last_usage, self.fail_after, self.seen = chunks, None, fail_after, None
+        self.chunks, self.fail_after, self.seen = chunks, fail_after, None
+        self.seen_kwargs: dict[str, object] = {}
         self._usage = usage
 
-    async def stream_chat(self, messages, *, model=None, max_tokens=None):
+    def stream_chat(
+        self, messages, *, model=None, max_tokens=None, temperature=None, response_format=None, cache_prompt=False
+    ):
         self.seen = (model, max_tokens)
-        for index, chunk in enumerate(self.chunks):
-            if self.fail_after is not None and index == self.fail_after:
-                raise LLMProviderError("boom")
-            yield chunk
-        self.last_usage = self._usage
+        self.seen_kwargs = {"temperature": temperature, "response_format": response_format}
+        self.cache_prompt = cache_prompt
+
+        async def _gen(stream):
+            for index, chunk in enumerate(self.chunks):
+                if self.fail_after is not None and index == self.fail_after:
+                    raise LLMProviderError("boom")
+                yield chunk
+            stream.usage = self._usage
+
+        return ChatStream(_gen)
 
 
 @pytest.fixture
@@ -285,3 +294,119 @@ def test_a_model_above_the_basic_tier_still_reads_as_premium_for_the_picker():
     assert model("x", tier="advanced").is_premium and model("y", tier="deep").is_premium
     assert not model("z").is_premium
     assert Quota("k", None, "month").unlimited and not Quota("k", 0, "month").included
+
+
+@pytest.mark.asyncio
+async def test_multi_pass_does_not_refund_when_earlier_pass_produced_output(db):
+    calls = iter([
+        FakeProvider(["part one notes"], usage=TokenUsage(100, 30)),
+        FakeProvider(["never"], fail_after=0),
+    ])
+    metered = metering.MeteredLLM(
+        MODEL, "pro", "video_summary", USER, 1000, quota_key="advanced_actions", provider_factory=lambda: next(calls)
+    )
+    assert isinstance(metered, LLMClient)
+    with pytest.raises(LLMProviderError):
+        async with metered.multi_pass():
+            assert await metered.complete(MESSAGES) == "part one notes"
+            await metered.complete(MESSAGES)
+    assert db.quotas.refunded == []
+    events = [row for row in db.added if isinstance(row, UsageEvent)]
+    assert [e.status for e in events] == ["completed", "failed"]
+
+
+@pytest.mark.asyncio
+async def test_multi_pass_refunds_exactly_once_when_all_passes_fail_empty(db):
+    calls = iter([
+        FakeProvider(["never"], fail_after=0),
+        FakeProvider(["never"], fail_after=0),
+    ])
+    metered = metering.MeteredLLM(
+        MODEL, "pro", "video_summary", USER, 1000, quota_key="advanced_actions", provider_factory=lambda: next(calls)
+    )
+    async with metered.multi_pass():
+        for _ in range(2):
+            with pytest.raises(LLMProviderError):
+                await metered.complete(MESSAGES)
+    assert db.quotas.refunded == ["advanced_actions"]
+
+
+@pytest.mark.asyncio
+async def test_metered_llm_forwards_generation_options_and_caps_max_tokens(db):
+    provider = FakeProvider(["ok"], usage=TokenUsage(10, 2))
+    metered = llm(provider)
+    assert await metered.complete(MESSAGES, temperature=0.1, max_tokens=200, response_format={"type": "json_object"}) == "ok"
+    assert provider.seen == ("m", 200)
+    assert provider.seen_kwargs == {"temperature": 0.1, "response_format": {"type": "json_object"}}
+    # Caller cannot exceed the model's max_output_tokens ceiling (1000).
+    assert await metered.complete(MESSAGES, max_tokens=5000) == "ok"
+    assert provider.seen == ("m", 1000)
+
+
+@pytest.mark.asyncio
+async def test_prompt_caching_follows_the_catalog_capability_not_the_model_name(db):
+    provider = FakeProvider(["ok"], usage=TokenUsage(10, 2))
+    plain = metering.MeteredLLM(model("claude-lookalike"), "pro", "chat", USER, 1000, provider_factory=lambda: provider)
+    await plain.complete(MESSAGES)
+    assert provider.cache_prompt is False
+
+    flagged = model("any-name", capabilities=("explicit_cache",))
+    cached = metering.MeteredLLM(flagged, "pro", "chat", USER, 1000, provider_factory=lambda: provider)
+    await cached.complete(MESSAGES)
+    assert provider.cache_prompt is True
+
+
+@pytest.mark.asyncio
+async def test_release_refunds_an_unused_unit_exactly_once(db):
+    metered = llm(FakeProvider(["ok"]))
+    await metered.release()
+    await metered.release()
+    assert db.quotas.refunded == ["advanced_actions"]
+
+
+@pytest.mark.asyncio
+async def test_release_keeps_the_unit_once_text_was_produced(db):
+    metered = llm(FakeProvider(["ok"], usage=TokenUsage(10, 2)))
+    assert await metered.complete(MESSAGES) == "ok"
+    await metered.release()
+    assert db.quotas.refunded == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_json_attempt_then_a_successful_retry_is_one_charged_action(db):
+    from app.services.summaries import suggest_video_questions
+
+    class JsonModeUnsupported(FakeProvider):
+        def stream_chat(self, messages, *, response_format=None, **kwargs):
+            if response_format:
+                async def _rejected(_stream):
+                    raise LLMProviderError("unsupported", status_code=400)
+                    yield  # pragma: no cover
+
+                return ChatStream(_rejected)
+            return super().stream_chat(messages, response_format=response_format, **kwargs)
+
+    provider = JsonModeUnsupported(['{"questions":[{"question":"What is gravity?","context":"gravity pulls"}]}'],
+                                   usage=TokenUsage(10, 5))
+    questions = await suggest_video_questions("Physics", [{"text": "In space gravity pulls objects."}], llm=llm(provider))
+    assert questions[0]["question"] == "What is gravity?"
+    assert db.quotas.refunded == []
+
+
+@pytest.mark.asyncio
+async def test_refunds_go_back_to_the_window_the_unit_was_charged_in(monkeypatch, db):
+    seen_now = []
+    quotas = db.quotas
+
+    async def recording_quotas_for(_session, _user_id, now=None):
+        seen_now.append(now)
+        return quotas
+
+    monkeypatch.setattr(metering, "quotas_for", recording_quotas_for)
+    charged = datetime(2026, 3, 10, 23, 59, 59, tzinfo=timezone.utc)
+    metered = metering.MeteredLLM(
+        MODEL, "pro", "chat", USER, 1000, quota_key="advanced_actions", charged_at=charged,
+        provider_factory=lambda: FakeProvider(["ok"]),
+    )
+    await metered.release()
+    assert seen_now == [charged]

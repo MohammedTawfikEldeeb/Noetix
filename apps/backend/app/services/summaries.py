@@ -1,11 +1,14 @@
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing
 import json
 import logging
 import re
 
 from app.schemas.summaries import CreateSummaryRequest
-from app.services.llm.factory import get_llm_provider
 from app.services.language import output_language_instruction
+from app.services.llm.base import LLMClient, LLMProviderError
+from app.services.llm.budget import context_budget, estimate_tokens, truncate_to_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -32,12 +35,18 @@ SUMMARY_STYLE_INSTRUCTIONS = {
 }
 
 
-# One request comfortably holds a transcript up to this size. Longer videos are summarised in
-# parts first (map), then the part notes are summarised together (reduce), so a long lecture
-# gets a real summary instead of an error.
-SINGLE_PASS_LIMIT = 110_000
-PART_SIZE = 60_000
+# Source budgets, in tokens (see app.services.llm.budget). Without a known context window the
+# defaults apply; larger windows scale up to the ceiling. Longer videos are summarised in parts
+# first (map), then the part notes are summarised together (reduce).
+SINGLE_PASS_TOKENS = 27_000
+WEBPAGE_DEFAULT_TOKENS = 30_000
+MIN_SOURCE_TOKENS = 6_000
+MAX_SOURCE_TOKENS = 55_000
+SOURCE_WINDOW_SHARE = 0.75
+PART_TOKENS = 15_000
 MAX_PARTS = 10
+MAX_MAP_CONCURRENCY = 3
+QUESTIONS_SOURCE_TOKENS = 15_000
 
 PART_PROMPT = (
     "You are Noetix, an accurate video learning assistant. You are given one part of a longer video's transcript. "
@@ -55,51 +64,142 @@ def transcript_lines(segments) -> list[str]:
     return [f"[{_timestamp(segment.start_seconds)}] {segment.text}" for segment in segments]
 
 
-def needs_multi_pass(segments) -> bool:
-    return sum(len(line) + 1 for line in transcript_lines(segments)) > SINGLE_PASS_LIMIT
+def single_pass_limit_for(llm: LLMClient | None = None) -> int:
+    """Token budget for a transcript summarised in one call."""
+    return context_budget(
+        llm.context_window if llm else None,
+        share=SOURCE_WINDOW_SHARE, default=SINGLE_PASS_TOKENS, floor=MIN_SOURCE_TOKENS, ceiling=MAX_SOURCE_TOKENS,
+    )
 
 
-def split_into_parts(lines: list[str], size: int = PART_SIZE) -> list[list[str]]:
+def webpage_limit_for(llm: LLMClient | None = None) -> int:
+    """Token budget for a webpage summary."""
+    return context_budget(
+        llm.context_window if llm else None,
+        share=SOURCE_WINDOW_SHARE, default=WEBPAGE_DEFAULT_TOKENS, floor=MIN_SOURCE_TOKENS, ceiling=MAX_SOURCE_TOKENS,
+    )
+
+
+def needs_multi_pass(segments, llm: LLMClient | None = None) -> bool:
+    return estimate_tokens("\n".join(transcript_lines(segments))) > single_pass_limit_for(llm)
+
+
+NO_PAGE_TEXT = "There is no readable page text to summarize."
+PAGE_TOO_LONG = "This webpage is too long to summarize in one request."
+VIDEO_TOO_LONG = "This video is too long to summarize. Try a shorter video."
+
+
+def webpage_source_problem(source_text: str, llm: LLMClient | None = None) -> str | None:
+    """Why this page cannot be summarised, checked before any quota-spending work starts."""
+    if not source_text.strip():
+        return NO_PAGE_TEXT
+    if estimate_tokens(source_text) > webpage_limit_for(llm):
+        return PAGE_TOO_LONG
+    return None
+
+
+def video_transcript_problem(segments, llm: LLMClient | None = None) -> str | None:
+    """Why this transcript cannot be summarised, checked before any quota-spending work starts."""
+    lines = transcript_lines(segments)
+    limit = single_pass_limit_for(llm)
+    if estimate_tokens("\n".join(lines)) > limit and len(split_into_parts(lines, min(PART_TOKENS, limit))) > MAX_PARTS:
+        return VIDEO_TOO_LONG
+    return None
+
+
+def split_into_parts(lines: list[str], size: int = PART_TOKENS) -> list[list[str]]:
+    """Consecutive lines grouped into parts of at most `size` estimated tokens."""
     parts: list[list[str]] = [[]]
-    length = 0
+    used = 0
     for line in lines:
-        if parts[-1] and length + len(line) + 1 > size:
+        line = truncate_to_tokens(line, size)
+        tokens = estimate_tokens(line) + 1
+        if parts[-1] and used + tokens > size:
             parts.append([])
-            length = 0
-        parts[-1].append(line[:size])
-        length += len(line) + 1
+            used = 0
+        parts[-1].append(line)
+        used += tokens
     return parts
 
 
-async def _collect(llm, messages: list[dict[str, str]]) -> str:
-    chunks = [chunk async for chunk in llm.stream_chat(messages)]
-    return "".join(chunks).strip()
-
-
-async def stream_video_summary(request: CreateSummaryRequest, output_language: str | None = None, llm=None) -> AsyncIterator[str]:
-    client = llm or get_llm_provider()
+async def stream_video_summary(
+    request: CreateSummaryRequest,
+    output_language: str | None = None,
+    *,
+    llm: LLMClient,
+    on_stage: Callable[[str], None] | None = None,
+) -> AsyncIterator[str]:
     lines = transcript_lines(request.transcript)
     transcript_text = "\n".join(lines)
     source_label = "Transcript"
-    if len(transcript_text) > SINGLE_PASS_LIMIT:
-        parts = split_into_parts(lines)
-        if len(parts) > MAX_PARTS:
-            raise ValueError("This video is too long to summarize. Try a video under about 10 hours.")
-        notes: list[str] = []
-        for index, part in enumerate(parts, start=1):
-            part_text = "\n".join(part)
-            part_notes = await _collect(client, [
-                {"role": "system", "content": PART_PROMPT},
-                {"role": "user", "content": f"Video title: {request.video_title}\nPart {index} of {len(parts)}\n\nTranscript:\n{part_text}"},
-            ])
-            if not part_notes:
-                raise ValueError("The assistant returned an empty summary for part of this video.")
-            first = part[0].split("]", 1)[0].lstrip("[")
-            last = part[-1].split("]", 1)[0].lstrip("[")
-            notes.append(f"### Part {index} ({first}–{last})\n{part_notes}")
-        transcript_text = "\n\n".join(notes)
-        source_label = "Study notes for each consecutive part of the video (timestamps are from the original transcript)"
+    limit = single_pass_limit_for(llm)
 
+    if estimate_tokens(transcript_text) > limit:
+        parts = split_into_parts(lines, min(PART_TOKENS, limit))
+        if len(parts) > MAX_PARTS:
+            raise ValueError(VIDEO_TOO_LONG)
+
+        async with llm.multi_pass():
+            semaphore = asyncio.Semaphore(MAX_MAP_CONCURRENCY)
+
+            async def summarize_part(index: int, part: list[str]) -> tuple[int, str]:
+                part_text = "\n".join(part)
+                async with semaphore:
+                    part_notes = await llm.complete([
+                        {"role": "system", "content": PART_PROMPT},
+                        {
+                            "role": "user",
+                            "content": f"Video title: {request.video_title}\nPart {index + 1} of {len(parts)}\n\nTranscript:\n{part_text}",
+                        },
+                    ])
+                if not part_notes:
+                    raise ValueError("The assistant returned an empty summary for part of this video.")
+                first = part[0].split("]", 1)[0].lstrip("[")
+                last = part[-1].split("]", 1)[0].lstrip("[")
+                return index, f"### Part {index + 1} ({first}–{last})\n{part_notes}"
+
+            tasks = [asyncio.create_task(summarize_part(index, part)) for index, part in enumerate(parts)]
+            notes: list[str | None] = [None] * len(parts)
+            completed = 0
+            try:
+                for finished in asyncio.as_completed(tasks):
+                    index, note_text = await finished
+                    notes[index] = note_text
+                    completed += 1
+                    if on_stage is not None:
+                        on_stage(f"Reading part {completed} of {len(parts)}…")
+            except BaseException:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
+
+            if on_stage is not None:
+                on_stage("Combining notes into your summary…")
+
+            transcript_text = "\n\n".join(note for note in notes if note is not None)
+            source_label = "Study notes for each consecutive part of the video (timestamps are from the original transcript)"
+            async for text in _stream_final_video_summary(
+                request, transcript_text, source_label, output_language, llm=llm
+            ):
+                yield text
+        return
+
+    async for text in _stream_final_video_summary(
+        request, transcript_text, source_label, output_language, llm=llm
+    ):
+        yield text
+
+
+async def _stream_final_video_summary(
+    request: CreateSummaryRequest,
+    transcript_text: str,
+    source_label: str,
+    output_language: str | None,
+    *,
+    llm: LLMClient,
+) -> AsyncIterator[str]:
     system_prompt = SYSTEM_PROMPT if request.summary_type == "detailed" else (
         "You are Noetix, an accurate video learning assistant. Use only claims supported by the transcript. Never invent names, claims, examples, chapters, or timestamps. "
         "Write in the transcript's language. Use Markdown with a clear structure and concrete wording. "
@@ -109,15 +209,22 @@ async def stream_video_summary(request: CreateSummaryRequest, output_language: s
         {"role": "system", "content": system_prompt + output_language_instruction(output_language)},
         {"role": "user", "content": f"Video title: {request.video_title}\nVideo URL: {request.source_url}\n\n{source_label}:\n{transcript_text}"},
     ]
-    async for text in client.stream_chat(messages):
-        yield text
+    async with aclosing(llm.stream_chat(messages)) as stream:
+        async for text in stream:
+            yield text
 
 
-async def stream_webpage_summary(title: str, url: str, source_text: str, output_language: str | None = None, *, selected: bool = False, llm=None) -> AsyncIterator[str]:
-    if not source_text.strip():
-        raise ValueError("There is no readable page text to summarize.")
-    if len(source_text) > 120_000:
-        raise ValueError("This webpage is too long to summarize in one request.")
+async def stream_webpage_summary(
+    title: str,
+    url: str,
+    source_text: str,
+    output_language: str | None = None,
+    *,
+    selected: bool = False,
+    llm: LLMClient,
+) -> AsyncIterator[str]:
+    if problem := webpage_source_problem(source_text, llm):
+        raise ValueError(problem)
     target = "the selected passage" if selected else "the webpage"
     system = (
         "You are Noetix, an accurate reading assistant. Summarize only the supplied source text. "
@@ -130,15 +237,27 @@ async def stream_webpage_summary(title: str, url: str, source_text: str, output_
         {"role": "system", "content": system},
         {"role": "user", "content": f"Summarize {target}.\nPage title: {title}\nPage URL: {url}\n\nSource text:\n{source_text}"},
     ]
-    async for text in (llm or get_llm_provider()).stream_chat(messages):
-        yield text
+    async with aclosing(llm.stream_chat(messages)) as stream:
+        async for text in stream:
+            yield text
 
 
-async def stream_webpage_summary_style(title: str, url: str, source_text: str, summary_type: str, output_language: str | None = None, *, selected: bool = False, llm=None) -> AsyncIterator[str]:
+async def stream_webpage_summary_style(
+    title: str,
+    url: str,
+    source_text: str,
+    summary_type: str,
+    output_language: str | None = None,
+    *,
+    selected: bool = False,
+    llm: LLMClient,
+) -> AsyncIterator[str]:
     if summary_type == "detailed":
-        async for text in stream_webpage_summary(title, url, source_text, output_language, selected=selected):
+        async for text in stream_webpage_summary(title, url, source_text, output_language, selected=selected, llm=llm):
             yield text
         return
+    if problem := webpage_source_problem(source_text, llm):
+        raise ValueError(problem)
     style = SUMMARY_STYLE_INSTRUCTIONS[summary_type]
     target = "the selected passage" if selected else "the webpage"
     system = (
@@ -151,18 +270,24 @@ async def stream_webpage_summary_style(title: str, url: str, source_text: str, s
         {"role": "system", "content": system},
         {"role": "user", "content": f"Summarize {target}.\nPage title: {title}\nPage URL: {url}\n\nSource text:\n{source_text}"},
     ]
-    async for text in (llm or get_llm_provider()).stream_chat(messages):
-        yield text
+    async with aclosing(llm.stream_chat(messages)) as stream:
+        async for text in stream:
+            yield text
 
 
-async def suggest_video_questions(video_title: str, transcript: list[dict[str, object]], output_language: str | None = None, llm=None) -> list[dict[str, str]]:
+async def suggest_video_questions(
+    video_title: str,
+    transcript: list[dict[str, object]],
+    output_language: str | None = None,
+    *,
+    llm: LLMClient,
+) -> list[dict[str, str]]:
     transcript_text = "\n".join(str(segment.get("text", "")).strip() for segment in transcript if segment.get("text"))
     if not transcript_text.strip():
         transcript_text = video_title or "Video Content"
 
     # Truncate overly long transcripts gracefully instead of failing
-    if len(transcript_text) > 60_000:
-        transcript_text = transcript_text[:60_000]
+    transcript_text = truncate_to_tokens(transcript_text, QUESTIONS_SOURCE_TOKENS)
 
     messages = [
         {
@@ -186,14 +311,28 @@ async def suggest_video_questions(video_title: str, transcript: list[dict[str, o
             "content": f"Video title: {video_title}\n\nTranscript:\n{transcript_text}",
         },
     ]
-    response_parts: list[str] = []
-    try:
-        async for part in (llm or get_llm_provider()).stream_chat(messages):
-            response_parts.append(part)
-    except Exception as exc:
-        logger.warning("summaries.questions_stream_failed", extra={"error": str(exc)})
-
-    response_text = "".join(response_parts).strip()
+    response_text = ""
+    # One billed action: a failed JSON-mode attempt followed by a successful retry must not
+    # refund the unit the retry then uses.
+    async with llm.multi_pass():
+        try:
+            response_text = await llm.complete(
+                messages,
+                temperature=0.2,
+                max_tokens=600,
+                response_format={"type": "json_object"},
+            )
+        except LLMProviderError as exc:
+            if exc.status_code in (400, 422):
+                # Some models do not support response_format=json_object; retry once without it.
+                try:
+                    response_text = await llm.complete(messages, temperature=0.2, max_tokens=600)
+                except Exception as retry_exc:
+                    logger.warning("summaries.questions_complete_failed", extra={"error": str(retry_exc)})
+            else:
+                logger.warning("summaries.questions_complete_failed", extra={"error": str(exc)})
+        except Exception as exc:
+            logger.warning("summaries.questions_complete_failed", extra={"error": str(exc)})
 
     # Strip thinking tags (common in OSS / reasoning models)
     response_text = re.sub(r"<think>.*?</think>", "", response_text, flags=re.DOTALL).strip()
