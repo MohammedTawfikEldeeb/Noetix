@@ -29,11 +29,17 @@ class TranscriptProviderError(Exception):
         self.retryable = retryable
 
 
+def normalize_language_code(language: str | None) -> str:
+    """Normalize a caption language tag for cache keys and comparisons."""
+    return language.strip().replace("_", "-").lower()[:35] if language else ""
+
+
 async def get_youtube_transcript(video_id: str, language: str | None = None) -> dict[str, object]:
     headers = {"Authorization": f"Bearer {settings.freetranscript_api_key}"} if settings.freetranscript_api_key else {}
     params = {"video_url": video_id}
-    if language:
-        params["lang"] = language
+    cleaned_language = language.strip() if language else None
+    if cleaned_language:
+        params["lang"] = cleaned_language
     try:
         client = shared_client("transcripts", timeout=PROVIDER_TIMEOUT)
         response = await client.get("https://api.freetranscriptapi.com/v1/transcript", params=params, headers=headers)
@@ -81,20 +87,41 @@ def transcript_source_hash(segments: list[dict[str, object]] | list[object]) -> 
 
 async def read_cached_transcript(video_id: str, language: str | None = None, *, allow_stale: bool = False) -> dict[str, object] | None:
     """The shared copy of a transcript, or None. Never raises: the cache is an optimisation."""
+    lang_key = normalize_language_code(language)
+    keys = [lang_key] if not lang_key else [lang_key, ""]
     try:
         async with get_system_session() as session:
-            row = await session.get(YoutubeTranscriptCache, (video_id, language or ""))
+            rows = list((await session.scalars(
+                select(YoutubeTranscriptCache).where(
+                    YoutubeTranscriptCache.video_id == video_id,
+                    YoutubeTranscriptCache.language_key.in_(keys),
+                )
+            )).all())
     except Exception:
         logger.warning("transcripts.cache_read_failed", exc_info=True)
         return None
-    if row is None or (not allow_stale and datetime.now(UTC) - row.fetched_at > CACHE_MAX_AGE):
+    now = datetime.now(UTC)
+    eligible = [candidate for candidate in rows if allow_stale or now - candidate.fetched_at <= CACHE_MAX_AGE]
+    row = next((candidate for candidate in eligible if candidate.language_key == lang_key), None)
+    if row is None and lang_key:
+        # Reuse a default ('') entry when its detected caption language matches what was requested.
+        row = next(
+            (
+                candidate
+                for candidate in eligible
+                if candidate.language_key == "" and normalize_language_code(candidate.language) == lang_key
+            ),
+            None,
+        )
+    if row is None:
         return None
     return {"title": row.title, "language": row.language, "segments": list(row.segments), "source_hash": row.source_hash}
 
 
 async def _store_cached_transcript(video_id: str, language: str | None, data: dict[str, object]) -> None:
     values = {
-        "video_id": video_id, "language_key": language or "",
+        "video_id": video_id,
+        "language_key": normalize_language_code(language),
         "title": str(data.get("title") or "")[:500] or None,
         "language": str(data["language"])[:35] if data.get("language") else None,
         "segments": data["segments"], "source_hash": data["source_hash"], "fetched_at": datetime.now(UTC),
@@ -127,7 +154,7 @@ async def load_youtube_transcript(
     cached = await read_cached_transcript(video_id, language)
     if cached:
         return cached
-    key = (video_id, language or "")
+    key = (video_id, normalize_language_code(language))
     task = _in_flight.get(key)
     if task is None:
         if before_fetch is not None:

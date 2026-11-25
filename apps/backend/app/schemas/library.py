@@ -1,11 +1,19 @@
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
+
+
+def non_blank(value: str) -> str:
+    """Strip surrounding whitespace and reject blank-only strings."""
+    stripped = value.strip()
+    if not stripped:
+        raise ValueError("Value must not be blank.")
+    return stripped
 
 
 class NoteCreate(BaseModel):
-    body: str = Field(min_length=1, max_length=20_000)
+    body: Annotated[str, Field(min_length=1, max_length=20_000), AfterValidator(non_blank)]
     start_seconds: float | None = Field(default=None, ge=0)
     source_text: str | None = Field(default=None, max_length=20_000)
     instruction: str | None = Field(default=None, max_length=2_000)
@@ -17,11 +25,11 @@ class NoteDraftCreate(BaseModel):
 
 
 class NoteUpdate(BaseModel):
-    body: str = Field(min_length=1, max_length=20_000)
+    body: Annotated[str, Field(min_length=1, max_length=20_000), AfterValidator(non_blank)]
 
 
 class HighlightCreate(BaseModel):
-    selected_text: str = Field(min_length=1, max_length=20_000)
+    selected_text: Annotated[str, Field(min_length=1, max_length=20_000), AfterValidator(non_blank)]
     color: Literal["blue", "yellow", "green", "pink"] = "yellow"
     anchor_data: dict[str, str] | None = None
 
@@ -41,13 +49,13 @@ class HighlightCreate(BaseModel):
 
 class WebPageCreate(BaseModel):
     url: str = Field(min_length=8, max_length=4_000)
-    title: str = Field(min_length=1, max_length=500)
-    extracted_text: str = Field(min_length=1, max_length=160_000)
+    title: Annotated[str, Field(min_length=1, max_length=500), AfterValidator(non_blank)]
+    extracted_text: Annotated[str, Field(min_length=1, max_length=160_000), AfterValidator(non_blank)]
 
 
 class WebPageSummaryCreate(BaseModel):
     content_id: UUID
-    selection_text: str | None = Field(default=None, min_length=1, max_length=20_000)
+    selection_text: Annotated[str, Field(min_length=1, max_length=20_000), AfterValidator(non_blank)] | None = None
     # No "transcript": that style breaks a summary into timestamped segments,
     # which a webpage does not have.
     summary_type: Literal["quick", "detailed"] | None = None
@@ -62,7 +70,7 @@ class WebPageNoteDraftCreate(BaseModel):
 
 class ChatMessageCreate(BaseModel):
     conversation_id: UUID | None = None
-    body: str = Field(min_length=1, max_length=12_000)
+    body: Annotated[str, Field(min_length=1, max_length=12_000), AfterValidator(non_blank)]
 
 
 class ContentSummary(BaseModel):

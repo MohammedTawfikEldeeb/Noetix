@@ -1,18 +1,21 @@
-from pydantic import BaseModel, Field, HttpUrl, model_validator
+from typing import Annotated
 
+from pydantic import AfterValidator, BaseModel, Field, HttpUrl, model_validator
+
+from app.schemas.library import non_blank
 
 MAX_TRANSCRIPT_CHARS = 2_000_000
 
 
 class ImportedSegment(BaseModel):
-    text: str = Field(min_length=1, max_length=20_000)
+    text: Annotated[str, Field(min_length=1, max_length=20_000), AfterValidator(non_blank)]
     start_seconds: float = Field(ge=0)
     duration_seconds: float | None = Field(default=None, ge=0)
 
 
 class ImportContentRequest(BaseModel):
     source_url: HttpUrl
-    title: str = Field(min_length=1, max_length=500)
+    title: Annotated[str, Field(min_length=1, max_length=500), AfterValidator(non_blank)]
     author: str | None = Field(default=None, max_length=255)
     language: str | None = Field(default=None, max_length=35)
     transcript: list[ImportedSegment] = Field(min_length=1, max_length=5000)

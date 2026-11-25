@@ -12,12 +12,20 @@ from app.db.session import get_system_session, get_user_session
 from app.schemas.errors import error_payload
 from app.services.billing.quotas import quotas_for
 from app.services.content_store import save_transcript, transcript_for_content, upsert_youtube_content
-from app.services.transcripts import TranscriptProviderError, load_youtube_transcript
+from app.services.transcripts import TranscriptProviderError, load_youtube_transcript, normalize_language_code
 from app.utils.sse import sse_event
 
 router = APIRouter(prefix="/transcripts", tags=["transcripts"])
 
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+
+def _lang_matches(stored: str | None, requested: str | None) -> bool:
+    if requested is None:
+        return True
+    if not stored:
+        return False
+    return normalize_language_code(stored) == normalize_language_code(requested)
 
 
 def _stream_events(title: str, language: str | None, segments: list[dict[str, object]], content_id: UUID | None):
@@ -45,29 +53,49 @@ def _failed_events(error: TranscriptProviderError):
     return events()
 
 
-async def _stored_transcript(user: AuthenticatedUser, video_id: str) -> tuple[dict[str, object], UUID] | None:
+async def _check_user_transcript(
+    user: AuthenticatedUser,
+    video_id: str,
+    lang: str | None,
+) -> tuple[dict[str, object], UUID] | None:
+    """Return a user's stored transcript when it matches `lang`, else verify quota before fetching.
+
+    Switching languages on an already-saved video does not check or spend another transcript unit.
+    """
     async with get_user_session(user.id) as db:
         content = await db.scalar(select(ContentItem).where(
             ContentItem.user_id == user.id,
             ContentItem.source_type == "youtube",
             ContentItem.source_id == video_id,
         ))
-        if content is None:
-            return None
-        transcript, stored_segments = await transcript_for_content(db, content.id, user.id)
-        if transcript is None or not stored_segments:
-            return None
-        return {
-            "title": content.title,
-            "language": transcript.language,
-            "segments": [
-                {"text": row.text, "start_seconds": row.start_seconds, "duration_seconds": row.duration_seconds}
-                for row in stored_segments
-            ],
-        }, content.id
+        if content is not None:
+            transcript, stored_segments = await transcript_for_content(db, content.id, user.id)
+            if transcript is not None and stored_segments:
+                if _lang_matches(transcript.language, lang):
+                    return {
+                        "title": content.title,
+                        "language": transcript.language,
+                        "segments": [
+                            {"text": row.text, "start_seconds": row.start_seconds, "duration_seconds": row.duration_seconds}
+                            for row in stored_segments
+                        ],
+                    }, content.id
+                return None
+        # Refuse before any provider call when the plan has no transcripts left. Re-reading a
+        # transcript the user already loaded (above) is free, so revisiting never costs twice.
+        await (await quotas_for(db, user.id)).check("transcripts")
+        return None
 
 
-async def _save_for_user(user: AuthenticatedUser, video_id: str, title: str, language: str | None, segments: list[dict[str, object]]) -> UUID:
+async def _save_for_user(
+    user: AuthenticatedUser,
+    video_id: str,
+    title: str,
+    language: str | None,
+    segments: list[dict[str, object]],
+    *,
+    requested_lang: str | None = None,
+) -> UUID:
     """Charge one transcript and save it to the user's library, atomically and at most once.
 
     The per-(user, video) advisory lock serialises two tabs opening the same new video: the
@@ -80,11 +108,15 @@ async def _save_for_user(user: AuthenticatedUser, video_id: str, title: str, lan
         existing = await db.scalar(select(ContentItem).where(
             ContentItem.user_id == user.id, ContentItem.source_type == "youtube", ContentItem.source_id == video_id,
         ))
+        has_stored = False
         if existing is not None:
             transcript, stored = await transcript_for_content(db, existing.id, user.id)
             if transcript is not None and stored:
-                return existing.id
-        await (await quotas_for(db, user.id)).consume("transcripts")
+                has_stored = True
+                if _lang_matches(transcript.language, requested_lang):
+                    return existing.id
+        if not has_stored:
+            await (await quotas_for(db, user.id)).consume("transcripts")
         content_id = await upsert_youtube_content(db, user.id, video_id, title=title)
         await save_transcript(db, user_id=user.id, content_id=content_id, language=language, provider="freetranscript", segments=segments)
         return content_id
@@ -103,17 +135,13 @@ async def get_youtube_transcript_stream(
         raise HTTPException(status_code=422, detail="Invalid language code.")
 
     if user:
-        stored = await _stored_transcript(user, video_id)
+        stored = await _check_user_transcript(user, video_id, lang)
         if stored is not None:
             data, content_id = stored
             return StreamingResponse(
                 _stream_events(str(data["title"]), data["language"], list(data["segments"]), content_id),
                 media_type="text/event-stream", headers=SSE_HEADERS,
             )
-        # Refuse before any provider call when the plan has no transcripts left. Re-reading a
-        # transcript the user already loaded (above) is free, so revisiting never costs twice.
-        async with get_user_session(user.id) as db:
-            await (await quotas_for(db, user.id)).check("transcripts")
     else:
         # A guest's one try: the first video this IP opens, and only that one, even when another
         # video's transcript is already cached.
@@ -122,10 +150,10 @@ async def get_youtube_transcript_stream(
     try:
         data = await load_youtube_transcript(video_id, lang)
     except TranscriptProviderError as error:
-        return StreamingResponse(_failed_events(error), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+        return StreamingResponse(_failed_events(error), media_type="text/event-stream", headers=SSE_HEADERS)
 
     title = str(data.get("title") or "YouTube video")[:500]
     language = str(data.get("language"))[:35] if data.get("language") else lang
     segments = list(data["segments"])
-    content_id = await _save_for_user(user, video_id, title, language, segments) if user else None
+    content_id = await _save_for_user(user, video_id, title, language, segments, requested_lang=lang) if user else None
     return StreamingResponse(_stream_events(title, language, segments, content_id), media_type="text/event-stream", headers=SSE_HEADERS)
