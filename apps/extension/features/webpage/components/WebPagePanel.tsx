@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, FileText, Highlighter, MessageCircle, RefreshCw, Send, StickyNote, WandSparkles, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Check, Copy, Edit3, PenLine, Plus } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Download, FileText, Highlighter, MessageCircle, RefreshCw, Send, StickyNote, WandSparkles, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Check, Plus, ChevronDown } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { openSignIn } from '../../auth/services/web-app';
 import { signInRequiredError, spendGuestUse } from '../../auth/guest/guest-limits';
 import { draftGuestWebpageNote, streamGuestChat, streamGuestWebpageSummary } from '../../auth/guest/guest.api';
 import { ChatMessageRow, ChatThinkingRow } from '../../chat/components/ChatMessage';
+import { ChatStarterList, PAGE_STARTERS } from '../../chat/components/ChatStarters';
+import { AskAnything } from '../../chat/components/AskAnything';
 import * as chatApi from '../../chat/services/chat.api';
 import type { ChatMessageItem } from '../../chat/types/chat.types';
 import { cacheInBackground, patchContentUserData, readContentCache } from '../../content/cache/content-cache.client';
@@ -15,8 +17,8 @@ import type { Highlight, TextAnchor } from '../../highlights/types/highlight.typ
 import { isSameHighlightTarget } from '../../highlights/utils/highlight.utils';
 import * as notesApi from '../../notes/services/notes.api';
 import type { Note } from '../../notes/types/note.types';
+import { NoteCard } from '../../notes/components/NoteCard';
 import { SummaryResponseCard } from '../../summaries/components/SummaryResponse';
-import { renderInlineMarkdown } from '../../summaries/utils/summary-parser';
 import { streamWebpageSummary } from '../../summaries/services/summary.api';
 import { latestConversation } from '../../content/cache/content-cache.selectors';
 import { ExportDialog } from '../../exports/components/ExportDialog';
@@ -31,7 +33,8 @@ import { isLocalId, localId, type GuestPageMutation } from '../guest/guest-page.
 import { extractActivePage, followPageSelection, hasSiteAccess, restorePageHighlights, SiteAccessError, TextCaptureError } from '../services/page-agent.client';
 import { subscribeWebpageEvents } from '../services/webpage-events';
 import type { WebPage } from '../types/webpage.types';
-import { PanelFooter } from '../../../shared/components/PanelFooter';
+import { SourceHeader } from '../../../shared/components/SourceHeader';
+import { StartState } from '../../../shared/components/StartState';
 import { errorMessage } from '../../../shared/utils/guards';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
 import { UpgradeDialog } from '../../models/components/UpgradeDialog';
@@ -47,138 +50,6 @@ type WebData = WebpageContent;
 
 const TABS: Tab[] = ['Summary', 'Highlights', 'Notes', 'Chat'];
 const ICON = { Highlights: Highlighter, Summary: FileText, Notes: StickyNote, Chat: MessageCircle };
-
-/** The empty chat's openers. `marked` is the part of the title drawn as highlighted. */
-const CHAT_STARTERS = [
-  { color: 'yellow', lead: 'Find the', marked: 'main argument', hint: 'What the page claims, and why it matters', prompt: 'What is the main argument and why does it matter?' },
-  { color: 'green', lead: 'Pull out the', marked: 'takeaways', hint: 'Key concepts you can put to use', prompt: 'Break down the key concepts and practical takeaways.' },
-  { color: 'blue', lead: 'Untangle the', marked: 'hardest part', hint: 'The most complex idea, in simple words', prompt: 'Explain the most complex part of this page simply.' },
-] as const;
-
-function WebPageNoteCard({
-  note,
-  onEdit,
-  onDelete,
-}: {
-  note: Note;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  const [copied, setCopied] = useState(false);
-  const isArabic = containsArabic(note.body);
-  const isAiNote = note.body.includes('**Main idea:**') || note.body.includes('**Useful detail:**') || /^\*\*.*?\*\*/.test(note.body);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(note.body);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch { /* Ignore */ }
-  };
-
-  // A passage saved without any comment is the note itself: shown in full, not as a clipped source.
-  const isPassageOnly = note.body.trim() === note.source_text?.trim();
-  const [expanded, setExpanded] = useState(false);
-  const isLongPassage = isPassageOnly && (note.body.length > 420 || note.body.split('\n').length > 8);
-  const paragraphs = isPassageOnly ? [] : note.body.split(/\n\s*\n/).filter((p) => p.trim());
-
-  return (
-    <article
-      className="webpage-card note-item-card"
-      dir={isArabic ? 'rtl' : 'ltr'}
-      lang={isArabic ? 'ar' : undefined}
-    >
-      <div className="note-card-topbar">
-        <div className="note-card-badge-wrap">
-          {isAiNote ? (
-            <span className="note-type-badge ai">
-              <WandSparkles size={11} />
-              <span>AI Note</span>
-            </span>
-          ) : (
-            <span className="note-type-badge manual">
-              {isPassageOnly ? <Quote size={11} /> : <StickyNote size={11} />}
-              <span>{isPassageOnly ? 'Passage' : 'Note'}</span>
-            </span>
-          )}
-          <span className="note-saved-pill">
-            <Check size={10} />
-            <span>Saved</span>
-          </span>
-        </div>
-        <div className="note-card-quick-actions">
-          <button
-            type="button"
-            className="note-icon-btn"
-            title="Edit note"
-            onClick={onEdit}
-          >
-            <Edit3 size={12} />
-          </button>
-          <button
-            type="button"
-            className="note-icon-btn is-delete"
-            title="Delete note"
-            onClick={onDelete}
-          >
-            <Trash2 size={12} />
-          </button>
-        </div>
-      </div>
-
-      {isPassageOnly && (
-        <div>
-          <div className={`note-passage${isLongPassage && !expanded ? ' is-clamped' : ''}`}>
-            {note.body.split(/\r?\n/).filter((line) => line.trim()).map((line, idx) => <p key={idx}><mark>{line.trim()}</mark></p>)}
-          </div>
-          {isLongPassage && (
-            <button type="button" className="note-passage-toggle" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-              {expanded ? 'Show less' : 'Show all'}
-            </button>
-          )}
-        </div>
-      )}
-
-      <div className="note-card-body-content">
-        {paragraphs.map((p, idx) => (
-          <p key={idx} className="note-paragraph">
-            {renderInlineMarkdown(p.trim(), `note-${note.id}-${idx}`)}
-          </p>
-        ))}
-      </div>
-
-      {note.source_text && !isPassageOnly && (
-        <div className="note-card-source-passage">
-          <div className="source-passage-header">
-            <Quote size={10} />
-            <span>SOURCE PASSAGE</span>
-          </div>
-          <p className="source-passage-text">“{note.source_text}”</p>
-        </div>
-      )}
-
-      <div className="note-card-footer">
-        <button
-          type="button"
-          className={`note-footer-action ${copied ? 'is-copied' : ''}`}
-          onClick={handleCopy}
-        >
-          {copied ? (
-            <>
-              <Check size={11} />
-              <span>Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy size={11} />
-              <span>Copy</span>
-            </>
-          )}
-        </button>
-      </div>
-    </article>
-  );
-}
 
 export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryType }: { page: Pick<WebPage, 'url' | 'title'>; session: Session | null; apiBase: string; outputLanguage: string; summaryType: string }) {
   const [exportRequest, setExportRequest] = useState<{ scope: ExportScope; destination?: ExportDestination; name?: string } | null>(null);
@@ -204,7 +75,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteComposer, setNoteComposer] = useState(false);
   const [noteSource, setNoteSource] = useState('');
-  const [noteMode, setNoteMode] = useState<'ai' | 'manual'>('manual');
   const [noteInstruction, setNoteInstruction] = useState('');
   const [noteDraftBusy, setNoteDraftBusy] = useState(false);
   const [noteDraftError, setNoteDraftError] = useState('');
@@ -429,7 +299,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         if (message.actionId) processedActionIds.current.add(message.actionId);
         setSelectedText(message.selectedText); setAnchor(message.anchorData || null);
         if (message.action === 'summary') { void summarizeSelection(message.selectedText); }
-        else if (message.action === 'note') { setNoteSource(message.selectedText); setNoteBody(''); setNoteMode(session ? 'ai' : 'manual'); setNoteComposer(true); setTab('Notes'); }
+        else if (message.action === 'note') { setNoteSource(message.selectedText); setNoteBody(''); setNoteComposer(true); setTab('Notes'); }
         else if (message.action === 'chat') { setChatPrompt(''); setTab('Chat'); }
         else if (message.action === 'highlight' && message.color) void saveHighlight(message.selectedText, message.color, message.anchorData || null);
       }
@@ -448,7 +318,14 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     return followPageSelection(pageUrl, setNoteSource);
   }, [tab, noteComposer, editingNoteId, pageUrl]);
 
-  useEffect(() => { setNoteDraftError(''); }, [noteComposer, noteMode]);
+  useEffect(() => { setNoteDraftError(''); }, [noteComposer]);
+
+  function closeNoteComposer() {
+    setNoteComposer(false);
+    setEditingNoteId(null);
+    setNoteBody('');
+    setNoteSource('');
+  }
 
   async function refreshPage(options: { resetSummary?: boolean } = {}) {
     if (!session || !data) return null;
@@ -759,7 +636,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     if (action.actionId) processedActionIds.current.add(action.actionId);
     setSelectedText(text); setAnchor(action.anchorData || null);
     if (action.action === 'summary') void summarizeSelection(text);
-    else if (action.action === 'note') { setNoteSource(text); setNoteBody(''); setNoteMode(session ? 'ai' : 'manual'); setNoteComposer(true); setTab('Notes'); }
+    else if (action.action === 'note') { setNoteSource(text); setNoteBody(''); setNoteComposer(true); setTab('Notes'); }
     else if (action.action === 'chat') { setChatPrompt(''); setTab('Chat'); }
     else if (action.action === 'highlight' && action.color) void saveHighlight(text, action.color, action.anchorData || null);
   }, [data?.id, data?.page_id, session, deferredAction]);
@@ -789,7 +666,9 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   const canChat = session ? Boolean(data?.id) : Boolean(data?.page_id);
   return <main className="shell webpage-shell">
     <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save webpage data'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
-    <section className="webpage-heading"><span className="webpage-domain">{new URL(page.url).hostname.replace(/^www\./, '')}</span><h1>{data?.title || page.title}</h1><p>{status || 'Select text on this page to highlight it, summarize it, take a note, or ask Noetix.'}</p><UpgradeNotice error={aiError} signedIn={Boolean(session)}/>{!enabled && busy && <span className="webpage-connect-state"><i className="button-spinner"/> Preparing this page…</span>}</section>
+    <SourceHeader origin={new URL(page.url).hostname.replace(/^www\./, '')} title={data?.title || page.title}>
+      <p>{status || 'Select text on this page to highlight it, summarize it, take a note, or ask Noetix.'}</p><UpgradeNotice error={aiError} signedIn={Boolean(session)}/>{!enabled && busy && <span className="webpage-connect-state"><i className="button-spinner"/> Preparing this page…</span>}
+    </SourceHeader>
     {enabled && <nav className="tabs webpage-tabs" aria-label="Webpage workspace">{TABS.map((item) => { const ItemIcon = ICON[item]; return <button key={item} className={tab === item ? 'tab active' : 'tab'} onClick={() => setTab(item)}><ItemIcon size={14}/>{item}</button>; })}</nav>}
     {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
     {permissionDenied && <div className="status-card"><span className="status-dot"/>Grant site access in Chrome’s extension settings, then try again.</div>}
@@ -800,57 +679,18 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
             <button type="button" className="export-open-button" onClick={() => openExport('summary')}><Download size={13}/>Export</button>
           </div>
         )}
-        {!(summary || summaryDraft) && (
+        {!(summary || summaryDraft) && !selectionSummaries.length && (
           textCaptureFailed ? (
-            <div className="summary-empty-state is-capture-failed" role="status">
-              <div className="summary-empty-eyebrow">PAGE INSIGHTS</div>
-              <div className="summary-capture-icon" aria-hidden="true">
-                <Highlighter size={24} />
-              </div>
-              <h2 className="summary-empty-title">Couldn’t capture page text</h2>
-              <p className="summary-empty-desc">
-                We couldn’t capture text from this website automatically. Try highlighting the text you want on the page and clicking <strong>Summarize</strong>.
-              </p>
-              <button
-                type="button"
-                className="summary-retry-btn"
-                onClick={() => void activate(true)}
-                disabled={busy}
-              >
-                <RefreshCw size={13} />
-                {busy ? 'Checking page…' : 'Try again'}
-              </button>
-            </div>
+            <StartState title={<>Point us to the <mark>text</mark></>} action={<button type="button" className="primary-action" onClick={() => void activate(true)} disabled={busy}><RefreshCw size={13}/>{busy ? 'Checking page…' : 'Try again'}</button>}>
+              We couldn’t read this website automatically. Select the text you want on the page and press <strong>Summarize</strong>.
+            </StartState>
           ) : (
-            <div className="summary-empty-state">
-              <div className="summary-empty-eyebrow">PAGE INSIGHTS</div>
-              <button
-                type="button"
-                className="summary-hero-icon"
-                onClick={() => void runSummary(undefined, false)}
-                disabled={summaryBusy || (busy && !(session ? data?.id : data?.page_id))}
-                aria-label="Summarize page"
-                title="Summarize page"
-              >
-                {summaryBusy ? <span className="button-spinner" /> : <WandSparkles size={26} />}
-              </button>
-              <h2 className="summary-empty-title">Summary</h2>
-              <p className="summary-empty-desc">
-                {session
-                  ? 'Click the icon to generate an AI summary of this page when you’re ready.'
-                  : 'Your first summary is free. Sign in for more.'}
-              </p>
-              <button
-                type="button"
-                className="primary-action summary-empty-cta"
-                onClick={() => void runSummary(undefined, false)}
-                disabled={summaryBusy || (busy && !(session ? data?.id : data?.page_id))}
-              >
-                {summaryBusy
-                  ? <><span className="button-spinner" />Summarizing…</>
-                  : <><WandSparkles size={14} />Summarize page</>}
-              </button>
-            </div>
+            <StartState busy={summaryBusy} title={<>Get the <mark>point</mark> of this page</>} action={
+              <button type="button" className="primary-action summary-empty-cta" onClick={() => void runSummary(undefined, false)} disabled={summaryBusy || (busy && !(session ? data?.id : data?.page_id))}>
+                {summaryBusy ? <><span className="button-spinner"/>Summarizing…</> : <><WandSparkles size={14}/>Summarize page</>}
+              </button>}>
+              {session ? 'An overview and the takeaways, from this page’s own text.' : 'Your first summary is free. Sign in for more.'}
+            </StartState>
           )
         )}
 
@@ -873,18 +713,16 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
             onDelete={() => removeSelectionSummary(item.id)}
           />
         ))}
+        {!summaryBusy && Boolean(summary || selectionSummaries.some((item) => item.text)) && <AskAnything language={outputLanguage} sample={summary || selectionSummaries.map((item) => item.text).join(' ')} onOpen={() => setTab('Chat')}/>}
         <div ref={summaryBottomRef} />
       </div>}
-      {tab === 'Highlights' && <div className="webpage-workspace"><div className="summary-heading"><div><div className="eyebrow">SAVED PASSAGES</div><h2>Highlights <small>{highlights.length}</small></h2></div><button type="button" className="export-open-button" disabled={!highlights.length} onClick={() => openExport('highlights')}><Download size={13}/>Export</button></div>{highlights.length ? highlights.map((item) => <article className={`webpage-card highlight-card ${item.color}`} key={item.id}><span className="webpage-highlight-quote" dir={containsArabic(item.selected_text) ? 'rtl' : 'ltr'}>“{item.selected_text}”</span><button title="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button></article>) : <div className="empty"><Highlighter size={22}/><h2>No highlights yet</h2><p>Select a passage on the webpage and choose a highlight color.</p></div>}</div>}
+      {tab === 'Highlights' && <div className="webpage-workspace"><div className="summary-heading"><h2>Highlights <small>{highlights.length}</small></h2><button type="button" className="export-open-button" disabled={!highlights.length} onClick={() => openExport('highlights')}><Download size={13}/>Export</button></div>{highlights.length ? highlights.map((item, index) => <article className={`webpage-card highlight-card ${item.color}`} style={{ '--i': Math.min(index, 6) } as CSSProperties} key={item.id}><span className="webpage-highlight-quote" dir={containsArabic(item.selected_text) ? 'rtl' : 'ltr'}><mark>{item.selected_text}</mark></span><button title="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button></article>) : <StartState title={<>Mark what’s <mark>worth keeping</mark></>}>Select a passage on the page, press <strong>Highlight</strong> and pick a color.</StartState>}</div>}
       {tab === 'Notes' && (
         <div className="webpage-workspace webpage-notes-workspace">
           <div className="summary-heading">
-            <div>
-              <div className="eyebrow">YOUR THOUGHTS</div>
-              <h2>
-                Notes {notes.length > 0 && <small>{notes.length}</small>}
-              </h2>
-            </div>
+            <h2>
+              Notes {notes.length > 0 && <small>{notes.length}</small>}
+            </h2>
             <div className="webpage-heading-actions">
             <button type="button" className="export-open-button" disabled={!notes.some((note) => note.body.trim())} onClick={() => openExport('notes')}><Download size={13}/>Export</button>
             {!noteComposer && (
@@ -895,7 +733,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
                   setNoteSource('');
                   setNoteBody('');
                   setNoteInstruction('');
-                  setNoteMode('manual');
                   setNoteComposer(true);
                 }}
               >
@@ -907,163 +744,68 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
           </div>
 
           {noteComposer && (
-            <section className="webpage-card webpage-note-composer">
-              <div className="note-composer-header">
-                <span className="note-kicker">{editingNoteId ? 'EDITING NOTE' : 'NEW NOTE'}</span>
-                <button
-                  type="button"
-                  className="note-icon-btn"
-                  onClick={() => {
-                    setNoteComposer(false);
-                    setEditingNoteId(null);
-                    setNoteBody('');
-                    setNoteSource('');
-                  }}
-                  title="Close"
-                >
-                  <X size={13} />
-                </button>
+            <section className="note-composer note-composer-compact">
+              <div className="note-composer-heading">
+                <div><h2>{editingNoteId ? 'Edit note' : 'New note'}</h2></div>
+                <button type="button" className="note-icon-btn" onClick={closeNoteComposer} title="Close" aria-label="Close"><X size={13} /></button>
               </div>
-
-              {!editingNoteId && (
-                <div className="note-mode-switch">
-                  <button
-                    type="button"
-                    className={noteMode === 'ai' ? 'active' : ''}
-                    onClick={() => setNoteMode('ai')}
-                  >
-                    <WandSparkles size={13} />
-                    <span>Draft with AI</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={noteMode === 'manual' ? 'active' : ''}
-                    onClick={() => setNoteMode('manual')}
-                  >
-                    <PenLine size={13} />
-                    <span>Write manually</span>
-                  </button>
-                </div>
-              )}
 
               {noteSource && (
                 <div className="note-source-quote-box">
                   <div className="note-source-quote-header">
                     <Quote size={10} className="quote-icon" />
-                    <span>REFERENCED PASSAGE</span>
+                    <span>Selected passage</span>
                     {!editingNoteId && (
-                      <button type="button" className="note-icon-btn note-source-remove" title="Remove passage" aria-label="Remove passage" onClick={() => setNoteSource('')}>
-                        <X size={11} />
-                      </button>
+                      <button type="button" className="note-icon-btn note-source-remove" title="Remove passage" aria-label="Remove passage" onClick={() => setNoteSource('')}><X size={11} /></button>
                     )}
                   </div>
-                  <p className="note-source-quote-text">“{noteSource}”</p>
+                  <p className="note-source-quote-text" dir="auto">“{noteSource}”</p>
                 </div>
               )}
 
-              {noteMode === 'ai' && !editingNoteId ? (
-                <div className="note-ai-box">
-                  <div className="note-ai-banner">
-                    <Sparkles size={14} />
-                    <div>
-                      <strong>AI Study Note</strong>
-                      <p>Synthesizes core concepts, key mechanisms, and practical takeaways.</p>
-                    </div>
+              {!editingNoteId && (
+                <>
+                  <details className="note-instruction-disclosure">
+                    <summary><span><WandSparkles size={12} />AI instruction</span><span>Optional<ChevronDown size={12} /></span></summary>
+                    <textarea value={noteInstruction} onChange={(event) => setNoteInstruction(event.target.value)} placeholder="What should the note focus on?" rows={2} maxLength={1000} />
+                  </details>
+                  <div className="note-ai-row">
+                    <span>Draft from {noteSource ? 'the selected passage' : 'this page'}</span>
+                    <button type="button" className="note-ai-button" onClick={() => void draftNoteWithAi()} disabled={noteDraftBusy}>
+                      {noteDraftBusy ? <><span className="button-spinner" />Drafting…</> : <><WandSparkles size={14} />Draft with AI</>}
+                    </button>
                   </div>
-                  <label className="note-instruction-field">
-                    <span>Optional focus or instruction</span>
-                    <input
-                      type="text"
-                      className="note-instruction-input"
-                      value={noteInstruction}
-                      onChange={(e) => setNoteInstruction(e.target.value)}
-                      placeholder="e.g. Focus on practical takeaways, summarize briefly..."
-                      maxLength={1000}
-                    />
-                  </label>
-                </div>
-              ) : (
-                <label className="note-body-field">
-                  <span>{editingNoteId ? 'Edit note content' : 'Your thoughts & takeaways'}</span>
-                  <textarea
-                    className="note-body-textarea"
-                    value={noteBody}
-                    onChange={(e) => setNoteBody(e.target.value)}
-                    placeholder={noteSource ? 'Add your thoughts (optional), or save the passage as it is' : 'Type your note here…'}
-                    autoFocus
-                  />
-                </label>
+                </>
               )}
 
-              {noteDraftError && noteMode === 'ai' && !editingNoteId && <p className="note-draft-error" role="alert">{noteDraftError}</p>}
+              <label className="note-body-field">
+                <span>Your note</span>
+                <textarea className="note-input" dir="auto" rows={3} value={noteBody} onChange={(event) => setNoteBody(event.target.value)} placeholder={editingNoteId ? 'Edit your note…' : 'Write your own note, or draft one with AI…'} autoFocus />
+              </label>
 
-              <div className="note-composer-actions">
-                <button
-                  type="button"
-                  className="note-secondary-action"
-                  onClick={() => {
-                    setNoteComposer(false);
-                    setEditingNoteId(null);
-                    setNoteBody('');
-                    setNoteSource('');
-                  }}
-                >
-                  Cancel
+              {noteDraftError && <p className="note-draft-error" role="alert">{noteDraftError}</p>}
+
+              <div className="note-save-row">
+                <span>{noteSource && !noteBody.trim() && !editingNoteId ? 'Save now to keep just the passage.' : 'Press save when you’re done.'}</span>
+                <button type="button" className="primary-action" onClick={() => void saveNote()} disabled={!(noteBody.trim() || (!editingNoteId && noteSource.trim())) || busy}>
+                  {busy ? <><span className="button-spinner" />Saving…</> : <><Check size={13} />{editingNoteId ? 'Update note' : 'Save note'}</>}
                 </button>
-                {noteMode === 'ai' && !editingNoteId ? (
-                  <button
-                    type="button"
-                    className="primary-action note-draft-ai-btn"
-                    onClick={() => void draftNoteWithAi()}
-                    disabled={noteDraftBusy}
-                  >
-                    {noteDraftBusy ? (
-                      <>
-                        <span className="button-spinner" />
-                        <span>Drafting & Saving…</span>
-                      </>
-                    ) : (
-                      <>
-                        <WandSparkles size={13} />
-                        <span>Draft & Save with AI</span>
-                      </>
-                    )}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="primary-action"
-                    onClick={() => void saveNote()}
-                    disabled={!(noteBody.trim() || (!editingNoteId && noteSource.trim())) || busy}
-                  >
-                    {busy ? (
-                      <>
-                        <span className="button-spinner" />
-                        <span>Saving…</span>
-                      </>
-                    ) : (
-                      <>
-                        <Check size={13} />
-                        <span>{editingNoteId ? 'Update note' : 'Save note'}</span>
-                      </>
-                    )}
-                  </button>
-                )}
               </div>
             </section>
           )}
 
           {notes.length > 0 ? (
             <div className="notes-list">
-              {[...notes].reverse().map((note) => (
-                <WebPageNoteCard
+              {[...notes].reverse().map((note, index) => (
+                <NoteCard
                   key={note.id}
                   note={note}
+                  quote={note.source_text}
+                  index={index}
                   onEdit={() => {
                     setEditingNoteId(note.id);
                     setNoteBody(note.body);
                     setNoteSource(note.source_text || '');
-                    setNoteMode('manual');
                     setNoteComposer(true);
                   }}
                   onDelete={() => void deleteNote(note.id)}
@@ -1072,26 +814,10 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
             </div>
           ) : (
             !noteComposer && (
-              <div className="empty">
-                <StickyNote size={22} />
-                <h2>No notes yet</h2>
-                <p>Select text on the webpage to draft an AI note, or write one manually.</p>
-                <button
-                  type="button"
-                  className="note-secondary-action"
-                  onClick={() => {
-                    setEditingNoteId(null);
-                    setNoteSource('');
-                    setNoteBody('');
-                    setNoteInstruction('');
-                    setNoteMode('manual');
-                    setNoteComposer(true);
-                  }}
-                >
-                  <Plus size={13} />
-                  <span>Create a note</span>
-                </button>
-              </div>
+              <StartState title={<>Write it in <mark>your words</mark></>} action={
+                <button type="button" className="primary-action" onClick={() => { setEditingNoteId(null); setNoteSource(''); setNoteBody(''); setNoteInstruction(''); setNoteComposer(true); }}><Plus size={13}/><span>New note</span></button>}>
+                Select text on the page first to attach it, or start with a blank note.
+              </StartState>
             )
           )}
         </div>
@@ -1102,14 +828,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
             <h2>{selectedText ? 'Ask about your selection' : <>Don’t just read it.<br/>Question it.</>}</h2>
             {selectedText ? <blockquote dir="auto">{selectedText}</blockquote> : (
               <>
-                <div className="chat-start-list">
-                  {CHAT_STARTERS.map((starter) => (
-                    <button key={starter.prompt} type="button" className={`chat-start-row is-${starter.color}`} onClick={() => void sendChat(starter.prompt)} disabled={chatBusy || !canChat}>
-                      <span><span className="chat-start-title">{starter.lead} <mark>{starter.marked}</mark></span><small>{starter.hint}</small></span>
-                      <ArrowRight size={14} aria-hidden="true" />
-                    </button>
-                  ))}
-                </div>
+                <ChatStarterList items={PAGE_STARTERS} disabled={chatBusy || !canChat} onSelect={(prompt) => void sendChat(prompt)} />
                 <p className="chat-start-tip">To ask about one passage, select it on the page and press <strong>Ask</strong>.</p>
               </>
             )}
@@ -1185,7 +904,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     </section>}
     <UpgradeDialog error={aiError}/>
     <ModelChip apiBase={apiBase} userId={session?.user.id}/>
-    {enabled && <PanelFooter/>}
     {exportRequest && exportData && <ExportDialog
       data={exportData}
       initialScope={exportRequest.scope}

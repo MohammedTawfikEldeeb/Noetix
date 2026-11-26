@@ -14,7 +14,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   glm: 'GLM',
 };
 /** Cheapest first: the order locked sections are listed in. Unknown plans follow. */
-const PLAN_ORDER = ['free', 'starter', 'pro', 'ultimate', 'max'];
+const PLAN_ORDER = ['free', 'starter', 'pro', 'ultimate'];
 
 export const providerLabel = (provider: string): string =>
   PROVIDER_LABELS[provider] ?? provider.charAt(0).toUpperCase() + provider.slice(1);
@@ -83,6 +83,7 @@ export interface ModelOption {
   /** Short facts shown beside it, e.g. provider and context window. */
   meta?: string;
   premium?: boolean;
+  speed?: 'fast' | 'thinking';
   locked?: boolean;
   requiredPlan?: string;
 }
@@ -116,6 +117,7 @@ export function buildModelOptions(catalog: ModelCatalog): ModelOption[] {
     description: model.description ?? undefined,
     meta: modelMeta(model),
     premium: model.is_premium,
+    speed: model.speed ?? undefined,
     locked: model.locked,
     requiredPlan: model.required_plan?.name,
   }));
@@ -148,6 +150,7 @@ function normalizeModel(raw: unknown): ModelInfo | null {
     context_window: num(raw.context_window),
     capabilities: Array.isArray(raw.capabilities) ? raw.capabilities.filter((item): item is string => typeof item === 'string') : [],
     tier: str(raw.tier) ?? 'basic',
+    speed: raw.speed === 'fast' || raw.speed === 'thinking' ? raw.speed : null,
     is_premium: raw.is_premium === true,
     is_default: raw.is_default === true,
     locked: raw.locked === true,

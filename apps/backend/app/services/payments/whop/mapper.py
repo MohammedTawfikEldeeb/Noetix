@@ -67,6 +67,11 @@ def to_event(delivery: WebhookDelivery, plan_by_variant: dict[str, str]) -> Reso
     return membership_to_event(data, delivery.type == "membership.activated", plan_by_variant)
 
 
+# Plans that were removed while memberships bought on them can still renew. Keep their variant in
+# WHOP_PLAN_VARIANTS: without it the renewal is ignored and the member's period is never extended.
+RETIRED_PLAN_SUCCESSORS = {"max": "pro"}
+
+
 def membership_to_event(data: dict[str, Any], activated: bool, plan_by_variant: dict[str, str]) -> ResolvedEvent:
     """Map a Whop membership object (from a webhook or GET /memberships/{id}) to an event."""
     membership_id = data.get("id")
@@ -92,6 +97,7 @@ def membership_to_event(data: dict[str, Any], activated: bool, plan_by_variant: 
         raise IgnoredEvent(f"Membership status '{status}' is not actionable.")
 
     plan_id = plan_by_variant.get(str(data.get("variant_id") or data.get("plan_id") or ""))
+    plan_id = RETIRED_PLAN_SUCCESSORS.get(plan_id, plan_id)
     if plan_id is None:
         raise IgnoredEvent("Membership variant is not mapped to a Noetix plan.")
     start, end = parse_time(data.get("current_period_start")), parse_time(data.get("current_period_end"))

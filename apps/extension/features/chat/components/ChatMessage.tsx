@@ -38,7 +38,8 @@ function renderInline(text: string, keyPrefix: string, onTimestamp?: (seconds: n
     }
     const timeMatch = part.match(/^[【\[]((?:\d{1,3}:)?\d{1,3}:\d{2})[】\]]$/);
     if (timeMatch) {
-      const label = `【${timeMatch[1]}】`;
+      // The model writes 【12:34】; the brackets are only how the time is recognised.
+      const label = timeMatch[1]!;
       const seconds = timestampSeconds(timeMatch[1]!);
       if (seconds !== null && onTimestamp) {
         return (
@@ -46,14 +47,15 @@ function renderInline(text: string, keyPrefix: string, onTimestamp?: (seconds: n
             key={key}
             type="button"
             className="chat-timestamp"
-            title={`Jump to ${label}`}
+            title={`Play from ${label}`}
+            dir="ltr"
             onClick={() => onTimestamp(seconds)}
           >
             {label}
           </button>
         );
       }
-      return <span key={key} className="chat-timestamp-static">{part}</span>;
+      return <span key={key} className="chat-timestamp-static" dir="ltr">{label}</span>;
     }
     return part;
   });

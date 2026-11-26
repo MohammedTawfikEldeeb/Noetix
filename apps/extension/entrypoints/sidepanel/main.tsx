@@ -11,6 +11,7 @@ import '../../styles/chat.css';
 import '../../styles/editorial.css';
 import '../../styles/settings.css';
 import '../../styles/export.css';
+import '../../styles/unified.css';
 
 const rootElement = document.getElementById('root');
 

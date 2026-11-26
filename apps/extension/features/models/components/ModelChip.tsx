@@ -4,6 +4,7 @@ import { noetixWebBase } from '../../auth/services/web-app';
 import { useModelPicker } from '../hooks/useModelPicker';
 import { buildModelOptions, quotaForModel, quotaHealth, quotaShortText, selectedOptionValue } from '../utils/model-options';
 import { UsageMeter } from './UsageMeter';
+import { ModelSpeed } from './ModelSpeed';
 
 /**
  * A slim bar above the panel footer: the model in use and what is left of the allowance it
@@ -84,6 +85,7 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
         <Sparkles size={12} aria-hidden="true" />
         <span className="model-chip-name" dir="auto">{active?.display_name ?? 'Auto'}</span>
         {value === 'auto' && <span className="model-chip-auto">Auto</span>}
+        {active?.speed && <ModelSpeed speed={active.speed} />}
         {remaining && <span className={`model-chip-left is-${health}`}>{remaining}</span>}
         <ChevronUp size={12} className="model-chip-chevron" aria-hidden="true" />
       </button>
@@ -132,6 +134,7 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
                       <span className="model-row-title">
                         <span className="model-row-name" dir="auto">{option.label}</span>
                         {option.premium && <Sparkles size={10} className="model-row-premium" aria-label="Premium" />}
+                        {option.speed && <ModelSpeed speed={option.speed} />}
                       </span>
                       <span className="model-row-sub" dir="auto">{option.meta ?? option.description}</span>
                     </span>

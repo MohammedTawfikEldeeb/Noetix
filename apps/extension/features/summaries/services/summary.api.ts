@@ -1,7 +1,5 @@
-import { readJson } from '../../../infrastructure/api/api-errors';
 import { readTextStream } from '../../../infrastructure/api/sse';
 import { apiFetch, authenticatedFetch } from '../../auth/services/auth.service';
-import { publishUsageFrom } from '../../../infrastructure/api/usage-events';
 import { withSelectedModel } from '../../models/services/model-request';
 
 /**
@@ -45,19 +43,4 @@ export async function streamWebpageSummary(
     }),
   }, input.userId));
   return readTextStream(response, onDelta, { fallbackError: 'Could not summarize this text' });
-}
-
-/** POST /summaries/questions — suggested chat questions for a video (transcript read server-side). */
-export async function fetchQuestionSuggestions(
-  apiBase: string,
-  input: { videoTitle: string; sourceUrl: string; userId?: string | null },
-): Promise<Array<{ question?: string; context?: string }>> {
-  const response = await apiFetch(apiBase, '/summaries/questions', await withSelectedModel({
-    method: 'POST',
-    body: JSON.stringify({ video_title: input.videoTitle, source_url: input.sourceUrl }),
-  }, input.userId));
-  const result = await readJson<{ questions?: Array<{ question?: string; context?: string }> }>(response, 'Question suggestions failed');
-  publishUsageFrom(result);
-  if (!result.questions) throw new Error('Question suggestions failed.');
-  return result.questions;
 }

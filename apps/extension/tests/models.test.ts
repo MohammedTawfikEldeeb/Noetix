@@ -62,6 +62,16 @@ describe('model picker options', () => {
   });
 });
 
+describe('model speed', () => {
+  it('keeps what the backend says and claims nothing otherwise', () => {
+    const options = buildModelOptions(normalizeModelCatalog({
+      plan: { id: 'free', name: 'Free' },
+      models: [model({ id: 'f', speed: 'fast' }), model({ id: 't', speed: 'thinking' }), model({ id: 'u', speed: 'turbo' })],
+    }));
+    expect(options.slice(1).map((option) => option.speed)).toEqual(['fast', 'thinking', undefined]);
+  });
+});
+
 describe('formatting', () => {
   it('abbreviates context windows', () => {
     expect(formatContextWindow(128_000)).toBe('128K');

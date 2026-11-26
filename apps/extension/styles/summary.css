@@ -415,81 +415,9 @@
 }
 
 /* Variant: Overview Lede */
-.summary-section-block.section-overview .summary-section-body {
-  padding-left: 13px;
-  border-left: 2px solid var(--brief-accent);
-}
-
-.summary-section-block.section-overview .summary-paragraph {
-  font-size: 12.8px;
-  line-height: 1.74;
-  color: var(--brief-ink);
-}
-
 /* Variant: Key Takeaways Archival Ledger */
-.summary-section-block.section-takeaways {
-  background: var(--brief-paper-tint);
-  border-top: 1px solid var(--brief-rule);
-  border-bottom: 1px solid var(--brief-rule);
-  margin: 0 -18px;
-  padding: 14px 18px 16px;
-}
-
-.summary-section-block.section-takeaways .summary-section-rule {
-  background: var(--brief-rule);
-}
-
-.summary-section-block.section-takeaways .summary-section-body {
-  gap: 0;
-}
-
-.summary-section-block.section-takeaways .summary-takeaway-item.is-indexed {
-  padding: 9px 0;
-  border-bottom: 1px solid var(--brief-rule-soft);
-}
-
-.summary-section-block.section-takeaways .summary-takeaway-item.is-indexed:first-child {
-  padding-top: 4px;
-}
-
-.summary-section-block.section-takeaways .summary-takeaway-item.is-indexed:last-child {
-  padding-bottom: 2px;
-  border-bottom: 0;
-}
-
 /* Variant: Closing Marginalia (Caveats / Nuance / Conclusion) */
-.summary-section-block.section-closing {
-  padding: 12px 14px;
-  background: linear-gradient(180deg, var(--brief-paper-tint) 0%, rgba(247, 243, 235, 0.45) 100%);
-  border: 1px solid var(--brief-rule-soft);
-  border-radius: 6px;
-}
-
-.summary-section-block.section-closing .summary-paragraph {
-  font-size: 12px;
-  color: var(--brief-ink-body);
-}
-
 /* Subsection Blocks (### headings inside deep sections) */
-.summary-subsection-block {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding-left: 12px;
-  border-left: 1.5px solid var(--brief-rule);
-  margin-top: -4px;
-}
-
-.summary-subsection-title {
-  margin: 0;
-  font-family: var(--brief-sans);
-  font-size: 12.2px;
-  font-weight: 700;
-  color: var(--brief-ink);
-  letter-spacing: -0.01em;
-  line-height: 1.35;
-}
-
 /* Body Typography */
 .summary-paragraph {
   margin: 0;
@@ -779,20 +707,6 @@
   border-left: 1px solid var(--brief-rule-soft);
   border-right: 2.5px solid var(--brief-accent);
   border-radius: 6px 0 0 6px;
-}
-
-.summary-response-card.is-rtl .summary-section-block.section-overview .summary-section-body {
-  padding-left: 0;
-  padding-right: 13px;
-  border-left: 0;
-  border-right: 2px solid var(--brief-accent);
-}
-
-.summary-response-card.is-rtl .summary-subsection-block {
-  padding-left: 0;
-  padding-right: 12px;
-  border-left: 0;
-  border-right: 1.5px solid var(--brief-rule);
 }
 
 .summary-response-card.is-rtl .summary-blockquote {

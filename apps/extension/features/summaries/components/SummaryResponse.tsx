@@ -17,6 +17,7 @@ import {
   parseSummarySections,
   renderInlineMarkdown,
   type SectionData,
+  localizeHeading,
 } from '../utils/summary-parser';
 
 export {
@@ -56,8 +57,11 @@ export function SummarySectionRenderer({
   displayIndex,
   sectionDomId,
   onTimestamp,
+  arabic = false,
 }: {
   section: SectionData;
+  /** Whether the summary as a whole is in Arabic. */
+  arabic?: boolean;
   index: number;
   displayIndex?: number;
   sectionDomId?: string;
@@ -244,7 +248,7 @@ export function SummarySectionRenderer({
   if (isSubsection) {
     return (
       <div className="summary-subsection-block" id={sectionDomId}>
-        <h4 className="summary-subsection-title">{section.title}</h4>
+        <h4 className="summary-subsection-title">{localizeHeading(section.title, arabic)}</h4>
         <div className="summary-section-body">{renderLines()}</div>
       </div>
     );
@@ -272,7 +276,7 @@ export function SummarySectionRenderer({
       >
         <div className="summary-section-title-wrap">
           <span className="summary-section-index">{formatIndex(num)}</span>
-          <h3 className="summary-section-title">{section.title}</h3>
+          <h3 className="summary-section-title">{localizeHeading(section.title, arabic)}</h3>
         </div>
         <span className="summary-section-rule" aria-hidden="true" />
         <div className="summary-section-meta">
@@ -519,6 +523,7 @@ export function SummaryResponseCard({
         <div className="summary-sections-wrap">
           {annotatedSections.map(({ section, idx, displayIndex, domId }) => (
             <SummarySectionRenderer
+              arabic={isArabic}
               key={`${section.title}-${idx}`}
               section={section}
               index={idx}

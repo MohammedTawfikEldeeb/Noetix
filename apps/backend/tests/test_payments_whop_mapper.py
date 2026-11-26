@@ -37,7 +37,8 @@ def test_an_activated_membership_becomes_a_new_subscription_on_the_mapped_plan()
 
 def test_a_later_update_of_an_active_membership_is_a_renewal_and_follows_a_changed_variant():
     event = to_event(delivery("membership.updated", variant_id="plan_max"), VARIANTS).event
-    assert (event.type, event.plan_id) == (EventType.RENEWED, "max")
+    # The removed Max plan renews as Pro, which costs the same.
+    assert (event.type, event.plan_id) == (EventType.RENEWED, "pro")
 
 
 def test_cancelling_keeps_access_until_the_period_ends():

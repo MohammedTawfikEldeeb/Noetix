@@ -11,6 +11,7 @@ from typing import Protocol, runtime_checkable
 
 import httpx
 
+from app.services.llm.speed import REASONING_EFFORT
 from app.utils.http import shared_client
 
 logger = logging.getLogger("noetix.llm")
@@ -275,6 +276,8 @@ class OpenAICompatibleProvider:
             payload["max_tokens"] = max_tokens
         if response_format is not None:
             payload["response_format"] = response_format
+        if effective_model in REASONING_EFFORT:
+            payload["reasoning_effort"] = REASONING_EFFORT[effective_model]
 
         for attempt in range(self.max_retries + 1):
             yielded_any = False

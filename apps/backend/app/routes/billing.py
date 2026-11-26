@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.auth.security import AuthenticatedUser, get_current_user, get_optional_user
 from app.db.models import UsageEvent
 from app.db.session import get_system_session, get_user_session
+from app.services.llm.speed import model_speed
 from app.services.billing.entitlements import default_model
 from app.services.billing.fx import egp_per_usd, egp_price
 from app.services.billing.presentation import FEATURE_COPY, QUOTA_COPY, build_plan_cards, quota_text
@@ -35,6 +36,8 @@ def _model_payload(catalog: Catalog, plan_id: str, model: ModelSpec, default_id:
         "context_window": model.context_window,
         "capabilities": list(model.capabilities),
         "tier": model.tier,
+        # "fast" starts answering right away, "thinking" reasons first; null when not timed.
+        "speed": model_speed(model.provider_model_id),
         "is_premium": model.is_premium,
         "is_default": model.id == default_id,
         "locked": locked,

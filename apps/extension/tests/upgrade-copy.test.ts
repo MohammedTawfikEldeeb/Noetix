@@ -13,8 +13,8 @@ describe('upgradeCopy', () => {
   });
 
   it('offers upgrade or renewal on a paid plan', () => {
-    const copy = upgradeCopy({ limit: 300, period: 'month', label: 'summaries', planName: 'Max', currentPlan: pro }, '');
-    expect(labels(copy)).toEqual(['Upgrade to Max', 'Renew Pro']);
+    const copy = upgradeCopy({ limit: 300, period: 'month', label: 'summaries', planName: 'Ultimate', currentPlan: pro }, '');
+    expect(labels(copy)).toEqual(['Upgrade to Ultimate', 'Renew Pro']);
     expect(copy.actions[1]?.path).toBe('/account/billing?plan=pro');
   });
 
@@ -24,9 +24,9 @@ describe('upgradeCopy', () => {
 
   it('never offers renewal for a limit it cannot reset', () => {
     for (const period of ['total', 'day']) {
-      expect(labels(upgradeCopy({ limit: 20, period, planName: 'Max', currentPlan: pro }, ''))).toEqual(['Upgrade to Max']);
+      expect(labels(upgradeCopy({ limit: 20, period, planName: 'Ultimate', currentPlan: pro }, ''))).toEqual(['Upgrade to Ultimate']);
     }
-    expect(labels(upgradeCopy({ limit: 0, period: 'month', planName: 'Max', currentPlan: pro }, 'Not included.'))).toEqual(['Upgrade to Max']);
+    expect(labels(upgradeCopy({ limit: 0, period: 'month', planName: 'Ultimate', currentPlan: pro }, 'Not included.'))).toEqual(['Upgrade to Ultimate']);
   });
 
   it('points at the plans for a model or feature outside the plan', () => {

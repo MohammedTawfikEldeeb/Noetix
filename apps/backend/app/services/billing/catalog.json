@@ -93,28 +93,6 @@
         "exports": {"limit": null, "period": "month"}
       },
       "features": {"export_markdown": true, "priority_support": true}
-    },
-    {
-      "id": "max",
-      "name": "Max",
-      "description": "Retired tier. Kept so existing subscriptions keep resolving; hidden from pricing.",
-      "price_usd_monthly": 15,
-      "badge": null,
-      "default_model": "claude-haiku-5.5",
-      "sort_order": 4,
-      "is_active": false,
-      "limits": {
-        "basic_summaries": {"limit": 1000, "period": "month"},
-        "advanced_actions": {"limit": 60, "period": "month"},
-        "deep_actions": {"limit": 10, "period": "month"},
-        "chat_messages": {"limit": 500, "period": "month"},
-        "note_drafts": {"limit": 500, "period": "month"},
-        "transcripts": {"limit": null, "period": "month"},
-        "highlights": {"limit": null, "period": "total"},
-        "notes": {"limit": null, "period": "total"},
-        "exports": {"limit": null, "period": "month"}
-      },
-      "features": {"export_markdown": true, "priority_support": true}
     }
   ],
   "models": [

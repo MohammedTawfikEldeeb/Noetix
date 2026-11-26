@@ -4,6 +4,30 @@ import { containsArabic, timestampSeconds } from '../../../shared/utils/text';
 
 export { containsArabic, timestampSeconds };
 
+/** The headings the backend prompts spell out, for summaries that kept them in English. */
+const ARABIC_HEADINGS: Record<string, string> = {
+  'overview': 'نظرة عامة',
+  'summary': 'الملخص',
+  'core breakdown': 'التفاصيل الأساسية',
+  'deep dive': 'شرح بالتفصيل',
+  'key points': 'أهم النقاط',
+  'key takeaways': 'أهم الخلاصات',
+  'takeaways': 'الخلاصات',
+  'evidence': 'الأدلة',
+  'evidence and examples': 'أدلة وأمثلة',
+  'notable details & examples': 'تفاصيل وأمثلة مهمة',
+  'nuance and conclusion': 'ملاحظات وخلاصة',
+  'caveats & synthesis': 'تحفظات وخلاصة',
+  'conclusion': 'الخلاصة',
+  'chapters': 'الفصول',
+};
+
+/** A known English heading in an Arabic summary is shown in Arabic; any other stays as written. */
+export function localizeHeading(title: string, arabicContent: boolean): string {
+  const known = ARABIC_HEADINGS[title.trim().replace(/:$/, '').toLowerCase()];
+  return arabicContent && known ? known : title;
+}
+
 export function isPureDivider(line: string): boolean {
   return /^\s*[-*_]{3,}\s*$/.test(line);
 }

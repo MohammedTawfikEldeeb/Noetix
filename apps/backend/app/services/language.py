@@ -31,9 +31,15 @@ def output_language_instruction(
 ) -> str:
     name = output_language_name(language)
     source_noun = "page" if source_kind == "webpage" else "transcript"
+    # The prompts spell their Markdown headings in English, so the model has to be told that
+    # those are part of the response too, or it copies them as written.
     if name is None:
-        return f" Respond in the {source_noun}'s dominant language."
+        return (
+            f" Respond in the {source_noun}'s dominant language. Write every Markdown heading and table "
+            "column name in that language too, translating the ones given in these instructions."
+        )
     return (
         f" Respond entirely in {name}, regardless of the {source_noun}'s language. "
+        "This includes every Markdown heading and table column name: translate the ones given in these instructions. "
         "Preserve proper names and quoted wording as needed."
     )

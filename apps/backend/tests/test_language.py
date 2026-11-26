@@ -20,3 +20,9 @@ def test_source_kind_customizes_language_instruction() -> None:
     assert "transcript's" in output_language_instruction(None)
     assert "page's" in output_language_instruction(None, source_kind="webpage")
     assert "regardless of the page's language" in output_language_instruction("ar", source_kind="webpage")
+
+
+def test_the_headings_in_the_prompts_are_translated_too():
+    for language in ("ar-EG", None):
+        instruction = output_language_instruction(language, source_kind="webpage")
+        assert "heading" in instruction and "translat" in instruction

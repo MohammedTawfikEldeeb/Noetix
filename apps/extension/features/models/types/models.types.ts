@@ -8,6 +8,8 @@ export interface ModelInfo {
   capabilities: string[];
   /** basic / advanced / deep. Above basic, the model decides which allowance a request spends. */
   tier: string;
+  /** "fast" starts answering right away, "thinking" reasons first; null when the backend has not timed it. */
+  speed: 'fast' | 'thinking' | null;
   is_premium: boolean;
   is_default: boolean;
   locked: boolean;

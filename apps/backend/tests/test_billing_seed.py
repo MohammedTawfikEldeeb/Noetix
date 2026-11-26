@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from app.services.payments.whop.mapper import RETIRED_PLAN_SUCCESSORS
 from app.services.billing.seed import load_catalog, model_row, plan_model_pairs
 
 # One long-video summary, the reference request used to size the plans.
@@ -221,11 +222,12 @@ def test_paid_plans_get_more_of_everything_than_the_plan_below():
             assert not enabled or higher["features"].get(feature), f"{higher['id']} dropped {feature}"
 
 
-def test_a_retired_plan_is_kept_but_never_offered():
-    catalog = load_catalog()
-    retired = [p for p in catalog["plans"] if not p.get("is_active", True)]
-    assert [p["id"] for p in retired] == ["max"]
-    assert all(p["badge"] is None for p in retired)
+def test_a_removed_plan_is_gone_and_its_members_have_somewhere_to_go():
+    plans = {plan["id"]: plan for plan in load_catalog()["plans"]}
+    assert list(plans) == ["free", "starter", "pro", "ultimate"]
+    for removed, successor in RETIRED_PLAN_SUCCESSORS.items():
+        assert removed not in plans
+        assert plans[successor]["is_active"]
 
 
 def test_the_deep_tier_is_the_handful_of_models_that_need_their_own_allowance():
