@@ -13,6 +13,7 @@ from app.services.billing.quotas import enforce_rows
 from app.services.content_store import transcript_for_content, webpage_for_content
 from app.services.llm.base import LLMProviderError
 from app.services.notes import draft_timestamped_note, draft_webpage_note
+from app.utils.timestamps import format_timestamp
 
 router = APIRouter(prefix="/content", tags=["notes"])
 
@@ -99,14 +100,22 @@ async def draft_note(
     if not nearby:
         nearby = segments[max(0, nearest_index - 2):min(len(segments), nearest_index + 3)]
     source_text = "\n".join(
-        f"[{int(segment.start_seconds // 60):02d}:{int(segment.start_seconds % 60):02d}] {segment.text}"
+        f"[{format_timestamp(segment.start_seconds)}] {segment.text}"
         for segment in nearby
     )[:12_000]
     llm = await authorize_ai_call(user.id, "note_draft", requested_model=requested_model)
     try:
         body = await draft_timestamped_note(title, request.start_seconds, source_text, request.instruction, output_language, llm=llm)
     except (LLMProviderError, ValueError) as error:
+        release = getattr(llm, "release", None)
+        if release is not None:
+            await release()
         raise HTTPException(status_code=503, detail="AI note drafting is temporarily unavailable.") from error
+    except BaseException:
+        release = getattr(llm, "release", None)
+        if release is not None:
+            await release()
+        raise
     return {"body": body, "source_text": source_text, **llm.usage_snapshot()}
 
 
@@ -135,7 +144,15 @@ async def draft_webpage_note_route(
     try:
         body = await draft_webpage_note(title, source_text, request.instruction, language, llm=llm)
     except (LLMProviderError, ValueError) as error:
+        release = getattr(llm, "release", None)
+        if release is not None:
+            await release()
         raise HTTPException(status_code=503, detail="AI note drafting is temporarily unavailable.") from error
+    except BaseException:
+        release = getattr(llm, "release", None)
+        if release is not None:
+            await release()
+        raise
     return {"body": body, "source_text": source_text, **llm.usage_snapshot()}
 
 

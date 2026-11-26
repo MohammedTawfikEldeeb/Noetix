@@ -410,3 +410,14 @@ async def test_refunds_go_back_to_the_window_the_unit_was_charged_in(monkeypatch
     )
     await metered.release()
     assert seen_now == [charged]
+
+
+@pytest.mark.asyncio
+async def test_whitespace_only_stream_refunds_quota_even_when_provider_reports_tokens(db):
+    provider = FakeProvider(["   ", "\n\t"], usage=TokenUsage(input_tokens=100, output_tokens=3))
+    metered = llm(provider)
+    chunks = [c async for c in metered.stream_chat(MESSAGES)]
+    assert "".join(chunks).strip() == ""
+    assert db.quotas.refunded == ["advanced_actions"]
+    event = next(row for row in db.added if isinstance(row, UsageEvent))
+    assert event.output_tokens == 3

@@ -1,3 +1,4 @@
+import { canonicalUrl } from '../../../shared/utils/url';
 import type { HighlightColor, TextAnchor } from '../../highlights/types/highlight.types';
 
 /** A selection toolbar action from the page agent ("highlight", "summary", "note", "chat"). */
@@ -22,9 +23,14 @@ export function subscribeWebpageEvents(pageUrl: string, handlers: {
   onActivated: (url?: string) => void;
   onPermissionDenied: (url?: string) => void;
 }): () => void {
+  const normalizedPageUrl = (() => { try { return canonicalUrl(pageUrl); } catch { return pageUrl; } })();
+  const matchesPage = (rawUrl?: string) => {
+    if (!rawUrl) return false;
+    try { return canonicalUrl(rawUrl) === normalizedPageUrl; } catch { return rawUrl === pageUrl; }
+  };
   const takePending = (pending: WebSelectionAction | undefined) => {
-    if (pending?.url !== pageUrl) return;
-    handlers.onSelectionAction(pending);
+    if (!matchesPage(pending?.url)) return;
+    handlers.onSelectionAction(pending!);
     void chrome.storage.session.remove(PENDING_KEY);
   };
   const onMessage = (message: WebSelectionAction & { type?: string }) => {

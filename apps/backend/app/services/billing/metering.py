@@ -212,8 +212,9 @@ class MeteredLLM:
             async with aclosing(stream):
                 async for chunk in stream:
                     if chunk:
-                        produced_chars += len(chunk)
-                        self._produced_any = True
+                        if chunk.strip():
+                            produced_chars += len(chunk)
+                            self._produced_any = True
                     yield chunk
         except (asyncio.CancelledError, GeneratorExit):
             status = "interrupted"
@@ -223,8 +224,6 @@ class MeteredLLM:
             raise
         finally:
             usage = getattr(stream, "usage", None)
-            if usage and usage.output_tokens > 0:
-                self._produced_any = True
             if self.user_id is not None:
                 # Shielded so a cancelled request still records what it used.
                 await asyncio.shield(
@@ -280,7 +279,7 @@ class MeteredLLM:
                 if produced_chars
                 else TokenUsage()
             )
-        produced_nothing = produced_chars == 0 and usage.output_tokens == 0
+        produced_nothing = produced_chars == 0
         should_refund = (
             produced_nothing
             and not self._defer_refund

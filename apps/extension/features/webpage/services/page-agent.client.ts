@@ -24,14 +24,24 @@ export async function extractActivePage(pageUrl: string): Promise<{ tabId: numbe
   }
   await chrome.scripting.executeScript({ target: { tabId }, files: ['page-agent.js'] });
   const result = await chrome.tabs.sendMessage(tabId, { type: 'NOETIX_EXTRACT_PAGE' }) as { title?: string; text?: string; url?: string; error?: string } | undefined;
-  if (!result?.text?.trim()) throw new Error(result?.error || 'No readable article text was found on this page.');
-  return { tabId, page: { title: result.title, text: result.text, url: result.url } };
+  const extractedText = result?.text?.trim() ?? '';
+  if (extractedText.length < 80) {
+    throw new TextCaptureError("We couldn't capture text from this website automatically. Try highlighting the text on the page and clicking Summarize.");
+  }
+  return { tabId, page: { title: result?.title, text: extractedText, url: result?.url } };
 }
 
 export class SiteAccessError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'SiteAccessError';
+  }
+}
+
+export class TextCaptureError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TextCaptureError';
   }
 }
 

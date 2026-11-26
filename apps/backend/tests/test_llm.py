@@ -648,3 +648,101 @@ def test_question_suggestions_ignore_the_model_picker(monkeypatch):
         headers={"X-Noetix-Model": "claude-opus-5.5"},
     )
     assert seen == {"route": "questions", "model": None}
+
+
+@pytest.mark.asyncio
+async def test_long_arabic_webpage_summarizes_via_map_reduce():
+    from app.services.summaries import PAGE_TOO_LONG, needs_webpage_multi_pass, webpage_source_problem
+
+    class RecordingPageLLM(FakeLLMBase):
+        context_window = None
+
+        def __init__(self):
+            self.calls = []
+
+        async def complete(self, messages, **kwargs):
+            self.calls.append(messages)
+            return f"part notes {len(self.calls)}"
+
+        async def stream_chat(self, messages, **kwargs):
+            self.calls.append(messages)
+            yield "final webpage summary"
+
+    # 160k Arabic chars (~80k tokens): exceeds single-pass 30k webpage limit, fits within MAX_PARTS=10 * 15k.
+    long_arabic_page = ("\u0645\u0642\u0627\u0644 \u0637\u0648\u064a\u0644 \u062c\u062f\u0627 " * 100 + "\n") * 100
+    assert len(long_arabic_page) <= 160_000
+    assert needs_webpage_multi_pass(long_arabic_page) is True
+    assert webpage_source_problem(long_arabic_page) is None
+    assert webpage_source_problem("a" * 1_000_000) == PAGE_TOO_LONG
+
+    llm = RecordingPageLLM()
+    stages: list[str] = []
+    chunks = [
+        chunk
+        async for chunk in stream_webpage_summary_style(
+            "Arabic Article",
+            "https://example.com/ar",
+            long_arabic_page,
+            "detailed",
+            llm=llm,
+            on_stage=stages.append,
+        )
+    ]
+    assert chunks == ["final webpage summary"]
+    assert len(llm.calls) >= 4
+    assert "page's dominant language" in llm.calls[-1][0]["content"]
+    assert stages[-1] == "Combining notes into your summary…"
+
+
+@pytest.mark.asyncio
+async def test_transcript_multi_pass_uses_timestamp_preserving_part_prompt():
+    from app.schemas.summaries import CreateSummaryRequest, TranscriptSegment
+    from app.services.summaries import TRANSCRIPT_PART_PROMPT, stream_video_summary
+
+    class RecordingVideoLLM(FakeLLMBase):
+        context_window = None
+
+        def __init__(self):
+            self.calls = []
+
+        async def complete(self, messages, **kwargs):
+            self.calls.append(messages)
+            return "[00:00] note"
+
+        async def stream_chat(self, messages, **kwargs):
+            self.calls.append(messages)
+            yield "final"
+
+    segments = [
+        TranscriptSegment.model_construct(text="w" * 400, start_seconds=float(i * 30))
+        for i in range(600)
+    ]
+    req = CreateSummaryRequest.model_construct(
+        video_title="Lecture",
+        source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        summary_type="transcript",
+        force_regenerate=False,
+        transcript=segments,
+    )
+    llm = RecordingVideoLLM()
+    _ = [c async for c in stream_video_summary(req, llm=llm)]
+    assert llm.calls[0][0]["content"] == TRANSCRIPT_PART_PROMPT
+
+
+@pytest.mark.asyncio
+async def test_webpage_note_prompt_uses_page_language_and_plain_text():
+    seen = []
+
+    class CaptureLLM(FakeLLMBase):
+        async def complete(self, messages, **kwargs):
+            seen.append(messages)
+            return "Plain note"
+
+        async def stream_chat(self, messages, **kwargs):
+            yield "Plain note"
+
+    result = await draft_webpage_note("Line1\nLine2", "Body text", "", llm=CaptureLLM())
+    assert result == "Plain note"
+    assert "without Markdown markers" in seen[0][0]["content"]
+    assert "page's dominant language" in seen[0][0]["content"]
+    assert "Page: Line1 Line2" in seen[0][1]["content"]

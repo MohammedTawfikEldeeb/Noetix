@@ -14,3 +14,9 @@ def test_regional_arabic_variants_are_accepted_and_have_distinct_instructions() 
 def test_every_accepted_language_has_an_instruction() -> None:
     accepted = set(OutputLanguagePreference.model_fields["language"].annotation.__args__[0].__args__) - {"auto"}
     assert accepted == set(OUTPUT_LANGUAGES)
+
+
+def test_source_kind_customizes_language_instruction() -> None:
+    assert "transcript's" in output_language_instruction(None)
+    assert "page's" in output_language_instruction(None, source_kind="webpage")
+    assert "regardless of the page's language" in output_language_instruction("ar", source_kind="webpage")

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, FileText, Highlighter, MessageCircle, Send, StickyNote, WandSparkles, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Check, Copy, Edit3, PenLine, Plus } from 'lucide-react';
+import { Download, FileText, Highlighter, MessageCircle, RefreshCw, Send, StickyNote, WandSparkles, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Check, Copy, Edit3, PenLine, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { openSignIn } from '../../auth/services/web-app';
@@ -26,7 +26,7 @@ import { cachedPageSummary, cachedSelectionSummaries, cacheWebpageContent, isCac
 import { mutateGuestPage, readGuestPage } from '../guest/guest-page.client';
 import { importGuestPageData } from '../guest/guest-page.migration';
 import { isLocalId, localId, type GuestPageMutation } from '../guest/guest-page.types';
-import { extractActivePage, hasSiteAccess, restorePageHighlights, SiteAccessError } from '../services/page-agent.client';
+import { extractActivePage, hasSiteAccess, restorePageHighlights, SiteAccessError, TextCaptureError } from '../services/page-agent.client';
 import { subscribeWebpageEvents } from '../services/webpage-events';
 import type { WebPage } from '../types/webpage.types';
 import { PanelFooter } from '../../../shared/components/PanelFooter';
@@ -162,6 +162,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   const [status, setStatus] = useState('');
   const [enabled, setEnabled] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
+  const [textCaptureFailed, setTextCaptureFailed] = useState(false);
   const [data, setData] = useState<WebData | null>(null);
   const [summary, setSummary] = useState('');
   const [selectionSummaries, setSelectionSummaries] = useState<WebData['selection_summaries']>([]);
@@ -188,7 +189,9 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   const webpageScrollRef = useRef<HTMLElement>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const activeUrlRef = useRef<string>('');
+  const activeUserRef = useRef<string | null>(null);
   const inFlightRef = useRef<Promise<void> | null>(null);
+  const inFlightUserRef = useRef<string | null>(null);
   /** Locally extracted text and its hash: the cached copy and change detection use these. */
   const extractedRef = useRef<{ text: string; contentHash: string } | null>(null);
   const loadedConversationId = useRef<string | null>(null);
@@ -229,16 +232,20 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
   const activate = useCallback(async (force = false) => {
     const normalizedTarget = canonicalUrl(pageUrl);
-    if (!force && activeUrlRef.current === normalizedTarget && data?.id) {
+    const targetUser = session?.user.id ?? null;
+    if (!force && activeUrlRef.current === normalizedTarget && activeUserRef.current === targetUser && (targetUser ? data?.id : data?.page_id)) {
       return;
     }
     if (inFlightRef.current) {
-      return inFlightRef.current;
+      if (!force && inFlightUserRef.current === targetUser && activeUrlRef.current === normalizedTarget) {
+        return inFlightRef.current;
+      }
+      await inFlightRef.current.catch(() => undefined);
     }
 
     const execute = async () => {
       let loadedFromCache = false;
-      setBusy(true); setStatus('Requesting access to this site…'); setPermissionDenied(false);
+      setBusy(true); setStatus('Requesting access to this site…'); setPermissionDenied(false); setTextCaptureFailed(false);
       try {
         const { tabId, page: extracted } = await extractActivePage(page.url);
         setEnabled(true); setStatus('');
@@ -246,6 +253,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         const { url: normalized, pageId } = await webpageIdentity(extracted.url || pageUrl);
         const contentHash = await webpageContentHash(extracted.text);
         activeUrlRef.current = normalized;
+        activeUserRef.current = targetUser;
         extractedRef.current = { text: extracted.text, contentHash };
 
         if (!session) {
@@ -300,20 +308,31 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         setStatus('');
       } catch (error) {
         if (error instanceof SiteAccessError) setPermissionDenied(true);
-        if (!loadedFromCache) setStatus(errorMessage(error, 'Could not read this webpage.'));
-        else setStatus('');
+        if (error instanceof TextCaptureError) {
+          setTextCaptureFailed(true);
+          setEnabled(true);
+          setStatus('');
+        } else if (!loadedFromCache) {
+          setStatus(errorMessage(error, 'Could not read this webpage.'));
+        } else {
+          setStatus('');
+        }
       }
       finally { setBusy(false); }
     };
 
     const task = execute();
     inFlightRef.current = task;
+    inFlightUserRef.current = targetUser;
     try {
       await task;
     } finally {
-      inFlightRef.current = null;
+      if (inFlightRef.current === task) {
+        inFlightRef.current = null;
+        inFlightUserRef.current = null;
+      }
     }
-  }, [page.url, page.title, pageUrl, session, apiBase, outputLanguage, summaryType, data?.id]);
+  }, [page.url, page.title, pageUrl, session, apiBase, outputLanguage, summaryType, data?.id, data?.page_id]);
 
   const activateRef = useRef(activate);
   activateRef.current = activate;
@@ -324,7 +343,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       if (granted && !cancelled) void activateRef.current();
     });
     return () => { cancelled = true; };
-  }, [page.url]);
+  }, [page.url, session?.user.id]);
 
   // Chat history is fetched lazily, when the Chat tab is opened.
   useEffect(() => {
@@ -346,7 +365,14 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     const applySelectionAction = (message: { url?: string; action?: string; selectedText?: string; anchorData?: Anchor; color?: Highlight['color']; actionId?: string }) => {
       if (message.actionId && processedActionIds.current.has(message.actionId)) return;
       if (typeof message.selectedText === 'string') {
-        if (!data?.id) {
+        const readyForAction = session ? Boolean(data?.id) : Boolean(data?.page_id);
+        if (!readyForAction) {
+          if (message.action === 'summary' && textCaptureFailed && session) {
+            if (message.actionId) processedActionIds.current.add(message.actionId);
+            setSelectedText(message.selectedText); setAnchor(message.anchorData || null);
+            void summarizeSelection(message.selectedText);
+            return;
+          }
           setDeferredAction(message);
           setSelectedText(message.selectedText);
           if (message.action === 'summary') setTab('Summary');
@@ -357,7 +383,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         if (message.actionId) processedActionIds.current.add(message.actionId);
         setSelectedText(message.selectedText); setAnchor(message.anchorData || null);
         if (message.action === 'summary') { void summarizeSelection(message.selectedText); }
-        else if (message.action === 'note') { setNoteSource(message.selectedText); setNoteBody(''); setNoteMode('ai'); setNoteComposer(true); setTab('Notes'); }
+        else if (message.action === 'note') { setNoteSource(message.selectedText); setNoteBody(''); setNoteMode(session ? 'ai' : 'manual'); setNoteComposer(true); setTab('Notes'); }
         else if (message.action === 'chat') { setChatPrompt(''); setTab('Chat'); }
         else if (message.action === 'highlight' && message.color) void saveHighlight(message.selectedText, message.color, message.anchorData || null);
       }
@@ -368,7 +394,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       onActivated: (url) => { if (sameOrigin(url)) void activate(); },
       onPermissionDenied: (url) => { if (sameOrigin(url)) { setPermissionDenied(true); setStatus('Site access was not granted. Click the Noetix toolbar button to try again.'); } },
     });
-  }, [data, session, anchor, selectedText, conversationId, pageUrl]);
+  }, [data, session, anchor, selectedText, conversationId, pageUrl, textCaptureFailed]);
 
   async function refreshPage(options: { resetSummary?: boolean } = {}) {
     if (!session || !data) return null;
@@ -389,12 +415,31 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   }
 
   async function runSummary(selection?: string, force = false) {
-    if (!data?.id || !session) { setStatus('Sign in before creating a webpage summary.'); return; }
+    if (!session) { setStatus('Sign in before creating a webpage summary.'); return; }
+    let contentId = data?.id;
+    if (!contentId) {
+      if (!selection?.trim()) {
+        setTextCaptureFailed(true);
+        return;
+      }
+      setSummaryBusy(true); setAiError(null);
+      try {
+        const saved = await saveAndLoadWebpage(apiBase, { url: pageUrl, title: page.title || pageUrl, extractedText: selection });
+        savedPageRef.current = saved;
+        setData(saved);
+        contentId = saved.id;
+      } catch (error) {
+        setSummaryBusy(false);
+        setStatus(errorMessage(error, 'Could not summarize this text.'));
+        setAiError(error);
+        return;
+      }
+    }
     setSummaryBusy(true); setAiError(null);
     if (selection) setSelectionSummaries((rows) => [...rows.filter((row) => row.selected_text !== selection), { id: `pending-${Date.now()}`, selected_text: selection, text: '' }]);
     else setSummaryDraft('');
     try {
-      const result = await streamWebpageSummary(apiBase, { contentId: data.id, selectionText: selection, summaryType, forceRegenerate: force }, (delta) => selection
+      const result = await streamWebpageSummary(apiBase, { contentId, selectionText: selection, summaryType, forceRegenerate: force }, (delta) => selection
         ? setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, text: row.text + delta } : row))
         : setSummaryDraft((current) => current + delta));
       const savedId = `saved-${Date.now()}`;
@@ -570,7 +615,8 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   }
 
   useEffect(() => {
-    if (!data?.id || !deferredAction || !deferredAction.selectedText) return;
+    const readyForAction = session ? Boolean(data?.id) : Boolean(data?.page_id);
+    if (!readyForAction || !deferredAction || !deferredAction.selectedText) return;
     const action = deferredAction;
     const text = action.selectedText;
     if (!text) return;
@@ -579,10 +625,10 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     if (action.actionId) processedActionIds.current.add(action.actionId);
     setSelectedText(text); setAnchor(action.anchorData || null);
     if (action.action === 'summary') void summarizeSelection(text);
-    else if (action.action === 'note') { setNoteSource(text); setNoteBody(''); setNoteMode('ai'); setNoteComposer(true); setTab('Notes'); }
+    else if (action.action === 'note') { setNoteSource(text); setNoteBody(''); setNoteMode(session ? 'ai' : 'manual'); setNoteComposer(true); setTab('Notes'); }
     else if (action.action === 'chat') { setChatPrompt(''); setTab('Chat'); }
     else if (action.action === 'highlight' && action.color) void saveHighlight(text, action.color, action.anchorData || null);
-  }, [data?.id, deferredAction]);
+  }, [data?.id, data?.page_id, session, deferredAction]);
 
   /** Everything this page can export; lands in Noetix/Web Pages/<name>/. */
   const exportData: ExportData | null = data ? {
@@ -619,18 +665,59 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
           </div>
         )}
         {!(summary || summaryDraft) && (
-          <div className="summary-empty-state">
-            <div className="summary-heading">
-              <div>
-                <div className="eyebrow">PAGE INSIGHTS</div>
-                <h2>Summary</h2>
+          textCaptureFailed ? (
+            <div className="summary-empty-state is-capture-failed" role="status">
+              <div className="summary-empty-eyebrow">PAGE INSIGHTS</div>
+              <div className="summary-capture-icon" aria-hidden="true">
+                <Highlighter size={24} />
               </div>
+              <h2 className="summary-empty-title">Couldn’t capture page text</h2>
+              <p className="summary-empty-desc">
+                We couldn’t capture text from this website automatically. Try highlighting the text you want on the page and clicking <strong>Summarize</strong>.
+              </p>
+              <button
+                type="button"
+                className="summary-retry-btn"
+                onClick={() => void activate(true)}
+                disabled={busy}
+              >
+                <RefreshCw size={13} />
+                {busy ? 'Checking page…' : 'Try again'}
+              </button>
             </div>
-            <p className="summary-intro">Create an AI summary of this page when you’re ready.</p>
-            <button className="primary-action" onClick={() => void runSummary(undefined, false)} disabled={!data?.id || summaryBusy}>
-              {summaryBusy ? <><span className="button-spinner"/>Summarizing…</> : <><WandSparkles size={14}/>Summarize page</>}
-            </button>
-          </div>
+          ) : (
+            <div className="summary-empty-state">
+              <div className="summary-empty-eyebrow">PAGE INSIGHTS</div>
+              <button
+                type="button"
+                className="summary-hero-icon"
+                onClick={() => (session ? void runSummary(undefined, false) : void openSignIn())}
+                disabled={Boolean(session) && (summaryBusy || (busy && !data?.id))}
+                aria-label={session ? 'Summarize page' : 'Sign in to summarize page'}
+                title={session ? 'Summarize page' : 'Sign in to summarize page'}
+              >
+                {summaryBusy ? <span className="button-spinner" /> : session ? <WandSparkles size={26} /> : <LockKeyhole size={24} />}
+              </button>
+              <h2 className="summary-empty-title">Summary</h2>
+              <p className="summary-empty-desc">
+                {session
+                  ? 'Click the icon to generate an AI summary of this page when you’re ready.'
+                  : 'Sign in to generate an AI summary of this page.'}
+              </p>
+              <button
+                type="button"
+                className="primary-action summary-empty-cta"
+                onClick={() => (session ? void runSummary(undefined, false) : void openSignIn())}
+                disabled={Boolean(session) && (summaryBusy || (busy && !data?.id))}
+              >
+                {summaryBusy
+                  ? <><span className="button-spinner" />Summarizing…</>
+                  : session
+                    ? <><WandSparkles size={14} />Summarize page</>
+                    : <><LockKeyhole size={14} />Sign in to summarize</>}
+              </button>
+            </div>
+          )
         )}
 
         {(summary || summaryDraft) && (

@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 import logging
 
@@ -8,7 +9,7 @@ from starlette.background import BackgroundTask
 from sqlalchemy import func, or_, select
 
 from app.auth.rate_limit import limit_user_questions, require_guest_video, sign_in_required
-from app.auth.security import AuthenticatedUser, get_optional_user
+from app.auth.security import AuthenticatedUser, get_current_user, get_optional_user
 from app.db.models import ContentItem, Summary, UserPreference, WebPageContent
 from app.db.session import get_user_session
 from app.schemas.errors import error_payload
@@ -20,6 +21,7 @@ from app.services.content_store import transcript_for_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
 from app.services.summaries import (
     needs_multi_pass,
+    needs_webpage_multi_pass,
     stream_video_summary,
     stream_webpage_summary_style,
     suggest_video_questions,
@@ -34,14 +36,52 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/summaries", tags=["summaries"])
 
 
+async def _stream_with_stages(
+    stream_factory: Callable[[Callable[[str], None]], AsyncIterator[str]],
+    chunks: list[str],
+    *,
+    initial_stage: str,
+) -> AsyncIterator[str]:
+    yield sse_event({"type": "stage", "message": initial_stage})
+    queue: asyncio.Queue[tuple[str, str] | BaseException | None] = asyncio.Queue()
+
+    async def produce() -> None:
+        try:
+            async with aclosing(
+                stream_factory(lambda message: queue.put_nowait(("stage", message)))
+            ) as stream:
+                async for delta in stream:
+                    queue.put_nowait(("delta", delta))
+            queue.put_nowait(None)
+        except BaseException as exc:
+            queue.put_nowait(exc)
+
+    producer = asyncio.create_task(produce())
+    try:
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            if isinstance(item, BaseException):
+                raise item
+            kind, payload_text = item
+            if kind == "stage":
+                yield sse_event({"type": "stage", "message": payload_text})
+            else:
+                chunks.append(payload_text)
+                yield sse_event({"type": "delta", "text": payload_text})
+    finally:
+        if not producer.done():
+            producer.cancel()
+        await asyncio.gather(producer, return_exceptions=True)
+
+
 @router.post("/webpage/stream")
 async def create_webpage_summary_stream(
     request: WebPageSummaryCreate,
-    user: AuthenticatedUser = Depends(get_optional_user),
+    user: AuthenticatedUser = Depends(get_current_user),
     requested_model: str | None = Depends(requested_model_header),
 ):
-    if user is None:
-        raise HTTPException(status_code=401, detail="Sign in to summarize and save webpage content.")
     async with get_user_session(user.id) as session:
         content = await session.scalar(select(ContentItem).where(
             ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage",
@@ -82,19 +122,37 @@ async def create_webpage_summary_stream(
             yield sse_event({"type": "done"})
             return
         if problem:
-            yield sse_event({"type": "error", "message": problem})
+            yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", problem, False)["error"]})
             return
         parts: list[str] = []
+        long_page = needs_webpage_multi_pass(source_text, llm=llm)
         try:
-            async with aclosing(stream_webpage_summary_style(
-                title, url, source_text, summary_type, output_language, selected=selected_text is not None, llm=llm,
-            )) as stream:
-                async for delta in stream:
-                    parts.append(delta)
-                    yield sse_event({"type": "delta", "text": delta})
+            if long_page:
+                async for event in _stream_with_stages(
+                    lambda on_stage: stream_webpage_summary_style(
+                        title,
+                        url,
+                        source_text,
+                        summary_type,
+                        output_language,
+                        selected=selected_text is not None,
+                        llm=llm,
+                        on_stage=on_stage,
+                    ),
+                    parts,
+                    initial_stage="Reading this long page in parts…",
+                ):
+                    yield event
+            else:
+                async with aclosing(stream_webpage_summary_style(
+                    title, url, source_text, summary_type, output_language, selected=selected_text is not None, llm=llm,
+                )) as stream:
+                    async for delta in stream:
+                        parts.append(delta)
+                        yield sse_event({"type": "delta", "text": delta})
             result = "".join(parts).strip()
             if not result:
-                yield sse_event({"type": "error", "message": "The assistant returned an empty summary."})
+                yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", "The assistant returned an empty summary.", True)["error"]})
                 return
             async with get_user_session(user.id) as session:
                 # Row lock serialises concurrent saves (two selections summarised at once), so
@@ -103,7 +161,7 @@ async def create_webpage_summary_stream(
                     ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage",
                 ).with_for_update())
                 if owned is None:
-                    yield sse_event({"type": "error", "message": "Webpage is no longer in your library."})
+                    yield sse_event({"type": "error", **error_payload("CONTENT_REMOVED", "Webpage is no longer in your library.", False)["error"]})
                     return
                 version = (await session.scalar(select(func.coalesce(func.max(Summary.version), 0)).where(
                     Summary.user_id == user.id, Summary.content_id == request.content_id, Summary.summary_type == summary_type,
@@ -121,9 +179,9 @@ async def create_webpage_summary_stream(
                 "summaries.webpage_provider_failed",
                 extra={"provider": error.provider, "status_code": error.status_code, "error": str(error)},
             )
-            yield sse_event({"type": "error", "message": "The summary assistant is temporarily unavailable."})
+            yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", "The summary assistant is temporarily unavailable.", True)["error"]})
         except ValueError as error:
-            yield sse_event({"type": "error", "message": str(error)})
+            yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", str(error), False)["error"]})
         finally:
             # Anything that ended the request before the model produced text gives the unit back.
             await asyncio.shield(llm.release())
@@ -305,44 +363,21 @@ async def create_summary_stream(
 
         chunks: list[str] = []
         long_video = needs_multi_pass(segments, llm=llm)
-        yield sse_event({"type": "stage", "message": "Reading this long video in parts…" if long_video else "Preparing your video summary…"})
         try:
             if long_video:
-                queue: asyncio.Queue[tuple[str, str] | BaseException | None] = asyncio.Queue()
-
-                async def produce() -> None:
-                    try:
-                        async with aclosing(stream_video_summary(
-                            summary_request,
-                            output_language,
-                            llm=llm,
-                            on_stage=lambda message: queue.put_nowait(("stage", message)),
-                        )) as stream:
-                            async for delta in stream:
-                                queue.put_nowait(("delta", delta))
-                        queue.put_nowait(None)
-                    except BaseException as exc:
-                        queue.put_nowait(exc)
-
-                producer = asyncio.create_task(produce())
-                try:
-                    while True:
-                        item = await queue.get()
-                        if item is None:
-                            break
-                        if isinstance(item, BaseException):
-                            raise item
-                        kind, payload_text = item
-                        if kind == "stage":
-                            yield sse_event({"type": "stage", "message": payload_text})
-                        else:
-                            chunks.append(payload_text)
-                            yield sse_event({"type": "delta", "text": payload_text})
-                finally:
-                    if not producer.done():
-                        producer.cancel()
-                    await asyncio.gather(producer, return_exceptions=True)
+                async for event in _stream_with_stages(
+                    lambda on_stage: stream_video_summary(
+                        summary_request,
+                        output_language,
+                        llm=llm,
+                        on_stage=on_stage,
+                    ),
+                    chunks,
+                    initial_stage="Reading this long video in parts…",
+                ):
+                    yield event
             else:
+                yield sse_event({"type": "stage", "message": "Preparing your video summary…"})
                 async with aclosing(stream_video_summary(summary_request, output_language, llm=llm)) as stream:
                     async for delta in stream:
                         chunks.append(delta)

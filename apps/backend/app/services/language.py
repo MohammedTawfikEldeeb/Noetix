@@ -1,3 +1,5 @@
+from typing import Literal
+
 OUTPUT_LANGUAGES: dict[str, str] = {
     "en": "English",
     "ar": "Arabic",
@@ -22,8 +24,16 @@ def output_language_name(language: str | None) -> str | None:
     return OUTPUT_LANGUAGES.get(language)
 
 
-def output_language_instruction(language: str | None) -> str:
+def output_language_instruction(
+    language: str | None,
+    *,
+    source_kind: Literal["transcript", "webpage"] = "transcript",
+) -> str:
     name = output_language_name(language)
+    source_noun = "page" if source_kind == "webpage" else "transcript"
     if name is None:
-        return " Respond in the transcript's dominant language."
-    return f" Respond entirely in {name}, regardless of the transcript's language. Preserve proper names and quoted wording as needed."
+        return f" Respond in the {source_noun}'s dominant language."
+    return (
+        f" Respond entirely in {name}, regardless of the {source_noun}'s language. "
+        "Preserve proper names and quoted wording as needed."
+    )

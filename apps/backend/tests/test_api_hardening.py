@@ -70,6 +70,53 @@ def test_group_lines_respects_the_passage_size():
     assert "\n".join(passages).count("line") == 1_000
 
 
+def test_arabic_normalization_and_stop_words_improve_retrieval():
+    from app.services.retrieval import _terms, select_passages_detail
+
+    assert "تسعير" in _terms("ما هي خطة التسعير والأَسْعَارُ في هذا الفيديو؟")
+    assert "فيديو" not in _terms("اشرح هذا الفيديو من فضلك")
+
+    passages = [f"مقدمة عامة عن الموضوع رقم {index} " * 20 for index in range(80)]
+    passages[60] = "هنا نتحدث بالتفصيل عن تسعير الباقات السنوية وتخفيضات الشركات. " * 4
+    selection = select_passages_detail(passages, "ما هي تفاصيل التسعير؟", 4_000)
+    assert selection.truncated is True
+    assert selection.matched is True
+    assert "تسعير الباقات" in selection.text
+
+
+def test_select_passages_detail_handles_literal_gap_and_tiny_budget():
+    from app.services.retrieval import select_passages_detail
+
+    short = ["This line literally contains […] inside the text."]
+    selection = select_passages_detail(short, "anything", 1_000)
+    assert selection.truncated is False
+    assert selection.text == short[0]
+
+    tiny = select_passages_detail(["x" * 2_000, "y" * 2_000], "missing", 100)
+    assert tiny.truncated is True
+    assert len(tiny.text) == 100
+
+
+def test_script_mismatch_and_query_expansion():
+    from app.services.retrieval import expand_query_keywords, has_script_mismatch
+
+    assert has_script_mismatch("ما هو التسعير في هذا الفيديو؟", "Welcome to our SaaS pricing walkthrough and benchmarks.")
+    assert not has_script_mismatch("What is the pricing?", "Welcome to our SaaS pricing walkthrough and benchmarks.")
+    assert not has_script_mismatch("ما هو التسعير؟", "أهلاً بكم في شرح تفصيلي لخطة التسعير والمميزات.")
+
+    class StubLLM(RecordingLLM):
+        async def complete(self, messages, **_kwargs):
+            return "<think>reasoning</think> pricing tiers   annual discount"
+
+    class FailingLLM(RecordingLLM):
+        async def complete(self, messages, **_kwargs):
+            raise RuntimeError("upstream down")
+
+    expanded = asyncio.run(expand_query_keywords("ما هو التسعير؟", "English sample", llm=StubLLM()))
+    assert expanded == "pricing tiers annual discount"
+    assert asyncio.run(expand_query_keywords("ما هو التسعير؟", "English sample", llm=FailingLLM())) == ""
+
+
 # --- long-video summaries --------------------------------------------------------------------
 
 class RecordingLLM:

@@ -130,6 +130,7 @@ const BILLING_TTL_MS = 30_000;
 
 // One request serves every caller within the window (React dev double-mounts, page-to-page navigation).
 let billingCache: { token: string; at: number; promise: Promise<BillingOverview | null> } | null = null;
+let entitlementsCache: { key: string; at: number; promise: Promise<Entitlement[] | null> } | null = null;
 
 function fetchBilling(token: string, fresh: boolean): Promise<BillingOverview | null> {
   if (!fresh && billingCache?.token === token && Date.now() - billingCache.at < BILLING_TTL_MS) return billingCache.promise;
@@ -139,6 +140,19 @@ function fetchBilling(token: string, fresh: boolean): Promise<BillingOverview | 
   const entry = { token, at: Date.now(), promise };
   billingCache = entry;
   void promise.then((body) => { if (!body && billingCache === entry) billingCache = null; });
+  return promise;
+}
+
+function fetchEntitlements(token: string, planId: string | undefined, periodStart: string | undefined): Promise<Entitlement[] | null> {
+  const key = `${token}:${planId ?? ''}:${periodStart ?? ''}`;
+  if (entitlementsCache?.key === key && Date.now() - entitlementsCache.at < BILLING_TTL_MS) return entitlementsCache.promise;
+  const promise = fetch(`${getApiBase()}/billing/entitlements`, { headers: { Authorization: `Bearer ${token}` } })
+    .then((res) => (res.ok ? (res.json() as Promise<{ quotas?: Entitlement[] } | null>) : null))
+    .then((body) => (Array.isArray(body?.quotas) ? body.quotas : null))
+    .catch(() => null);
+  const entry = { key, at: Date.now(), promise };
+  entitlementsCache = entry;
+  void promise.then((quotas) => { if (!quotas && entitlementsCache === entry) entitlementsCache = null; });
   return promise;
 }
 
@@ -224,10 +238,9 @@ function UsageMeters({ session, planId, periodStart }: { session: Session; planI
   const token = session.access_token;
   useEffect(() => {
     let active = true;
-    fetch(`${getApiBase()}/billing/entitlements`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body: { quotas?: Entitlement[] } | null) => { if (active && Array.isArray(body?.quotas)) setRows(body.quotas); })
-      .catch(() => { /* the meters are a nicety; the plan above still renders */ });
+    void fetchEntitlements(token, planId, periodStart).then((quotas) => {
+      if (active && quotas) setRows(quotas);
+    });
     return () => { active = false; };
   }, [token, planId, periodStart]);
   if (!rows?.length) return null;
