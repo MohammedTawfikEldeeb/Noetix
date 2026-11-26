@@ -14,7 +14,7 @@ import { GuestPageStore } from '../features/webpage/guest/guest-page.store';
 import { createRuntimeRouter } from '../infrastructure/messaging/runtime-messaging';
 import { isRecord } from '../shared/utils/guards';
 import { sha256 } from '../shared/utils/text';
-import { canonicalUrl, isWebPage, youtubeVideoId } from '../shared/utils/url';
+import { canonicalUrl, isPdfUrl, isWebPage, youtubeVideoId } from '../shared/utils/url';
 
 const USER_ID = /^[0-9a-f-]{36}$/i;
 const newActionId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -198,11 +198,12 @@ export default defineBackground(() => {
       try {
         const url = new URL(tab.url);
         const youtube = url.hostname === 'youtube.com' || url.hostname.endsWith('.youtube.com') || url.hostname === 'youtu.be';
-        if (url.protocol === 'http:' || url.protocol === 'https:') {
+        if (url.protocol === 'http:' || url.protocol === 'https:' || (url.protocol === 'file:' && isPdfUrl(url.href))) {
           void chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: url.href } satisfies OpenedFor });
           if (!youtube) {
             pageUrl = url;
-            pagePermission = chrome.permissions.request({ origins: [`${url.origin}/*`] });
+            // A local PDF is read through file:///*; Chrome's "Allow access to file URLs" switch gates it too.
+            pagePermission = chrome.permissions.request({ origins: [url.protocol === 'file:' ? 'file:///*' : `${url.origin}/*`] });
           }
         } else void chrome.storage.session.remove(OPENED_FOR_KEY);
       } catch { /* Restricted browser pages do not receive page access. */ }
@@ -215,7 +216,8 @@ export default defineBackground(() => {
           void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_PERMISSION_DENIED', url: activatedUrl }).catch(() => undefined);
           return;
         }
-        await chrome.scripting.executeScript({ target: { tabId: tab.id! }, files: ['page-agent.js'] });
+        // Chrome's PDF viewer has no page DOM for the agent; the panel reads the file itself.
+        if (!isPdfUrl(activatedUrl)) await chrome.scripting.executeScript({ target: { tabId: tab.id! }, files: ['page-agent.js'] });
         void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_ACTIVATED', url: activatedUrl }).catch(() => undefined);
       }).catch(() => undefined);
     }
@@ -248,14 +250,14 @@ export default defineBackground(() => {
     if (changeInfo.url) void closePanelIfNavigated(tabId, tab.windowId, changeInfo.url);
 
     const tabUrl = tab.url || changeInfo.url;
-    if (!tabUrl || !isWebPage(tabUrl)) return;
+    if (!tabUrl || !isWebPage(tabUrl) || isPdfUrl(tabUrl)) return;
     if (changeInfo.status === 'complete') void injectPageAgentIfAllowed(tabId, tabUrl);
   });
 
   void chrome.tabs.query({}).then(async (tabs) => {
     await Promise.allSettled(
       tabs
-        .filter((tab): tab is chrome.tabs.Tab & { id: number; url: string } => tab.id !== undefined && Boolean(tab.url) && isWebPage(tab.url!))
+        .filter((tab): tab is chrome.tabs.Tab & { id: number; url: string } => tab.id !== undefined && Boolean(tab.url) && isWebPage(tab.url!) && !isPdfUrl(tab.url!))
         .map((tab) => injectPageAgentIfAllowed(tab.id, tab.url)),
     );
   }).catch(() => undefined);

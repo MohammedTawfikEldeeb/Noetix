@@ -216,8 +216,9 @@ async def _run_map_pass[PartT](
     label_for_part: Callable[[int, PartT], str],
     empty_error: str,
     on_stage: Callable[[str], None] | None = None,
+    concurrency: int = MAX_MAP_CONCURRENCY,
 ) -> list[str]:
-    semaphore = asyncio.Semaphore(MAX_MAP_CONCURRENCY)
+    semaphore = asyncio.Semaphore(concurrency)
 
     async def summarize_part(index: int, part: PartT) -> tuple[int, str]:
         async with semaphore:

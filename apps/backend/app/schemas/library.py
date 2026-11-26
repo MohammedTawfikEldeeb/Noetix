@@ -53,6 +53,30 @@ class WebPageCreate(BaseModel):
     extracted_text: Annotated[str, Field(min_length=1, max_length=160_000), AfterValidator(non_blank)]
 
 
+class PdfOutlineItem(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    page: int = Field(ge=1)
+    depth: int = Field(default=0, ge=0, le=12)
+
+
+class PdfCreate(BaseModel):
+    """A PDF's text, extracted page by page in the browser (pdf.js)."""
+
+    url: str | None = Field(default=None, max_length=4_000)
+    file_name: str | None = Field(default=None, max_length=255)
+    title: Annotated[str, Field(min_length=1, max_length=500), AfterValidator(non_blank)]
+    # SHA-256 of the file bytes: the same PDF opened from disk or a URL is one library item.
+    file_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    pages: list[Annotated[str, Field(max_length=200_000)]] = Field(min_length=1, max_length=2_000)
+    outline: list[PdfOutlineItem] = Field(default_factory=list, max_length=2_000)
+
+
+class PdfSummaryCreate(BaseModel):
+    content_id: UUID
+    summary_type: Literal["quick", "detailed"] | None = None
+    force_regenerate: bool = False
+
+
 class WebPageSummaryCreate(BaseModel):
     content_id: UUID
     selection_text: Annotated[str, Field(min_length=1, max_length=20_000), AfterValidator(non_blank)] | None = None

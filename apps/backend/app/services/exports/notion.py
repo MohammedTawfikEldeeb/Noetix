@@ -124,7 +124,7 @@ DOCUMENT_TITLES = {
     "notes": "Notes",
     "highlights": "Highlights",
 }
-SECTION_TITLES = {"youtube": "YouTube", "webpage": "Web Pages"}
+SECTION_TITLES = {"youtube": "YouTube", "webpage": "Web Pages", "pdf": "PDFs"}
 ROOT_FOLDER_TITLE = "Noetix"
 
 
@@ -319,10 +319,9 @@ async def export_to_notion(
                 for page in existing:
                     if _normalized(page["title"]) == _normalized(title):
                         await _archive_page(client, headers, page["id"])
-                blocks = [
-                    {"object": "block", "type": "bookmark", "bookmark": {"url": source_url}},
-                    *markdown_to_notion_blocks(markdown),
-                ]
+                # A local PDF has no public URL to bookmark.
+                bookmark = [{"object": "block", "type": "bookmark", "bookmark": {"url": source_url}}] if source_url.startswith(("http://", "https://")) else []
+                blocks = [*bookmark, *markdown_to_notion_blocks(markdown)]
                 page = await _create_page(client, headers, item_page["id"], title, blocks)
                 exported.append({"kind": kind, "page_url": str(page.get("url") or _page_url(str(page["id"])))})
             return {"page_id": item_page["id"], "page_url": item_page["url"], "title": name, "documents": exported}

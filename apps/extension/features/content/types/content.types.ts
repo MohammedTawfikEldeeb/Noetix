@@ -4,11 +4,12 @@
  * A row there is unique per `(user_id, source_type, source_id)`:
  * - YouTube: `source_id` is the 11-character video id.
  * - Webpage: `source_id` is the SHA-256 of the canonical URL (the "page id").
+ * - PDF: `source_id` is the SHA-256 of the file bytes (the "pdf id").
  *
  * The extension never invents a second identity: before the backend assigns a
  * `content_id` (UUID), a resource is addressed by its `(sourceType, sourceId)`.
  */
-export type ContentSourceType = 'youtube' | 'webpage';
+export type ContentSourceType = 'youtube' | 'webpage' | 'pdf';
 
 export type ContentSource = {
   sourceType: ContentSourceType;
@@ -23,7 +24,7 @@ export function resourceKeyFor(source: ContentSource): ResourceKey {
 }
 
 export function parseResourceKey(key: string): ContentSource | null {
-  const match = key.match(/^(youtube|webpage):(.+)$/);
+  const match = key.match(/^(youtube|webpage|pdf):(.+)$/);
   return match ? { sourceType: match[1] as ContentSourceType, sourceId: match[2]! } : null;
 }
 

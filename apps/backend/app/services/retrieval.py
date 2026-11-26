@@ -89,6 +89,18 @@ def group_lines(lines: list[str], size: int = 2_000) -> list[str]:
     return passages
 
 
+def keyword_scores(passages: list[str], query: str) -> list[float]:
+    """IDF-weighted overlap between each passage and the query's terms (Arabic-normalised)."""
+    count = len(passages)
+    wanted = set(_terms(query))
+    passage_terms = [set(_terms(passage)) for passage in passages]
+    document_frequency = Counter(term for terms in passage_terms for term in terms if term in wanted)
+    return [
+        sum(math.log(1 + count / document_frequency[term]) for term in terms & wanted)
+        for terms in passage_terms
+    ]
+
+
 def select_passages_detail(
     passages: list[str],
     query: str,
@@ -103,13 +115,7 @@ def select_passages_detail(
         return PassageSelection("\n".join(passages), truncated=False, matched=True)
 
     count = len(passages)
-    wanted = set(_terms(query))
-    passage_terms = [set(_terms(passage)) for passage in passages]
-    document_frequency = Counter(term for terms in passage_terms for term in terms if term in wanted)
-    scores = [
-        sum(math.log(1 + count / document_frequency[term]) for term in terms & wanted)
-        for terms in passage_terms
-    ]
+    scores = keyword_scores(passages, query)
     matched = any(score > 0 for score in scores)
 
     chosen: set[int] = set()

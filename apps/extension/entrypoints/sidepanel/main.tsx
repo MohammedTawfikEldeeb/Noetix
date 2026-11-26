@@ -12,6 +12,7 @@ import '../../styles/editorial.css';
 import '../../styles/settings.css';
 import '../../styles/export.css';
 import '../../styles/unified.css';
+import '../../styles/pdf.css';
 
 const rootElement = document.getElementById('root');
 

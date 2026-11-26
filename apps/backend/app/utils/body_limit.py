@@ -10,6 +10,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # The largest legitimate body is a transcript import: 2M characters, up to ~4 MB of UTF-8
 # for Arabic, plus per-segment JSON overhead.
 MAX_BODY_BYTES = 8 * 1024 * 1024
+# A PDF's extracted text: up to 3M characters (6+ MB of UTF-8 for Arabic) plus JSON overhead.
+PATH_LIMITS = {"/content/pdf": 16 * 1024 * 1024}
 
 
 class _TooLarge(Exception):
@@ -17,16 +19,18 @@ class _TooLarge(Exception):
 
 
 class BodySizeLimitMiddleware:
-    def __init__(self, app: ASGIApp, max_bytes: int = MAX_BODY_BYTES):
+    def __init__(self, app: ASGIApp, max_bytes: int = MAX_BODY_BYTES, path_limits: dict[str, int] | None = None):
         self.app = app
         self.max_bytes = max_bytes
+        self.path_limits = PATH_LIMITS if path_limits is None else path_limits
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        max_bytes = self.path_limits.get(scope.get("path", ""), self.max_bytes)
         declared = dict(scope.get("headers") or []).get(b"content-length")
-        if declared is not None and (not declared.isdigit() or int(declared) > self.max_bytes):
+        if declared is not None and (not declared.isdigit() or int(declared) > max_bytes):
             await _reject(send)
             return
 
@@ -38,7 +42,7 @@ class BodySizeLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > max_bytes:
                     raise _TooLarge
             return message
 

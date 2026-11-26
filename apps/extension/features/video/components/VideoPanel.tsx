@@ -29,6 +29,7 @@ import { streamYoutubeTranscript } from '../../transcripts/services/transcript.a
 import type { Segment } from '../../transcripts/types/transcript.types';
 import { transcriptContextAt } from '../../transcripts/utils/transcript.utils';
 import { WebPagePanel } from '../../webpage/components/WebPagePanel';
+import { PdfPanel } from '../../pdf/components/PdfPanel';
 import { cachedVideoSummary, cacheVideoSummary, cacheVideoTranscript, cacheYoutubeContent, videoResourceKey } from '../cache/video-cache';
 import { latestConversation } from '../../content/cache/content-cache.selectors';
 import { clearPendingGuestResult, guestResultVideoId, readGuestVideo, saveGuestNotes, saveGuestSummary, saveGuestVideo } from '../guest/guest-video.store';
@@ -933,7 +934,9 @@ export function VideoPanel({ session }: { session: Session | null }) {
     : videoPreview;
   const showStatusCard = cacheStale || apiPermissionRequired || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status));
   const webpageKey = page?.type === 'webpage' ? (() => { try { return canonicalUrl(page.url); } catch { return page.url; } })() : '';
-  if (page?.type === 'webpage') return <WebPagePanel key={webpageKey} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={webpageSummaryType}/>;
+  // Keyed without the #page=N hash, so jumping to a cited page does not reload the panel.
+  if (page?.type === 'pdf') return <PdfPanel key={(() => { try { return canonicalUrl(page.url); } catch { return page.url; } })()} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={webpageSummaryType}/>;
+  if (page?.type === 'webpage') return <WebPagePanel key={webpageKey} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={webpageSummaryType} onPdfDetected={() => setPage((current) => (current && current.url === page.url ? { ...current, type: 'pdf' } : current))}/>;
   if (page?.type === 'unsupported') return <main className="shell webpage-shell"><header className="topbar"><strong>Noetix</strong></header><section className="webpage-heading"><span className="webpage-domain">PAGE ACCESS UNAVAILABLE</span><h1>This page can’t be opened in Noetix</h1><p>Noetix works on readable public webpages and YouTube. Browser settings pages, extension stores, and protected pages are restricted by Chrome.</p></section></main>;
   return <main className="shell webpage-shell">
     <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>

@@ -11,6 +11,7 @@ from app.schemas.library import NoteCreate, NoteDraftCreate, NoteUpdate, WebPage
 from app.services.billing.metering import authorize_ai_call, requested_model_header
 from app.services.billing.quotas import enforce_rows
 from app.services.content_store import transcript_for_content, webpage_for_content
+from app.services.pdf_documents import pdf_for_content, plain_text
 from app.services.llm.base import LLMProviderError
 from app.services.notes import draft_timestamped_note, draft_webpage_note
 from app.utils.timestamps import format_timestamp
@@ -128,16 +129,16 @@ async def draft_webpage_note_route(
     # Short read transaction, released before the LLM call (see draft_note).
     async with get_user_session(user.id) as db:
         content = await db.scalar(select(ContentItem).where(
-            ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage",
+            ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type.in_(("webpage", "pdf")),
         ))
         if content is None:
-            raise HTTPException(status_code=404, detail="Webpage is not in your library.")
+            raise HTTPException(status_code=404, detail="This page is not in your library.")
         title = content.title
-        page = await webpage_for_content(db, content.id, user.id)
+        page = await (pdf_for_content if content.source_type == "pdf" else webpage_for_content)(db, content.id, user.id)
         if page is None:
-            raise HTTPException(status_code=409, detail="Reload this webpage before drafting a note.")
+            raise HTTPException(status_code=409, detail="Reload this page before drafting a note.")
         selected_text = request.selected_text.strip() if request.selected_text else ""
-        source_text = selected_text or page.extracted_text[:12_000]
+        source_text = selected_text or plain_text(page.extracted_text)[:12_000]
         preference = await db.get(UserPreference, user.id)
         language = preference.language if preference else None
     llm = await authorize_ai_call(user.id, "note_draft", requested_model=requested_model)

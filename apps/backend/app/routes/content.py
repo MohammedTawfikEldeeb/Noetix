@@ -6,11 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
 from app.db.models import ContentItem, Conversation, Highlight, Note, Summary, UserPreference
-from app.db.session import get_system_session
+from app.db.session import get_system_session, get_user_session
 from app.routes.highlights import highlight_payload
 from app.routes.notes import note_payload
 from app.schemas.imports import ImportContentRequest
-from app.schemas.library import WebPageCreate
+from app.schemas.library import PdfCreate, WebPageCreate
 from app.services.billing.quotas import quotas_for
 from app.services.content_store import (
     canonical_webpage_url,
@@ -21,6 +21,16 @@ from app.services.content_store import (
     upsert_youtube_content,
     webpage_for_content,
     youtube_video_id,
+)
+from app.services.pdf_documents import (
+    PdfProblem,
+    clean_pages,
+    needs_indexing,
+    parse_outline,
+    pdf_for_content,
+    pdf_source_url,
+    schedule_indexing,
+    upsert_pdf_content,
 )
 from app.services.transcripts import read_cached_transcript, transcript_source_hash
 
@@ -127,6 +137,7 @@ async def list_library(
         "source_id": item.source_id,
         "video_id": item.source_id if item.source_type == "youtube" else None,
         "page_id": item.source_id if item.source_type == "webpage" else None,
+        "pdf_id": item.source_id if item.source_type == "pdf" else None,
         "url": item.source_url,
         "title": item.title,
         "author": item.author,
@@ -137,6 +148,38 @@ async def list_library(
 
 async def _webpage_payload(session: AsyncSession, user: AuthenticatedUser, content: ContentItem, page_id: str) -> dict[str, object]:
     body = await webpage_for_content(session, content.id, user.id)
+    return await _document_payload(
+        session, user, content,
+        text_hash=body.text_sha256 if body else "",
+        extra={"page_id": page_id, "extracted_text": body.extracted_text if body else ""},
+    )
+
+
+async def _pdf_payload(session: AsyncSession, user: AuthenticatedUser, content: ContentItem, *, start_indexing: bool) -> dict[str, object]:
+    """`start_indexing` only from a committed read: the indexer works in its own transaction."""
+    body = await pdf_for_content(session, content.id, user.id)
+    index_status = body.index_status if body else "none"
+    if start_indexing and body is not None and needs_indexing(body):
+        schedule_indexing(content.id, user.id)
+        index_status = "indexing"
+    # The text itself is not sent back: a book can be megabytes, and the client already has it.
+    return await _document_payload(
+        session, user, content,
+        text_hash=body.text_sha256 if body else "",
+        extra={
+            "pdf_id": content.source_id,
+            "page_count": body.page_count if body else 0,
+            "size_class": body.size_class if body else "small",
+            "index_status": index_status,
+            "outline": body.outline if body else [],
+        },
+    )
+
+
+async def _document_payload(
+    session: AsyncSession, user: AuthenticatedUser, content: ContentItem, *, text_hash: str, extra: dict[str, object],
+) -> dict[str, object]:
+    """The saved state of a webpage or PDF: its summary for the current text, notes, chats."""
     preference = await session.get(UserPreference, user.id)
     language = preference.language if preference else None
     summary_type = preference.webpage_summary_type if preference else "detailed"
@@ -157,14 +200,13 @@ async def _webpage_payload(session: AsyncSession, user: AuthenticatedUser, conte
         unique_highlights.append(highlight)
     highlights = list(reversed(unique_highlights))
     conversations = list((await session.scalars(select(Conversation).where(Conversation.user_id == user.id, Conversation.content_id == content.id).order_by(desc(Conversation.updated_at)))).all())
-    text_hash = body.text_sha256 if body else ""
     page_summary = next((row for row in summary_rows if row.scope == "page" and row.source_hash == text_hash), None)
     if page_summary is None:
         page_summary = next((row for row in summary_rows if row.scope == "page"), None)
     selection_summaries = [row for row in summary_rows if row.scope == "selection"]
     return {
-        "id": str(content.id), "content_id": str(content.id), "page_id": page_id, "url": content.source_url, "title": content.title,
-        "extracted_text": body.extracted_text if body else "", "text_sha256": text_hash,
+        "id": str(content.id), "content_id": str(content.id), "url": content.source_url, "title": content.title,
+        "text_sha256": text_hash, **extra,
         "summary": {"id": str(page_summary.id), "type": page_summary.summary_type, "text": page_summary.summary_text, "output_language": page_summary.output_language} if page_summary else None,
         "selection_summaries": [{"id": str(row.id), "text": row.summary_text, "selected_text": row.selected_text, "created_at": row.created_at.isoformat()} for row in selection_summaries],
         "notes": [note_payload(row) for row in notes],
@@ -209,6 +251,48 @@ async def get_webpage(
     if content is None:
         raise HTTPException(status_code=404, detail="Webpage is not in your library.")
     return await _webpage_payload(db, user, content, page_id)
+
+
+@router.post("/pdf")
+async def upsert_pdf(
+    request: PdfCreate,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, object]:
+    """Stores a PDF's page texts. A large PDF starts embedding in the background."""
+    try:
+        pages = clean_pages(request.pages)
+    except PdfProblem as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    async with get_user_session(user.id) as db:
+        content, _, index_now = await upsert_pdf_content(
+            db,
+            user.id,
+            file_sha256=request.file_sha256,
+            source_url=pdf_source_url(request.url, request.file_name),
+            title=request.title,
+            pages=pages,
+            outline=parse_outline([item.model_dump() for item in request.outline], len(pages)),
+        )
+        payload = await _pdf_payload(db, user, content, start_indexing=False)
+    # Only now is the text committed, so the background indexer can read it.
+    if index_now:
+        schedule_indexing(content.id, user.id)
+        payload["index_status"] = "indexing"
+    return payload
+
+
+@router.get("/pdf/{pdf_id}")
+async def get_pdf(
+    pdf_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> dict[str, object]:
+    content = await db.scalar(select(ContentItem).where(
+        ContentItem.user_id == user.id, ContentItem.source_type == "pdf", ContentItem.source_id == pdf_id,
+    ))
+    if content is None:
+        raise HTTPException(status_code=404, detail="PDF is not in your library.")
+    return await _pdf_payload(db, user, content, start_indexing=True)
 
 
 @router.get("/youtube/{video_id}")

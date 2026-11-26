@@ -1,0 +1,34 @@
+/* PDF panel: clickable page citations and the retrieval-index status pill. */
+
+.page-citation {
+  display: inline;
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: #edf2ff;
+  color: #1953bd;
+  font: 600 .92em var(--font-ui);
+  white-space: nowrap;
+  direction: ltr;
+  unicode-bidi: isolate;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.page-citation:hover { background: #dbe6ff; color: #0f3f99; }
+.page-citation:focus-visible { outline: 2px solid #2458d3; outline-offset: 1px; }
+.page-citation.static { cursor: default; background: #f1f0ec; color: #565852; }
+
+.pdf-index-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 600 10px var(--font-ui);
+  line-height: 1.4;
+}
+.pdf-index-pill .button-spinner { width: 9px; height: 9px; }
+.pdf-index-pill.indexing { background: #f2f5fb; color: #3b5a99; }
+.pdf-index-pill.ready { background: #eef7f0; color: #2f6b47; }
+.pdf-index-pill.failed { background: #f8f1ea; color: #8a5a2b; }

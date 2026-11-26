@@ -32,6 +32,7 @@ import { importGuestPageData } from '../guest/guest-page.migration';
 import { isLocalId, localId, type GuestPageMutation } from '../guest/guest-page.types';
 import { extractActivePage, followPageSelection, hasSiteAccess, restorePageHighlights, SiteAccessError, TextCaptureError } from '../services/page-agent.client';
 import { subscribeWebpageEvents } from '../services/webpage-events';
+import { isPdfResponse } from '../../pdf/services/pdf-access';
 import type { WebPage } from '../types/webpage.types';
 import { SourceHeader } from '../../../shared/components/SourceHeader';
 import { StartState } from '../../../shared/components/StartState';
@@ -51,7 +52,7 @@ type WebData = WebpageContent;
 const TABS: Tab[] = ['Summary', 'Highlights', 'Notes', 'Chat'];
 const ICON = { Highlights: Highlighter, Summary: FileText, Notes: StickyNote, Chat: MessageCircle };
 
-export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryType }: { page: Pick<WebPage, 'url' | 'title'>; session: Session | null; apiBase: string; outputLanguage: string; summaryType: string }) {
+export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryType, onPdfDetected }: { page: Pick<WebPage, 'url' | 'title'>; session: Session | null; apiBase: string; outputLanguage: string; summaryType: string; onPdfDetected?: () => void }) {
   const [exportRequest, setExportRequest] = useState<{ scope: ExportScope; destination?: ExportDestination; name?: string } | null>(null);
   const [exportNotice, setExportNotice] = useState<ExportResult | null>(null);
   const [tab, setTab] = useState<Tab>('Summary');
@@ -225,6 +226,8 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       } catch (error) {
         if (error instanceof SiteAccessError) setPermissionDenied(true);
         if (error instanceof TextCaptureError) {
+          // A PDF served without a .pdf URL shows Chrome's viewer, which has no page text.
+          if (onPdfDetected) void isPdfResponse(page.url).then((isPdf) => { if (isPdf) onPdfDetected(); });
           setTextCaptureFailed(true);
           setEnabled(true);
           setStatus('');

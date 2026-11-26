@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import React from 'react';
 import { containsArabic, timestampSeconds } from '../../../shared/utils/text';
+import { PageCitation } from '../../../shared/components/PageCitation';
+import { citationPage } from '../../pdf/utils/pdf-text';
 
 export { containsArabic, timestampSeconds };
 
@@ -113,7 +115,7 @@ export function renderInlineMarkdown(
   onTimestamp?: (seconds: number) => void,
 ): ReactNode[] {
   const pattern =
-    /(\*\*[^*]+?\*\*|__[^_]+?__|`[^`]+?`|\*[^*\n]+?\*|【\d{1,3}:\d{2}(?::\d{2})?】|\[\d{1,3}:\d{2}(?::\d{2})?\]|\b(?:\d{1,2}:)?\d{2}:\d{2}\b)/g;
+    /(\*\*[^*]+?\*\*|__[^_]+?__|`[^`]+?`|\*[^*\n]+?\*|【\d{1,3}:\d{2}(?::\d{2})?】|\[\d{1,3}:\d{2}(?::\d{2})?\]|\b(?:\d{1,2}:)?\d{2}:\d{2}\b|\((?:pp?|ص)\.?\s?\d{1,4}(?:\s?[–-]\s?\d{1,4})?(?:\s?[,،]\s?\d{1,4})*\))/g;
   const parts = text.split(pattern).filter(Boolean);
 
   return parts.map((part, index) => {
@@ -140,6 +142,8 @@ export function renderInlineMarkdown(
         </em>
       );
     }
+    const citedPage = citationPage(part);
+    if (citedPage !== null) return <PageCitation key={key} label={part} page={citedPage} />;
     const timeMatch = part.match(/^[【\[]?((?:\d{1,3}:)?\d{1,3}:\d{2})[】\]]?$/);
     if (timeMatch) {
       const seconds = timestampSeconds(timeMatch[1]!);

@@ -248,6 +248,51 @@ class OpenAICompatibleProvider:
             delay = max(delay, error.retry_after)
         return delay
 
+    async def embed(self, inputs: list[str], *, model: str) -> tuple[list[list[float]], int]:
+        """Embed `inputs` with an OpenAI-compatible `/embeddings` model.
+
+        Returns the vectors in input order and the prompt tokens the provider billed. Retries
+        transient failures with the same backoff as chat calls.
+        """
+        if not self.api_key:
+            raise LLMProviderError(self.missing_key_message, retryable=False, provider=self.provider_name)
+        if not inputs:
+            return [], 0
+        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        payload = {"model": model, "input": inputs}
+        for attempt in range(self.max_retries + 1):
+            try:
+                client = shared_client("llm", timeout=LLM_TIMEOUT)
+                response = await client.post(f"{self.base_url}/embeddings", headers=headers, json=payload)
+                if response.is_error:
+                    raise LLMProviderError(
+                        f"Embedding provider returned HTTP {response.status_code}: {response.text[:400]}",
+                        status_code=response.status_code,
+                        retryable=response.status_code in RETRYABLE_STATUS_CODES,
+                        provider=self.provider_name,
+                        retry_after=parse_retry_after(response.headers.get("retry-after")),
+                    )
+                body = response.json()
+                rows = sorted(body.get("data") or [], key=lambda row: row.get("index", 0))
+                vectors = [row["embedding"] for row in rows]
+                if len(vectors) != len(inputs):
+                    raise LLMProviderError(
+                        f"Embedding provider returned {len(vectors)} vectors for {len(inputs)} inputs.",
+                        retryable=False, provider=self.provider_name,
+                    )
+                return vectors, _int((body.get("usage") or {}).get("prompt_tokens"))
+            except httpx.HTTPError as error:
+                provider_error = LLMProviderError(
+                    f"Could not connect to the embedding provider: {error}", retryable=True, provider=self.provider_name,
+                )
+            except LLMProviderError as error:
+                provider_error = error
+            delay = self._retry_delay(attempt, provider_error) if provider_error.retryable and attempt < self.max_retries else None
+            if delay is None:
+                raise provider_error
+            await asyncio.sleep(delay)
+        raise AssertionError("unreachable")
+
     async def _stream_chat_iter(
         self,
         messages: list[dict[str, str]],

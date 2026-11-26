@@ -15,7 +15,9 @@ export default defineConfig({
     permissions: ['sidePanel', 'activeTab', 'storage', 'clipboardWrite', 'identity', 'scripting'],
     externally_connectable: { matches: externalWebOrigins.map((origin) => `${origin}/*`) },
     host_permissions: ['http://127.0.0.1:8000/*'],
-    optional_host_permissions: ['http://*/*', 'https://*/*'],
+    // file:///* lets Noetix read a PDF opened from this computer (Chrome also asks the user to
+    // turn on "Allow access to file URLs" for the extension).
+    optional_host_permissions: ['http://*/*', 'https://*/*', 'file:///*'],
     // Requested on the first Markdown/TXT export, to save into Downloads/Noetix/… folders.
     optional_permissions: ['downloads'],
     action: { default_title: 'Open Noetix' },

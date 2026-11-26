@@ -26,9 +26,13 @@ from sqlalchemy import (
     func,
     text,
 )
+from pgvector.sqlalchemy import Vector
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+
+# multilingual-e5-large
+EMBEDDING_DIMENSIONS = 1024
 
 # Supabase Auth owns this table. The lightweight metadata entry resolves the FK
 # without asking Alembic to create or alter anything in the protected auth schema.
@@ -98,8 +102,8 @@ class IntegrationConnection(TimestampMixin, Base):
 class ContentItem(TimestampMixin, Base):
     __tablename__ = "content_items"
     __table_args__ = (
-        CheckConstraint("source_type IN ('youtube', 'webpage')", name="ck_content_items_source_type"),
-        CheckConstraint("(source_type = 'youtube' AND source_id ~ '^[A-Za-z0-9_-]{11}$') OR (source_type = 'webpage' AND source_id ~ '^[a-f0-9]{64}$')", name="ck_content_items_source_id"),
+        CheckConstraint("source_type IN ('youtube', 'webpage', 'pdf')", name="ck_content_items_source_type"),
+        CheckConstraint("(source_type = 'youtube' AND source_id ~ '^[A-Za-z0-9_-]{11}$') OR (source_type IN ('webpage', 'pdf') AND source_id ~ '^[a-f0-9]{64}$')", name="ck_content_items_source_id"),
         CheckConstraint("processing_status IN ('new', 'processing', 'ready', 'failed')", name="ck_content_items_processing_status"),
         UniqueConstraint("id", "user_id", name="uq_content_items_id_user"),
         UniqueConstraint("user_id", "source_type", "source_id", name="uq_content_items_user_source"),
@@ -128,6 +132,83 @@ class WebPageContent(Base):
     extracted_text: Mapped[str] = mapped_column(Text, nullable=False)
     text_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class PdfContent(Base):
+    """A PDF's extracted text and its retrieval-index state.
+
+    `extracted_text` holds the pages joined with form feeds (`\\f`), so page numbers survive.
+    Small PDFs are used whole, like a webpage; large ones are also chunked and embedded into
+    `content_chunks` for retrieval.
+    """
+
+    __tablename__ = "pdf_contents"
+    __table_args__ = (
+        CheckConstraint("size_class IN ('small', 'large')", name="ck_pdf_contents_size_class"),
+        CheckConstraint("index_status IN ('none', 'indexing', 'ready', 'failed')", name="ck_pdf_contents_index_status"),
+        CheckConstraint("page_count > 0", name="ck_pdf_contents_page_count_positive"),
+        ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_pdf_contents_content_owner"),
+        Index("ix_pdf_contents_user_content", "user_id", "content_id"),
+    )
+
+    content_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    file_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    page_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    extracted_text: Mapped[str] = mapped_column(Text, nullable=False)
+    text_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    outline: Mapped[list[dict[str, object]]] = mapped_column(JSON, nullable=False, server_default=text("'[]'"))
+    size_class: Mapped[str] = mapped_column(String(8), nullable=False)
+    index_status: Mapped[str] = mapped_column(String(12), nullable=False, server_default=text("'none'"))
+    index_error: Mapped[str | None] = mapped_column(String(500))
+    embedding_model: Mapped[str | None] = mapped_column(String(128))
+    indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class ContentChunk(Base):
+    """One retrieval chunk of a large document, with its embedding."""
+
+    __tablename__ = "content_chunks"
+    __table_args__ = (
+        CheckConstraint("chunk_index >= 0", name="ck_content_chunks_index_nonnegative"),
+        CheckConstraint("page_start >= 1 AND page_end >= page_start", name="ck_content_chunks_pages"),
+        ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_content_chunks_content_owner"),
+        UniqueConstraint("content_id", "chunk_index", name="uq_content_chunks_content_index"),
+        # Searches are always scoped to one document, so they scan its chunks exactly via this
+        # index; a global ANN index would only lose recall under the per-document filter.
+        Index("ix_content_chunks_user_content", "user_id", "content_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    content_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_start: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_end: Mapped[int] = mapped_column(Integer, nullable=False)
+    section_title: Mapped[str | None] = mapped_column(String(300))
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    token_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
+
+
+class SummaryPartNote(Base):
+    """Map-step notes of a long document summary, reused when only the style or language changes."""
+
+    __tablename__ = "summary_part_notes"
+    __table_args__ = (
+        CheckConstraint("part_index >= 0", name="ck_summary_part_notes_index_nonnegative"),
+        ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_summary_part_notes_content_owner"),
+        Index("ix_summary_part_notes_user_content", "user_id", "content_id"),
+    )
+
+    content_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    text_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    part_index: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    label: Mapped[str] = mapped_column(String(300), nullable=False)
+    notes: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class Transcript(TimestampMixin, Base):

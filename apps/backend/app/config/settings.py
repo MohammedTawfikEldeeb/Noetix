@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     freetranscript_api_key: str | None = None
     sovereigneg_api_key: str | None = None
     sovereigneg_model: str = "gpt-oss-20b"
+    # Must produce app.db.models.EMBEDDING_DIMENSIONS-long vectors (1024 for e5-large).
+    sovereigneg_embedding_model: str = "multilingual-e5-large"
     notion_api_version: str = "2026-03-11"
     payments_provider: str = "whop"
     whop_api_base: str = "https://api.whop.com/api/v1"

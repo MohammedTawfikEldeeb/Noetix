@@ -40,9 +40,11 @@ MODEL_HEADER = "X-Noetix-Model"
 # summary, so they are not metered on their own at the basic tier.
 ROUTE_QUOTAS: dict[str, str | None] = {
     "webpage_summary": "basic_summaries",
+    "pdf_summary": "basic_summaries",
     "video_summary": "basic_summaries",
     "note_draft": "note_drafts",
     "chat": "chat_messages",
+    "pdf_chat": "chat_messages",
     "questions": None,
 }
 
@@ -120,6 +122,9 @@ class UnmeteredLLM:
     def usage_snapshot(self) -> dict[str, object]:
         return {}
 
+    async def charge_extra(self, units: int) -> None:
+        return None
+
     async def release(self) -> None:
         return None
 
@@ -143,6 +148,8 @@ class MeteredLLM:
     _defer_refund: bool = field(default=False, init=False, repr=False)
     # For a guest: the per-IP allowance this call spent, given back if nothing is produced.
     guest_bucket: str | None = field(default=None, init=False)
+    # Units taken beyond the first (a book-length summary costs more than one action).
+    extra_units: int = field(default=0, init=False)
 
     @property
     def model_id(self) -> str:
@@ -169,6 +176,16 @@ class MeteredLLM:
             self._defer_refund = previous
             if not previous and not self._produced_any and not self._quota_refunded:
                 await asyncio.shield(self._refund_if_unused())
+
+    async def charge_extra(self, units: int) -> None:
+        """Take `units` more of this call's quota, e.g. for a book-length summary, or raise a
+        BillingError. They are refunded together with the first unit if nothing is produced."""
+        if units <= 0 or self.user_id is None or not self.quota_key:
+            return
+        async with get_system_session(self.user_id) as session:
+            quotas = await quotas_for(session, self.user_id, self.charged_at)
+            await quotas.consume(self.quota_key, units)
+        self.extra_units += units
 
     async def release(self) -> None:
         """Give the unit back if nothing has been produced yet, e.g. the request was rejected
@@ -268,7 +285,7 @@ class MeteredLLM:
             async with get_system_session(self.user_id) as session:
                 quotas = await quotas_for(session, self.user_id, self.charged_at)
                 if self.quota_key:
-                    await quotas.refund(self.quota_key)
+                    await quotas.refund(self.quota_key, 1 + self.extra_units)
                 if self.fair_use_spent:
                     await quotas.refund_fair_use()
                 if self.quota_key:
@@ -300,7 +317,7 @@ class MeteredLLM:
                 quotas = await quotas_for(session, self.user_id, self.charged_at)
                 if should_refund:
                     if self.quota_key:
-                        await quotas.refund(self.quota_key)
+                        await quotas.refund(self.quota_key, 1 + self.extra_units)
                     if self.fair_use_spent:
                         await quotas.refund_fair_use()
                 if self.quota_key:

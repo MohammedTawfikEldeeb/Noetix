@@ -7,14 +7,15 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.auth.rate_limit import limit_user_questions, require_guest_video, sign_in_required
 from app.auth.security import AuthenticatedUser, get_current_user, get_optional_user
-from app.db.models import ContentItem, Summary, UserPreference, WebPageContent
+from app.db.models import ContentItem, PdfContent, Summary, SummaryPartNote, UserPreference, WebPageContent
 from app.db.session import get_user_session
 from app.schemas.errors import error_payload
 from app.schemas.summaries import CreateSummaryRequest, SuggestQuestionsRequest, TranscriptSegment
-from app.schemas.library import WebPageSummaryCreate
+from app.schemas.library import PdfSummaryCreate, WebPageSummaryCreate
 from app.services.billing.errors import BillingError
 from app.services.billing.metering import ReleaseIfUnstarted, authorize_ai_call, requested_model_header
 from app.services.content_store import transcript_for_content, youtube_video_id
@@ -28,6 +29,8 @@ from app.services.summaries import (
     video_transcript_problem,
     webpage_source_problem,
 )
+from app.services.pdf_documents import parse_outline, split_pages
+from app.services.pdf_summaries import MAX_PDF_PARTS, fits_single_pass, stream_pdf_summary, summary_parts, summary_units
 from app.services.transcripts import cached_transcript_for_summary, transcript_source_hash
 from app.utils.sse import sse_event
 
@@ -190,6 +193,140 @@ async def create_webpage_summary_stream(
     unstarted = ReleaseIfUnstarted(llm)
     return StreamingResponse(unstarted.wrap(events()), media_type="text/event-stream", background=BackgroundTask(unstarted),
                              headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+
+
+@router.post("/pdf/stream")
+async def create_pdf_summary_stream(
+    request: PdfSummaryCreate,
+    user: AuthenticatedUser = Depends(get_current_user),
+    requested_model: str | None = Depends(requested_model_header),
+):
+    async with get_user_session(user.id) as session:
+        content = await session.scalar(select(ContentItem).where(
+            ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "pdf",
+        ))
+        if content is None:
+            raise HTTPException(status_code=404, detail="PDF is not in your library.")
+        body = await session.scalar(select(PdfContent).where(PdfContent.content_id == content.id, PdfContent.user_id == user.id))
+        if body is None:
+            raise HTTPException(status_code=409, detail="Reopen the PDF before summarizing it.")
+        preference = await session.get(UserPreference, user.id)
+        output_language = preference.language if preference else None
+        summary_type = request.summary_type or (preference.webpage_summary_type if preference else "detailed")
+        saved = await session.scalar(select(Summary).where(
+            Summary.user_id == user.id, Summary.content_id == content.id,
+            Summary.summary_type == summary_type, Summary.scope == "page",
+            Summary.output_language == output_language if output_language is not None else Summary.output_language.is_(None),
+            Summary.source_hash == body.text_sha256,
+        ).order_by(Summary.version.desc()).limit(1))
+        cached_summary = saved.summary_text if saved and not request.force_regenerate else None
+        cached_notes: dict[int, str] = {}
+        if not cached_summary:
+            cached_notes = {
+                row.part_index: row.notes for row in (await session.scalars(select(SummaryPartNote).where(
+                    SummaryPartNote.user_id == user.id, SummaryPartNote.content_id == content.id,
+                    SummaryPartNote.text_sha256 == body.text_sha256,
+                ))).all()
+            }
+        title, text_hash = content.title, body.text_sha256
+        pages = split_pages(body.extracted_text)
+        outline = parse_outline(body.outline, len(pages))
+
+    llm = None if cached_summary else await authorize_ai_call(user.id, "pdf_summary", requested_model=requested_model)
+    problem: str | None = None
+    long_document = False
+    if llm is not None:
+        long_document = not fits_single_pass(pages, llm)
+        if long_document:
+            parts = summary_parts(pages, outline, llm)
+            if len(parts) > MAX_PDF_PARTS:
+                problem = "This PDF is too long to summarize in one go."
+                await llm.release()
+            else:
+                # A book costs in proportion to its length; sections summarised before are free.
+                new_parts = sum(1 for index in range(len(parts)) if index not in cached_notes)
+                try:
+                    await llm.charge_extra(summary_units(new_parts) - 1 if new_parts else 0)
+                except BaseException:
+                    await asyncio.shield(llm.release())
+                    raise
+
+    async def events():
+        if cached_summary:
+            yield sse_event({"type": "delta", "text": cached_summary})
+            yield sse_event({"type": "done"})
+            return
+        if problem:
+            yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", problem, False)["error"]})
+            return
+        parts_out: list[str] = []
+        new_notes: list[tuple[int, str, str]] = []
+
+        def stream_factory(on_stage=None):
+            return stream_pdf_summary(
+                title, pages, outline, summary_type, output_language, llm=llm,
+                cached_notes=cached_notes, on_part_notes=lambda *note: new_notes.append(note), on_stage=on_stage,
+            )
+
+        try:
+            if long_document:
+                async for event in _stream_with_stages(stream_factory, parts_out, initial_stage="Reading this PDF in sections…"):
+                    yield event
+            else:
+                async with aclosing(stream_factory()) as stream:
+                    async for delta in stream:
+                        parts_out.append(delta)
+                        yield sse_event({"type": "delta", "text": delta})
+            result = "".join(parts_out).strip()
+            if not result:
+                yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", "The assistant returned an empty summary.", True)["error"]})
+                return
+            async with get_user_session(user.id) as session:
+                owned = await session.scalar(select(ContentItem.id).where(
+                    ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "pdf",
+                ).with_for_update())
+                if owned is None:
+                    yield sse_event({"type": "error", **error_payload("CONTENT_REMOVED", "PDF is no longer in your library.", False)["error"]})
+                    return
+                version = (await session.scalar(select(func.coalesce(func.max(Summary.version), 0)).where(
+                    Summary.user_id == user.id, Summary.content_id == request.content_id, Summary.summary_type == summary_type,
+                ))) + 1
+                session.add(Summary(
+                    user_id=user.id, content_id=request.content_id, summary_type=summary_type, version=version,
+                    summary_text=result, output_language=output_language, scope="page",
+                    source_hash=text_hash, model=llm.model_id,
+                ))
+            yield sse_event({"type": "done", **llm.usage_snapshot()})
+        except BillingError as error:
+            yield sse_event({"type": "error", **error.payload()["error"]})
+        except LLMProviderError as error:
+            logger.warning(
+                "summaries.pdf_provider_failed",
+                extra={"provider": error.provider, "status_code": error.status_code, "error": str(error)},
+            )
+            yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", "The summary assistant is temporarily unavailable.", True)["error"]})
+        except ValueError as error:
+            yield sse_event({"type": "error", **error_payload("SUMMARY_FAILED", str(error), False)["error"]})
+        finally:
+            await asyncio.shield(llm.release())
+            if new_notes:
+                # Kept even when the reduce step failed, so a retry only redoes what is missing.
+                await asyncio.shield(_save_part_notes(user.id, request.content_id, text_hash, new_notes))
+
+    unstarted = ReleaseIfUnstarted(llm)
+    return StreamingResponse(unstarted.wrap(events()), media_type="text/event-stream", background=BackgroundTask(unstarted),
+                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+
+
+async def _save_part_notes(user_id, content_id, text_hash: str, notes: list[tuple[int, str, str]]) -> None:
+    try:
+        async with get_user_session(user_id) as session:
+            await session.execute(pg_insert(SummaryPartNote).values([
+                {"content_id": content_id, "user_id": user_id, "text_sha256": text_hash, "part_index": index, "label": label[:300], "notes": body}
+                for index, label, body in notes
+            ]).on_conflict_do_nothing(index_elements=[SummaryPartNote.content_id, SummaryPartNote.text_sha256, SummaryPartNote.part_index]))
+    except Exception:
+        logger.exception("summaries.pdf_part_notes_save_failed", extra={"content_id": str(content_id)})
 
 
 def _segments(rows) -> list[TranscriptSegment]:

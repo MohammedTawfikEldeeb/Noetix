@@ -3,6 +3,8 @@ import { Check, ChevronDown, ChevronUp, Copy, Quote } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import brandMark from '../../../../../assets/n_icon_withoutbackground.png';
 import type { ChatMessageItem } from '../types/chat.types';
+import { PageCitation } from '../../../shared/components/PageCitation';
+import { citationPage } from '../../pdf/utils/pdf-text';
 import {
   containsArabic,
   getUserAvatarUrl,
@@ -21,7 +23,7 @@ export {
 };
 
 function renderInline(text: string, keyPrefix: string, onTimestamp?: (seconds: number) => void): ReactNode[] {
-  const pattern = /(\*\*[^*]+?\*\*|__[^_]+?__|`[^`]+?`|\*[^*\n]+?\*|【\d{1,3}:\d{2}(?::\d{2})?】|\[\d{1,3}:\d{2}(?::\d{2})?\])/g;
+  const pattern = /(\*\*[^*]+?\*\*|__[^_]+?__|`[^`]+?`|\*[^*\n]+?\*|【\d{1,3}:\d{2}(?::\d{2})?】|\[\d{1,3}:\d{2}(?::\d{2})?\]|\((?:pp?|ص)\.?\s?\d{1,4}(?:\s?[–-]\s?\d{1,4})?(?:\s?[,،]\s?\d{1,4})*\))/g;
   const parts = text.split(pattern).filter(Boolean);
 
   return parts.map((part, index) => {
@@ -36,6 +38,8 @@ function renderInline(text: string, keyPrefix: string, onTimestamp?: (seconds: n
     if (part.startsWith('*') && part.endsWith('*')) {
       return <em key={key} className="chat-em">{part.slice(1, -1)}</em>;
     }
+    const citedPage = citationPage(part);
+    if (citedPage !== null) return <PageCitation key={key} label={part} page={citedPage} />;
     const timeMatch = part.match(/^[【\[]((?:\d{1,3}:)?\d{1,3}:\d{2})[】\]]$/);
     if (timeMatch) {
       // The model writes 【12:34】; the brackets are only how the time is recognised.
