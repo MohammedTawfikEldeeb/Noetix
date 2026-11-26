@@ -15,12 +15,13 @@ import httpx
 import jwt
 from fastapi import Depends, Header, HTTPException, status
 from jwt.exceptions import PyJWTError
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.settings import settings
 from app.db.models import Profile, RevokedAuthSession
 from app.db.session import get_user_session
+from app.utils.http import shared_client
 
 logger = logging.getLogger("noetix.auth")
 _jwks_lock = asyncio.Lock()
@@ -56,10 +57,10 @@ async def _jwks() -> dict[str, Any]:
             raise HTTPException(status_code=503, detail="Supabase Auth is not configured.")
         url = f"{settings.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(5, connect=2)) as client:
-                response = await client.get(url)
-                response.raise_for_status()
-                payload = response.json()
+            client = shared_client("supabase_auth", timeout=httpx.Timeout(5, connect=2))
+            response = await client.get(url)
+            response.raise_for_status()
+            payload = response.json()
         except (httpx.HTTPError, ValueError) as error:
             logger.error("auth.jwks_unavailable")
             raise HTTPException(status_code=503, detail="Authentication verification is temporarily unavailable.") from error
@@ -67,8 +68,18 @@ async def _jwks() -> dict[str, Any]:
         if not isinstance(keys, list) or not keys:
             raise HTTPException(status_code=503, detail="Supabase must use an asymmetric JWT signing key.")
         _jwks_cache = payload
-        _jwks_expires_at = now + 300
+        _jwks_expires_at = now + 3600
         return payload
+
+
+async def warm_jwks() -> None:
+    """Best-effort startup prefetch of Supabase JWKS so the first request pays no TLS/fetch latency."""
+    if not settings.supabase_url or settings.supabase_jwt_secret:
+        return
+    try:
+        await _jwks()
+    except Exception:
+        logger.debug("auth.jwks_warmup_skipped", exc_info=True)
 
 
 async def _signing_key(token: str) -> tuple[Any, list[str]]:
@@ -141,16 +152,22 @@ async def get_current_user(authorization: str | None = Header(default=None)) -> 
         raise
     user_id = UUID(claims["sub"])
     session_id = claims["session_id"]
+    sess_hash = session_hash(session_id)
     try:
         async with get_user_session(user_id) as session:
-            profile_id = await session.scalar(select(Profile.id).where(Profile.id == user_id))
-            revoked = await session.get(RevokedAuthSession, session_hash(session_id))
+            row = (await session.execute(
+                select(
+                    exists(select(Profile.id).where(Profile.id == user_id)),
+                    exists(select(RevokedAuthSession.session_id_hash).where(RevokedAuthSession.session_id_hash == sess_hash)),
+                )
+            )).one()
+            has_profile, is_revoked = bool(row[0]), bool(row[1])
     except HTTPException:
         raise
     except Exception as error:
         logger.exception("auth.database_check_failed")
         raise HTTPException(status_code=503, detail="Authentication is temporarily unavailable.") from error
-    if profile_id is None or revoked is not None:
+    if not has_profile or is_revoked:
         logger.warning("auth.failure", extra={"auth_failure": "inactive_session"})
         raise HTTPException(status_code=401, detail="Session is no longer active.", headers={"WWW-Authenticate": "Bearer"})
     return AuthenticatedUser(id=user_id, claims=claims, access_token=token)

@@ -274,3 +274,73 @@ def test_imports_and_anchors_have_total_size_caps():
         HighlightCreate(selected_text="a", anchor_data={f"k{i}": "v" for i in range(9)})
     with _pytest.raises(ValidationError):
         HighlightCreate(selected_text="a", anchor_data={"exact": "a" * 20_000, "prefix": "p" * 1_001})
+
+
+@pytest.mark.asyncio
+async def test_user_session_retries_once_on_stale_connection_before_yield_only(monkeypatch):
+    from uuid import uuid4
+    from sqlalchemy.exc import OperationalError
+
+    from app.db import session as db_session
+
+    attempts = 0
+    invalidated = 0
+    closed = 0
+    rolled_back = 0
+
+    class FakeTx:
+        def __init__(self, session):
+            self.session = session
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, _exc, _tb):
+            nonlocal rolled_back
+            if exc_type is not None:
+                rolled_back += 1
+
+    class FakeAsyncSession:
+        def __init__(self, idx: int):
+            self.idx = idx
+
+        def begin(self):
+            return FakeTx(self)
+
+        async def execute(self, *_args, **_kwargs):
+            if self.idx == 1:
+                raise OperationalError("SELECT 1", {}, Exception("connection closed"))
+            return None
+
+        async def invalidate(self):
+            nonlocal invalidated
+            invalidated += 1
+
+        async def close(self):
+            nonlocal closed
+            closed += 1
+
+    def fake_factory():
+        nonlocal attempts
+        attempts += 1
+        return FakeAsyncSession(attempts)
+
+    monkeypatch.setattr(db_session, "get_session_factory", lambda: fake_factory)
+
+    async with db_session.get_user_session(uuid4()) as sess:
+        assert sess.idx == 2
+    assert attempts == 2
+    assert invalidated == 1
+    assert closed == 2
+
+    # Errors raised after yield must not retry.
+    attempts = 0
+    invalidated = 0
+    closed = 0
+    rolled_back = 0
+    with pytest.raises(OperationalError):
+        async with db_session.get_user_session(uuid4()):
+            raise OperationalError("SELECT 1", {}, Exception("query failed"))
+    assert attempts == 2  # initial failed once on _set_claims + 1 retry succeeded, then yielded once
+    assert rolled_back == 2  # once on attempt 1 cleanup, once on post-yield failure
+    assert closed == 2

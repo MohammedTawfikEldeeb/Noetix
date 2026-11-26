@@ -20,7 +20,7 @@ import type { ExportDestination, ExportScope } from '../../exports/services/mark
 import { savePendingExport, takePendingExport } from '../../exports/services/pending-export.store';
 import * as notesApi from '../../notes/services/notes.api';
 import type { Note } from '../../notes/types/note.types';
-import { loadPreferences, subscribeToPreferences } from '../../preferences/services/preferences.service';
+import { getCachedPreferencesSync, loadPreferences, subscribeToPreferences } from '../../preferences/services/preferences.service';
 import { SummaryResponseCard } from '../../summaries/components/SummaryResponse';
 import { fetchQuestionSuggestions, streamVideoSummary } from '../../summaries/services/summary.api';
 import { streamYoutubeTranscript } from '../../transcripts/services/transcript.api';
@@ -102,9 +102,10 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const visibleChatQuestionSuggestions = hasAskedInChat ? [] : chatQuestionSuggestions.filter((suggestion) => !askedQuestionKeys.has(normalizeSuggestedQuestion(suggestion.question)));
   const [chatBusy, setChatBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [outputLanguage, setOutputLanguage] = useState('auto');
-  const [defaultSummaryType, setDefaultSummaryType] = useState('detailed');
-  const [outputLanguageReady, setOutputLanguageReady] = useState(false);
+  const initialPreferences = session ? getCachedPreferencesSync(session.user.id) : null;
+  const [outputLanguage, setOutputLanguage] = useState(initialPreferences?.language ?? 'auto');
+  const [defaultSummaryType, setDefaultSummaryType] = useState(initialPreferences?.video_summary_type ?? 'detailed');
+  const [outputLanguageReady, setOutputLanguageReady] = useState(!session || initialPreferences !== null);
   const [summary, setSummary] = useState('');
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [summaryPreparing, setSummaryPreparing] = useState(false);
@@ -114,7 +115,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const [cacheHydratedKey, setCacheHydratedKey] = useState('');
   const [exportRequest, setExportRequest] = useState<{ scope: ExportScope; destination?: ExportDestination; name?: string } | null>(null);
   // Handed to the webpage panel: a page cannot use the video transcript style.
-  const [webpageSummaryType, setWebpageSummaryType] = useState('detailed');
+  const [webpageSummaryType, setWebpageSummaryType] = useState(initialPreferences?.webpage_summary_type ?? 'detailed');
   const [exportNotice, setExportNotice] = useState<{ message: string; url?: string } | null>(null);
   const [guestLocked, setGuestLocked] = useState(false);
   const [importingGuest, setImportingGuest] = useState(false);
@@ -152,6 +153,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const summaryInFlight = useRef(false);
   const guestImportInFlight = useRef(false);
   const forceTranscriptRefresh = useRef(false);
+  const adoptedGuestUserRef = useRef<string | null>(null);
+  const cacheHydratedHasTranscript = useRef<string | null>(null);
 
   // Reset per-user UI state when the account changes. Local data cleanup on
   // sign-out is handled by `useAuthSession`.
@@ -174,6 +177,14 @@ export function VideoPanel({ session }: { session: Session | null }) {
     if (!session) {
       setOutputLanguage('auto');
       setDefaultSummaryType('detailed');
+      setOutputLanguageReady(true);
+      return () => { cancelled = true; };
+    }
+    const fresh = getCachedPreferencesSync(session.user.id);
+    if (fresh) {
+      setOutputLanguage(fresh.language);
+      setDefaultSummaryType(fresh.video_summary_type);
+      setWebpageSummaryType(fresh.webpage_summary_type);
       setOutputLanguageReady(true);
       return () => { cancelled = true; };
     }
@@ -201,6 +212,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       if (changedSummaryType) setDefaultSummaryType(preferences.video_summary_type);
       if (changedLanguage || changedSummaryType) {
         savedContentRequests.current.clear(); // the saved summary depends on both
+        refreshedVideoCacheKey.current = '';
         setSummary('');
         setSummaryError('');
         setChatQuestionSuggestions([]);
@@ -341,8 +353,20 @@ export function VideoPanel({ session }: { session: Session | null }) {
     if (pageAction) pendingPanelAction.current = null;
   }, [page?.url]);
 
+  // Revalidate saved backend data immediately on video/account open, in parallel with
+  // preferences and local cache hydration instead of waiting behind them.
+  useEffect(() => {
+    const videoId = youtubeVideoId(page?.url);
+    const userId = session?.user.id;
+    if (!videoId || !userId) return;
+    const refreshKey = `${userId}:${videoId}`;
+    if (refreshedVideoCacheKey.current === refreshKey) return;
+    refreshedVideoCacheKey.current = refreshKey;
+    void loadSavedContent(videoId, apiBase);
+  }, [page?.url, session?.user.id, apiBase]);
+
   // Instant first paint from the local cache (account or guest scope); backend-owned
-  // data is then revalidated. Content cached while signed out is first moved into the account.
+  // data is revalidated in parallel above. Content cached while signed out is moved into the account once.
   useEffect(() => {
     const videoId = youtubeVideoId(page?.url);
     if (!videoId || !outputLanguageReady) return;
@@ -352,9 +376,14 @@ export function VideoPanel({ session }: { session: Session | null }) {
     const hydratedKey = `${owner}:${videoId}:${outputLanguage}:${defaultSummaryType}`;
     void (async () => {
       try {
-        if (userId) await adoptGuestContentCache(userId).catch((error: unknown) => console.warn('[Noetix] Could not move guest cache into the account:', errorMessage(error, String(error))));
+        if (userId && adoptedGuestUserRef.current !== userId) {
+          adoptedGuestUserRef.current = userId;
+          await adoptGuestContentCache(userId).catch((error: unknown) => console.warn('[Noetix] Could not move guest cache into the account:', errorMessage(error, String(error))));
+        }
         const { artifacts, userData } = await readContentCache(owner, videoResourceKey(videoId));
         if (cancelled || currentPageUrl.current !== page?.url) return;
+        const hasCachedTranscript = Boolean(artifacts?.value.transcript?.segments.length);
+        cacheHydratedHasTranscript.current = hasCachedTranscript ? videoId : null;
         if (artifacts || userData) {
           const cached = artifacts?.value;
           setCacheStale(Boolean(artifacts?.stale));
@@ -375,12 +404,6 @@ export function VideoPanel({ session }: { session: Session | null }) {
           }
           setStatus(artifacts?.stale ? 'Showing saved video data while refreshing…' : 'Showing saved video data.');
         }
-        // One backend revalidation per open, for signed-in users only.
-        const refreshKey = `${owner}:${videoId}`;
-        if (userId && refreshedVideoCacheKey.current !== refreshKey) {
-          refreshedVideoCacheKey.current = refreshKey;
-          void loadSavedContent(videoId, apiBase);
-        }
       } catch (error) {
         console.warn('[Noetix] Video cache read failed:', errorMessage(error, String(error)));
       } finally {
@@ -388,7 +411,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [page?.url, session?.user.id, outputLanguageReady, outputLanguage, defaultSummaryType, apiBase]);
+  }, [page?.url, session?.user.id, outputLanguageReady, outputLanguage, defaultSummaryType]);
 
   useEffect(() => {
     if (!page?.url || page.type !== 'youtube' || summary || cacheHydratedKey !== `${cacheOwner}:${youtubeVideoId(page.url)}:${outputLanguage}:${defaultSummaryType}`) return;
@@ -529,7 +552,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
     return request;
   }
 
-  async function loadTranscript(url: string, base: string, backgroundRefresh = false): Promise<Segment[] | null> {
+  async function loadTranscript(url: string, base: string, backgroundRefresh = false, skipCacheRead = false): Promise<Segment[] | null> {
     if (transcriptLoadPromise.current) return transcriptLoadPromise.current;
     const request = (async (): Promise<Segment[] | null> => {
       const videoId = youtubeVideoId(url);
@@ -553,10 +576,10 @@ export function VideoPanel({ session }: { session: Session | null }) {
         }
         setGuestLocked(false);
       }
-      const cached = await readContentCache(cacheOwner, videoResourceKey(videoId)).catch(() => null);
-      const cachedSegments = cached?.artifacts?.value.transcript?.segments ?? [];
       const forceRefresh = forceTranscriptRefresh.current;
       forceTranscriptRefresh.current = false;
+      const cached = skipCacheRead ? null : await readContentCache(cacheOwner, videoResourceKey(videoId)).catch(() => null);
+      const cachedSegments = cached?.artifacts?.value.transcript?.segments ?? [];
       if (cachedSegments.length && !cached?.artifacts?.stale && !forceRefresh) {
         // A fresh cached transcript is used as is; no network request.
         setTranscript(cachedSegments);
@@ -634,7 +657,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         if (questionSuggestionsRequestKey.current === requestKey) setChatQuestionSuggestions(cached);
         return;
       }
-      const suggestions = toSuggestionSet(await fetchQuestionSuggestions(base, { videoTitle: displayVideoTitle(title), sourceUrl: url }));
+      const suggestions = toSuggestionSet(await fetchQuestionSuggestions(base, { videoTitle: displayVideoTitle(title), sourceUrl: url, userId: session?.user.id ?? null }));
       if (!isValidSuggestionSet(suggestions)) throw new Error('The video assistant returned incomplete question suggestions.');
       if (questionSuggestionsRequestKey.current !== requestKey) return;
       setChatQuestionSuggestions(suggestions);
@@ -660,6 +683,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         sourceUrl: page.url,
         summaryType: defaultSummaryType,
         forceRegenerate,
+        userId: session?.user.id ?? null,
       }, (delta) => setSummary((previous) => previous + delta));
       if (!generatedSummary) return;
       const videoId = youtubeVideoId(page.url);
@@ -691,9 +715,12 @@ export function VideoPanel({ session }: { session: Session | null }) {
         savedContent = await loadSavedContent(videoId, apiBase);
         if (savedContent?.summary) setSummary(savedContent.summary);
       }
+      const skipCacheRead = Boolean(videoId)
+        && cacheHydratedKey.startsWith(`${cacheOwner}:${videoId}:`)
+        && cacheHydratedHasTranscript.current !== videoId;
       const transcriptForSummary = transcriptLoadPromise.current
         ? await transcriptLoadPromise.current
-        : savedContent?.transcript.length ? savedContent.transcript : transcript.length ? transcript : await loadTranscript(page.url, apiBase);
+        : savedContent?.transcript.length ? savedContent.transcript : transcript.length ? transcript : await loadTranscript(page.url, apiBase, false, skipCacheRead);
       if (!transcriptForSummary?.length) {
         if (!savedContent?.summary) setSummaryError('We couldn’t create a summary for this video. Captions may be unavailable, or the video service may be temporarily unreachable.');
         return;
@@ -852,7 +879,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
     try {
       const { answer, conversationId: resolvedConversationId } = await chatApi.sendChatMessage(
         apiBase,
-        { contentId, conversationId, body: text },
+        { contentId, conversationId, body: text, userId: session?.user.id ?? null },
         (delta) => setChatMessages((current) => {
           const last = current[current.length - 1];
           if (last?.role === 'assistant') return [...current.slice(0, -1), { ...last, body: last.body + delta }];

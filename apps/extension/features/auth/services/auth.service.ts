@@ -10,17 +10,31 @@ const storageAccess = chrome.storage?.local?.setAccessLevel
   ? chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => undefined)
   : Promise.resolve();
 
+const storageMirror = new Map<string, string | null>();
+chrome.storage?.onChanged?.addListener?.((changes, area) => {
+  if (area !== 'local') return;
+  for (const [key, change] of Object.entries(changes)) {
+    if (typeof change.newValue === 'string') storageMirror.set(key, change.newValue);
+    else if ('newValue' in change && change.newValue === undefined) storageMirror.set(key, null);
+  }
+});
+
 const extensionStorage = {
   getItem: async (key: string) => {
+    if (storageMirror.has(key)) return storageMirror.get(key) ?? null;
     await storageAccess;
     const stored = await chrome.storage.local.get(key);
-    return typeof stored[key] === 'string' ? (stored[key] as string) : null;
+    const value = typeof stored[key] === 'string' ? (stored[key] as string) : null;
+    storageMirror.set(key, value);
+    return value;
   },
   setItem: async (key: string, value: string) => {
+    storageMirror.set(key, value);
     await storageAccess;
     await chrome.storage.local.set({ [key]: value });
   },
   removeItem: async (key: string) => {
+    storageMirror.set(key, null);
     await storageAccess;
     await chrome.storage.local.remove(key);
   },
@@ -133,9 +147,7 @@ async function sessionAfterRejected(rejectedToken: string): Promise<Session | nu
   return refreshSessionOnce();
 }
 
-export async function authenticatedFetch(apiBase: string, path: string, init: RequestInit = {}): Promise<Response> {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) throw new Error('Sign in to continue.');
+async function fetchWithSession(apiBase: string, path: string, init: RequestInit, session: Session): Promise<Response> {
   const url = `${apiBase.replace(/\/$/, '')}${path}`;
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${session.access_token}`);
@@ -157,9 +169,15 @@ export async function authenticatedFetch(apiBase: string, path: string, init: Re
   return retried;
 }
 
+export async function authenticatedFetch(apiBase: string, path: string, init: RequestInit = {}): Promise<Response> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Sign in to continue.');
+  return fetchWithSession(apiBase, path, init, session);
+}
+
 export async function apiFetch(apiBase: string, path: string, init: RequestInit = {}): Promise<Response> {
   const { data: { session } } = await supabase.auth.getSession();
-  if (session) return authenticatedFetch(apiBase, path, init);
+  if (session) return fetchWithSession(apiBase, path, init, session);
   const headers = new Headers(init.headers);
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   return fetch(`${apiBase.replace(/\/$/, '')}${path}`, { ...init, headers });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { authenticatedFetch, supabase } from '../features/auth/services/auth.service';
+import { apiFetch, authenticatedFetch, supabase } from '../features/auth/services/auth.service';
 
 const API = 'https://api.test/api/v1';
 
@@ -53,5 +53,17 @@ describe('token refresh', () => {
 
     await expect(authenticatedFetch(API, '/models')).rejects.toThrow('Your session expired. Sign in again.');
     expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+
+  it('reads the Supabase session only once per signed-in apiFetch call', async () => {
+    const getSession = vi.spyOn(supabase.auth, 'getSession').mockResolvedValue({
+      data: { session: { access_token: 'valid-token' } },
+      error: null,
+    } as never);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+
+    const response = await apiFetch(API, '/summaries/stream', { method: 'POST', body: '{}' });
+    expect(response.status).toBe(200);
+    expect(getSession).toHaveBeenCalledTimes(1);
   });
 });

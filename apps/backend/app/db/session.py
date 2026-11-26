@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config.settings import settings
@@ -16,7 +17,7 @@ from app.config.settings import settings
 
 def _engine_options(url: str) -> dict[str, object]:
     options: dict[str, object] = {
-        "pool_pre_ping": True,
+        "pool_pre_ping": False,
         "pool_size": settings.database_pool_size,
         "max_overflow": settings.database_max_overflow,
         "pool_timeout": settings.database_pool_timeout_seconds,
@@ -59,15 +60,71 @@ async def _set_claims(session: AsyncSession, sub: str, claims: str) -> None:
 
 
 @asynccontextmanager
-async def get_user_session(user_id: UUID) -> AsyncIterator[AsyncSession]:
+async def _open_session_with_claims(sub: str, claims: str) -> AsyncIterator[AsyncSession]:
+    """Open a transaction-scoped session with JWT claims, retrying once if a pooled connection went stale."""
     try:
         factory = get_session_factory()
     except RuntimeError as error:
         raise HTTPException(status_code=503, detail="Database is not configured.") from error
-    async with factory() as session:
-        async with session.begin():
-            await _set_claims(session, str(user_id), json.dumps({"sub": str(user_id), "role": "authenticated"}))
+
+    for attempt in range(2):
+        session = factory()
+        tx = session.begin()
+        entered_tx = False
+        try:
+            await tx.__aenter__()
+            entered_tx = True
+            await _set_claims(session, sub, claims)
+        except (OperationalError, InterfaceError, DBAPIError, OSError) as error:
+            is_disconnect = isinstance(error, (OperationalError, InterfaceError, OSError)) or bool(
+                getattr(error, "connection_invalidated", False)
+            )
+            if entered_tx:
+                try:
+                    await tx.__aexit__(type(error), error, error.__traceback__)
+                except Exception:
+                    pass
+            if is_disconnect:
+                try:
+                    await session.invalidate()
+                except Exception:
+                    pass
+            try:
+                await session.close()
+            except Exception:
+                pass
+            if attempt == 0 and is_disconnect:
+                continue
+            raise
+        except BaseException as error:
+            if entered_tx:
+                try:
+                    await tx.__aexit__(type(error), error, error.__traceback__)
+                except Exception:
+                    pass
+            try:
+                await session.close()
+            except Exception:
+                pass
+            raise
+
+        try:
             yield session
+        except BaseException as error:
+            await tx.__aexit__(type(error), error, error.__traceback__)
+            raise
+        else:
+            await tx.__aexit__(None, None, None)
+        finally:
+            await session.close()
+        return
+
+
+@asynccontextmanager
+async def get_user_session(user_id: UUID) -> AsyncIterator[AsyncSession]:
+    claims = json.dumps({"sub": str(user_id), "role": "authenticated"})
+    async with _open_session_with_claims(str(user_id), claims) as session:
+        yield session
 
 
 @asynccontextmanager
@@ -77,11 +134,6 @@ async def get_system_session(acting_for: UUID | None = None) -> AsyncIterator[As
     `acting_for` additionally satisfies that user's owner policies, so one transaction can
     read their preferences and write their ledger.
     """
-    try:
-        factory = get_session_factory()
-    except RuntimeError as error:
-        raise HTTPException(status_code=503, detail="Database is not configured.") from error
-    async with factory() as session:
-        async with session.begin():
-            await _set_claims(session, str(acting_for) if acting_for else "", json.dumps({"role": "noetix_system"}))
-            yield session
+    claims = json.dumps({"role": "noetix_system"})
+    async with _open_session_with_claims(str(acting_for) if acting_for else "", claims) as session:
+        yield session

@@ -10,6 +10,7 @@ from app.auth.security import AuthenticatedUser, get_optional_user
 from app.db.models import ContentItem, UserPreference
 from app.db.session import get_system_session, get_user_session
 from app.schemas.errors import error_payload
+from app.services.billing.errors import BillingError
 from app.services.billing.quotas import quotas_for
 from app.services.content_store import save_transcript, transcript_for_content, upsert_youtube_content
 from app.services.transcripts import (
@@ -161,21 +162,37 @@ async def get_youtube_transcript_stream(
         await claim_guest_video(request, video_id)
 
     effective_lang = lang or preferred_lang
-    try:
-        data = await load_youtube_transcript(video_id, effective_lang)
-    except TranscriptProviderError as error:
-        if lang is None and preferred_lang is not None and error.code == "TRANSCRIPT_UNAVAILABLE":
-            # User preference language wasn't available on this video; fall back to default captions.
-            try:
-                data = await load_youtube_transcript(video_id, None)
-                effective_lang = None
-            except TranscriptProviderError as fallback_error:
-                return StreamingResponse(_failed_events(fallback_error), media_type="text/event-stream", headers=SSE_HEADERS)
-        else:
-            return StreamingResponse(_failed_events(error), media_type="text/event-stream", headers=SSE_HEADERS)
 
-    title = str(data.get("title") or "YouTube video")[:500]
-    language = str(data.get("language"))[:35] if data.get("language") else effective_lang
-    segments = list(data["segments"])
-    content_id = await _save_for_user(user, video_id, title, language, segments, requested_lang=lang) if user else None
-    return StreamingResponse(_stream_events(title, language, segments, content_id), media_type="text/event-stream", headers=SSE_HEADERS)
+    async def fetch_and_stream_events():
+        yield sse_event({"type": "stage", "stage": "fetching_transcript", "message": "Loading transcript…"})
+        resolved_lang = effective_lang
+        try:
+            data = await load_youtube_transcript(video_id, resolved_lang)
+        except TranscriptProviderError as error:
+            if lang is None and preferred_lang is not None and error.code == "TRANSCRIPT_UNAVAILABLE":
+                # User preference language wasn't available on this video; fall back to default captions.
+                try:
+                    data = await load_youtube_transcript(video_id, None)
+                    resolved_lang = None
+                except TranscriptProviderError as fallback_error:
+                    yield sse_event({"type": "error", **error_payload(fallback_error.code, fallback_error.message, fallback_error.retryable)["error"]})
+                    return
+            else:
+                yield sse_event({"type": "error", **error_payload(error.code, error.message, error.retryable)["error"]})
+                return
+
+        title = str(data.get("title") or "YouTube video")[:500]
+        language = str(data.get("language"))[:35] if data.get("language") else resolved_lang
+        segments = list(data["segments"])
+        try:
+            content_id = await _save_for_user(user, video_id, title, language, segments, requested_lang=lang) if user else None
+        except BillingError as error:
+            yield sse_event({"type": "error", **error.payload()["error"]})
+            return
+        yield sse_event({"type": "chunk", "segments": segments})
+        result: dict[str, object] = {"title": title, "language": language, "segment_count": len(segments)}
+        if content_id:
+            result["content_id"] = str(content_id)
+        yield sse_event({"type": "result", "data": result})
+
+    return StreamingResponse(fetch_and_stream_events(), media_type="text/event-stream", headers=SSE_HEADERS)

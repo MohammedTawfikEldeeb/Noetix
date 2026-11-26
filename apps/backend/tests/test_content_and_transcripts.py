@@ -732,3 +732,71 @@ def test_transcript_stream_uses_preference_language_and_falls_back_when_unavaila
     assert "Fallback English line" in res.text
     assert requested_langs == ["ar", None]
     assert saved_langs == ["en"]
+
+
+@pytest.mark.asyncio
+async def test_transcript_stream_emits_initial_stage_before_provider_and_surfaces_save_billing_error(monkeypatch):
+    from starlette.requests import Request
+    from app.services.billing.errors import QuotaExceededError
+
+    class FakeQuotas:
+        async def check(self, _key):
+            return None
+
+    class FakeSession:
+        async def scalar(self, _statement):
+            return None
+
+        async def get(self, _model, _key):
+            return None
+
+    @asynccontextmanager
+    async def user_session(_user_id):
+        yield FakeSession()
+
+    async def fake_quotas_for(_db, _user_id):
+        return FakeQuotas()
+
+    provider_started = asyncio.Event()
+    release_provider = asyncio.Event()
+
+    async def slow_load(_video_id, _lang=None):
+        provider_started.set()
+        await release_provider.wait()
+        return {
+            "title": "Demo Video",
+            "language": "en",
+            "segments": [{"text": "Line 1", "start_seconds": 0.0, "duration_seconds": 1.0}],
+        }
+
+    async def fail_save(*_args, **_kwargs):
+        raise QuotaExceededError("transcripts", "YouTube transcripts", 5, "month", 5, "pro", "Pro")
+
+    monkeypatch.setattr(transcript_routes, "get_user_session", user_session)
+    monkeypatch.setattr(transcript_routes, "quotas_for", fake_quotas_for)
+    monkeypatch.setattr(transcript_routes, "load_youtube_transcript", slow_load)
+    monkeypatch.setattr(transcript_routes, "_save_for_user", fail_save)
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/v1/transcripts/youtube/dQw4w9WgXcQ/stream",
+        "headers": [],
+        "query_string": b"",
+    }
+    response = await transcript_routes.get_youtube_transcript_stream(
+        video_id="dQw4w9WgXcQ",
+        request=Request(scope),
+        lang=None,
+        user=USER,
+    )
+    iterator = response.body_iterator
+    first_chunk = await asyncio.wait_for(iterator.__anext__(), timeout=1.0)
+    assert '"type": "stage"' in first_chunk
+    assert not provider_started.is_set()
+
+    next_task = asyncio.create_task(iterator.__anext__())
+    await asyncio.wait_for(provider_started.wait(), timeout=1.0)
+    release_provider.set()
+    error_chunk = await asyncio.wait_for(next_task, timeout=1.0)
+    assert '"code": "plan_limit_reached"' in error_chunk

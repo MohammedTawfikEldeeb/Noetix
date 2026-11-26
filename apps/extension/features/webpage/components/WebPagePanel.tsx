@@ -230,7 +230,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     }
   }
 
-  const activate = useCallback(async (force = false) => {
+  const activate = useCallback(async (force = false, skipPermissionCheck = false) => {
     const normalizedTarget = canonicalUrl(pageUrl);
     const targetUser = session?.user.id ?? null;
     if (!force && activeUrlRef.current === normalizedTarget && activeUserRef.current === targetUser && (targetUser ? data?.id : data?.page_id)) {
@@ -247,11 +247,13 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       let loadedFromCache = false;
       setBusy(true); setStatus('Requesting access to this site…'); setPermissionDenied(false); setTextCaptureFailed(false);
       try {
-        const { tabId, page: extracted } = await extractActivePage(page.url);
+        const { tabId, page: extracted } = await extractActivePage(page.url, { skipPermissionCheck });
         setEnabled(true); setStatus('');
         const title = extracted.title || page.title;
-        const { url: normalized, pageId } = await webpageIdentity(extracted.url || pageUrl);
-        const contentHash = await webpageContentHash(extracted.text);
+        const [{ url: normalized, pageId }, contentHash] = await Promise.all([
+          webpageIdentity(extracted.url || pageUrl),
+          webpageContentHash(extracted.text),
+        ]);
         activeUrlRef.current = normalized;
         activeUserRef.current = targetUser;
         extractedRef.current = { text: extracted.text, contentHash };
@@ -340,7 +342,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   useEffect(() => {
     let cancelled = false;
     void hasSiteAccess(page.url).then((granted) => {
-      if (granted && !cancelled) void activateRef.current();
+      if (granted && !cancelled) void activateRef.current(false, true);
     });
     return () => { cancelled = true; };
   }, [page.url, session?.user.id]);
@@ -391,7 +393,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     const sameOrigin = (url?: string) => { try { return Boolean(url) && new URL(url!).origin === new URL(pageUrl).origin; } catch { return false; } };
     return subscribeWebpageEvents(pageUrl, {
       onSelectionAction: applySelectionAction,
-      onActivated: (url) => { if (sameOrigin(url)) void activate(); },
+      onActivated: (url) => { if (sameOrigin(url)) void activate(false, true); },
       onPermissionDenied: (url) => { if (sameOrigin(url)) { setPermissionDenied(true); setStatus('Site access was not granted. Click the Noetix toolbar button to try again.'); } },
     });
   }, [data, session, anchor, selectedText, conversationId, pageUrl, textCaptureFailed]);
@@ -439,7 +441,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     if (selection) setSelectionSummaries((rows) => [...rows.filter((row) => row.selected_text !== selection), { id: `pending-${Date.now()}`, selected_text: selection, text: '' }]);
     else setSummaryDraft('');
     try {
-      const result = await streamWebpageSummary(apiBase, { contentId, selectionText: selection, summaryType, forceRegenerate: force }, (delta) => selection
+      const result = await streamWebpageSummary(apiBase, { contentId, selectionText: selection, summaryType, forceRegenerate: force, userId: session?.user.id ?? null }, (delta) => selection
         ? setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, text: row.text + delta } : row))
         : setSummaryDraft((current) => current + delta));
       const savedId = `saved-${Date.now()}`;
@@ -599,7 +601,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     const visibleQuestion = selectedText ? `“${selectedText}”\n\n${body.trim()}` : body.trim();
     setMessages((rows) => [...rows, { role: 'user', body: visibleQuestion }]); setChatPrompt(''); setChatBusy(true); setAiError(null);
     try {
-      const { answer, conversationId: resolvedId } = await chatApi.sendChatMessage(apiBase, { contentId: data.id, conversationId, body: question }, (delta) =>
+      const { answer, conversationId: resolvedId } = await chatApi.sendChatMessage(apiBase, { contentId: data.id, conversationId, body: question, userId: session?.user.id ?? null }, (delta) =>
         setMessages((rows) => rows[rows.length - 1]?.role === 'assistant' ? [...rows.slice(0, -1), { role: 'assistant', body: rows[rows.length - 1]!.body + delta }] : [...rows, { role: 'assistant', body: delta }]));
       if (resolvedId) loadedConversationId.current = resolvedId;
       setConversationId(resolvedId);

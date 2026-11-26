@@ -141,6 +141,22 @@ describe('preferences', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('returns stale local snapshot immediately and refreshes in the background', async () => {
+    await local.set({ [preferencesStorageKey(USER)]: { preferences: { ...DEFAULT_PREFERENCES, language: 'de' }, syncedAt: 1 } });
+    let resolveFetch!: (value: Response) => void;
+    vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit = {}) => {
+      calls.push({ url, method: init.method ?? 'GET', body: undefined });
+      return new Promise<Response>((resolve) => { resolveFetch = resolve; });
+    }));
+
+    const loaded = await loadPreferences(API, USER);
+    expect(loaded).toMatchObject({ source: 'snapshot', preferences: { language: 'de' } });
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+
+    resolveFetch(preferencesResponse({ language: 'ja' }));
+    await vi.waitFor(async () => expect((await readPreferencesSnapshot(USER))?.preferences.language).toBe('ja'));
+  });
+
   it('falls back to the last snapshot, then to defaults, when the backend is unreachable', async () => {
     responder = () => { throw new TypeError('Failed to fetch'); };
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);

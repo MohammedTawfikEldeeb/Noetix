@@ -5,11 +5,12 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.auth.security import warm_jwks
 from app.config.settings import settings
 from app.db.session import dispose_engine, get_system_session
 from app.routes import api_router
 from app.services.billing.errors import BillingError
-from app.services.billing.registry import catalog_problems, load_catalog
+from app.services.billing.registry import catalog_cache, catalog_problems, load_catalog
 from app.services.maintenance import start_maintenance
 from app.utils.body_limit import BodySizeLimitMiddleware
 from app.utils.http import close_shared_clients
@@ -25,6 +26,22 @@ async def _require_seeded_catalog() -> None:
         )
 
 
+async def _warm_startup(warm_db: bool) -> None:
+    """Warm JWKS, DB connection pool, and billing catalog in the background without blocking startup."""
+    try:
+        tasks = [warm_jwks()]
+        if warm_db:
+            async def _warm_catalog() -> None:
+                async with get_system_session() as session:
+                    await catalog_cache.get(session)
+            tasks.append(_warm_catalog())
+        await asyncio.gather(*tasks, return_exceptions=True)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if settings.is_production:
@@ -32,10 +49,12 @@ async def lifespan(_: FastAPI):
         await _require_seeded_catalog()
     run_jobs = settings.run_maintenance_jobs if settings.run_maintenance_jobs is not None else settings.is_production
     jobs = start_maintenance() if run_jobs else []
+    warmup = asyncio.create_task(_warm_startup(warm_db=bool(settings.database_url) and not settings.is_production))
     yield
+    warmup.cancel()
     for job in jobs:
         job.cancel()
-    await asyncio.gather(*jobs, return_exceptions=True)
+    await asyncio.gather(warmup, *jobs, return_exceptions=True)
     await close_shared_clients()
     await dispose_engine()
 

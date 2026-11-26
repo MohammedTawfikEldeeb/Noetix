@@ -253,8 +253,10 @@ export default defineBackground(() => {
   });
 
   void chrome.tabs.query({}).then(async (tabs) => {
-    for (const tab of tabs) {
-      if (tab.id !== undefined && tab.url && isWebPage(tab.url)) await injectPageAgentIfAllowed(tab.id, tab.url);
-    }
+    await Promise.allSettled(
+      tabs
+        .filter((tab): tab is chrome.tabs.Tab & { id: number; url: string } => tab.id !== undefined && Boolean(tab.url) && isWebPage(tab.url!))
+        .map((tab) => injectPageAgentIfAllowed(tab.id, tab.url)),
+    );
   }).catch(() => undefined);
 });

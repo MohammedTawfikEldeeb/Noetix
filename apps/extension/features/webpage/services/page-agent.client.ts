@@ -12,14 +12,17 @@ const PRIVATE_HOST = (host: string) =>
 export type ExtractedPage = { title?: string; text: string; url?: string };
 
 /** Injects the agent (idempotent) and extracts readable text from the active tab. */
-export async function extractActivePage(pageUrl: string): Promise<{ tabId: number; page: ExtractedPage }> {
+export async function extractActivePage(
+  pageUrl: string,
+  options: { skipPermissionCheck?: boolean } = {},
+): Promise<{ tabId: number; page: ExtractedPage }> {
   const tabId = await getActiveTabId();
   if (tabId === undefined) throw new Error('Could not access the current tab.');
   const parsed = new URL(pageUrl);
   if (PRIVATE_HOST(parsed.hostname.toLowerCase())) {
     throw new Error('Noetix supports public webpages. Local, private, and browser-internal pages are unavailable.');
   }
-  if (!(await chrome.permissions.contains({ origins: [`${parsed.origin}/*`] }))) {
+  if (!options.skipPermissionCheck && !(await chrome.permissions.contains({ origins: [`${parsed.origin}/*`] }))) {
     throw new SiteAccessError('Click the Noetix toolbar button to grant access to this site.');
   }
   await chrome.scripting.executeScript({ target: { tabId }, files: ['page-agent.js'] });

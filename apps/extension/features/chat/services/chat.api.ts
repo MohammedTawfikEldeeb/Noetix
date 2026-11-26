@@ -31,13 +31,13 @@ export async function getConversationMessages(apiBase: string, conversationId: s
  */
 export async function sendChatMessage(
   apiBase: string,
-  input: { contentId: string; conversationId: string | null; body: string },
+  input: { contentId: string; conversationId: string | null; body: string; userId?: string | null },
   onDelta: (text: string) => void,
 ): Promise<{ answer: string; conversationId: string | null }> {
   const response = await authenticatedFetch(apiBase, `/chat/${encodeURIComponent(input.contentId)}/messages`, await withSelectedModel({
     method: 'POST',
     body: JSON.stringify({ conversation_id: input.conversationId, body: input.body }),
-  }));
+  }, input.userId));
   let conversationId = input.conversationId;
   const answer = await readTextStream(response, onDelta, {
     fallbackError: 'Chat request failed',

@@ -69,10 +69,14 @@ export async function fetchPreferences(apiBase: string, userId: string, force = 
     request = (async () => {
       const response = await authenticatedFetch(origin(apiBase), '/auth/preferences');
       const preferences = normalizePreferences(await readJson<unknown>(response, 'Could not load preferences'));
-      memoryPreferences.set(userId, { value: preferences, cachedAt: Date.now() });
-      await writePreferencesSnapshot(userId, preferences);
+      if (pendingPreferences.get(userId) === request) {
+        memoryPreferences.set(userId, { value: preferences, cachedAt: Date.now() });
+        await writePreferencesSnapshot(userId, preferences);
+      }
       return preferences;
-    })().finally(() => pendingPreferences.delete(userId));
+    })().finally(() => {
+      if (pendingPreferences.get(userId) === request) pendingPreferences.delete(userId);
+    });
     pendingPreferences.set(userId, request);
   }
   return request;
@@ -106,17 +110,28 @@ export async function fetchNotionConnection(apiBase: string, userId: string, for
 export type LoadedPreferences = { preferences: UserPreferences; source: 'snapshot' | 'backend' | 'defaults' };
 
 /**
- * Preferences after sign-in: a fresh local snapshot, else the backend, else
- * the last known snapshot (offline restore), else defaults.
+ * Preferences after sign-in: returns a fresh in-memory copy or any local snapshot immediately
+ * (revalidating stale snapshots in the background), and awaits the backend only when no local
+ * snapshot exists yet (brand-new sign-in on this device), falling back to defaults.
  */
 export async function loadPreferences(apiBase: string, userId: string): Promise<LoadedPreferences> {
+  const memory = memoryPreferences.get(userId);
+  if (memory && isFresh(memory.cachedAt)) return { preferences: memory.value, source: 'snapshot' };
   const snapshot = await readPreferencesSnapshot(userId).catch(() => null);
-  if (snapshot && isFresh(snapshot.syncedAt)) return { preferences: snapshot.preferences, source: 'snapshot' };
+  if (snapshot) {
+    memoryPreferences.set(userId, { value: snapshot.preferences, cachedAt: snapshot.syncedAt });
+    if (!isFresh(snapshot.syncedAt)) {
+      void fetchPreferences(apiBase, userId).catch((error) => {
+        console.warn('[Noetix] Could not refresh preferences:', error instanceof Error ? error.message : error);
+      });
+    }
+    return { preferences: snapshot.preferences, source: 'snapshot' };
+  }
   try {
     return { preferences: await fetchPreferences(apiBase, userId), source: 'backend' };
   } catch (error) {
     console.warn('[Noetix] Could not refresh preferences:', error instanceof Error ? error.message : error);
-    return snapshot ? { preferences: snapshot.preferences, source: 'snapshot' } : { preferences: DEFAULT_PREFERENCES, source: 'defaults' };
+    return { preferences: DEFAULT_PREFERENCES, source: 'defaults' };
   }
 }
 

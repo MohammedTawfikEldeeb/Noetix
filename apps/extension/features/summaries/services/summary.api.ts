@@ -11,7 +11,7 @@ import { withSelectedModel } from '../../models/services/model-request';
  */
 export async function streamVideoSummary(
   apiBase: string,
-  input: { videoTitle: string; sourceUrl: string; summaryType: string; forceRegenerate: boolean },
+  input: { videoTitle: string; sourceUrl: string; summaryType: string; forceRegenerate: boolean; userId?: string | null },
   onDelta: (text: string) => void,
 ): Promise<string> {
   const response = await apiFetch(apiBase, '/summaries/stream', await withSelectedModel({
@@ -22,7 +22,7 @@ export async function streamVideoSummary(
       summary_type: input.summaryType,
       force_regenerate: input.forceRegenerate,
     }),
-  }));
+  }, input.userId));
   return readTextStream(response, onDelta, { fallbackError: 'Summary request failed' });
 }
 
@@ -32,7 +32,7 @@ export async function streamVideoSummary(
  */
 export async function streamWebpageSummary(
   apiBase: string,
-  input: { contentId: string; selectionText?: string | null; summaryType: string; forceRegenerate: boolean },
+  input: { contentId: string; selectionText?: string | null; summaryType: string; forceRegenerate: boolean; userId?: string | null },
   onDelta: (text: string) => void,
 ): Promise<string> {
   const response = await authenticatedFetch(apiBase, '/summaries/webpage/stream', await withSelectedModel({
@@ -43,19 +43,19 @@ export async function streamWebpageSummary(
       summary_type: input.summaryType,
       force_regenerate: input.forceRegenerate,
     }),
-  }));
+  }, input.userId));
   return readTextStream(response, onDelta, { fallbackError: 'Could not summarize this text' });
 }
 
 /** POST /summaries/questions — suggested chat questions for a video (transcript read server-side). */
 export async function fetchQuestionSuggestions(
   apiBase: string,
-  input: { videoTitle: string; sourceUrl: string },
+  input: { videoTitle: string; sourceUrl: string; userId?: string | null },
 ): Promise<Array<{ question?: string; context?: string }>> {
   const response = await apiFetch(apiBase, '/summaries/questions', await withSelectedModel({
     method: 'POST',
     body: JSON.stringify({ video_title: input.videoTitle, source_url: input.sourceUrl }),
-  }));
+  }, input.userId));
   const result = await readJson<{ questions?: Array<{ question?: string; context?: string }> }>(response, 'Question suggestions failed');
   publishUsageFrom(result);
   if (!result.questions) throw new Error('Question suggestions failed.');
