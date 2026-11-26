@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
@@ -36,6 +36,11 @@ async def create_highlight(
     if content_item.source_type != "webpage":
         raise HTTPException(status_code=400, detail="Highlights are only supported for web pages.")
     selected_text = request.selected_text
+    if hasattr(db, "execute"):
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"highlight:{user.id}:{content_id}"},
+        )
     existing_rows = list((await db.scalars(select(Highlight).where(
         Highlight.user_id == user.id,
         Highlight.content_id == content_id,

@@ -3,7 +3,7 @@ import { InvalidMessageError, type RuntimeHandler } from '../../../infrastructur
 import { isNonEmptyString, isRecord, isString } from '../../../shared/utils/guards';
 import { createSerialQueue } from '../../../shared/utils/serial-queue';
 import { isHighlight, isNote } from '../../content/cache/content-cache.guards';
-import { isHighlightColor, toHighlight } from '../../highlights/utils/highlight.utils';
+import { isHighlightColor, isSameHighlightTarget, toHighlight } from '../../highlights/utils/highlight.utils';
 import { GUEST_PAGE_MESSAGES, guestPageStorageKey, type GuestPage, type GuestPageMutation } from './guest-page.types';
 
 function isMutation(value: unknown): value is GuestPageMutation {
@@ -33,7 +33,17 @@ function normalize(raw: unknown, fallback: { url: string; title: string }): Gues
 
 export function applyGuestMutation(page: GuestPage, mutation: GuestPageMutation): GuestPage {
   switch (mutation.op) {
-    case 'addHighlight': return { ...page, highlights: [...page.highlights, mutation.highlight] };
+    case 'addHighlight': {
+      const existing = page.highlights.find((item) =>
+        isSameHighlightTarget(item, mutation.highlight.selected_text, mutation.highlight.anchor_data));
+      if (existing) {
+        return {
+          ...page,
+          highlights: page.highlights.map((item) => (item.id === existing.id ? { ...item, color: mutation.highlight.color } : item)),
+        };
+      }
+      return { ...page, highlights: [...page.highlights, mutation.highlight] };
+    }
     case 'setHighlightColor': return { ...page, highlights: page.highlights.map((item) => item.id === mutation.highlightId ? { ...item, color: mutation.color } : item) };
     case 'removeHighlight': return { ...page, highlights: page.highlights.filter((item) => item.id !== mutation.highlightId) };
     case 'addNote': return { ...page, notes: [mutation.note, ...page.notes] };

@@ -1,23 +1,12 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
-  BookOpen,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Clock,
-  Compass,
   Copy,
-  FileText,
-  Layers,
-  Lightbulb,
-  ListChecks,
-  ListVideo,
   Quote,
   RefreshCw,
-  Sparkles,
   Trash2,
-  WandSparkles,
 } from 'lucide-react';
 import {
   cellsFromRow,
@@ -38,40 +27,55 @@ export {
   renderInlineMarkdown,
 };
 
-function getSectionIcon(title: string) {
+type SectionVariant = 'overview' | 'takeaways' | 'closing' | 'chapters' | 'default';
+
+function getSectionVariant(title: string): SectionVariant {
   const lower = title.toLowerCase();
-  if (lower.includes('overview') || lower.includes('intro')) return Compass;
-  if (lower.includes('summary')) return BookOpen;
-  if (lower.includes('takeaway') || lower.includes('point') || lower.includes('action')) return ListChecks;
-  if (lower.includes('when') || lower.includes('trigger') || lower.includes('timing') || lower.includes('time')) return Clock;
-  if (lower.includes('how') || lower.includes('process') || lower.includes('mechanism') || lower.includes('step')) return Layers;
-  if (lower.includes('evidence') || lower.includes('example') || lower.includes('detail')) return Sparkles;
-  if (lower.includes('nuance') || lower.includes('conclusion') || lower.includes('final')) return CheckCircle2;
-  if (lower.includes('insight') || lower.includes('idea')) return Lightbulb;
-  if (lower.includes('chapter') || lower.includes('transcript') || lower.includes('breakdown') || lower.includes('timeline')) return ListVideo;
-  return FileText;
+  if (lower.includes('overview') || lower.includes('intro')) return 'overview';
+  if (lower.includes('takeaway') || lower.includes('key point') || lower.includes('action')) return 'takeaways';
+  if (
+    lower.includes('nuance') ||
+    lower.includes('caveat') ||
+    lower.includes('conclusion') ||
+    lower.includes('synthesis') ||
+    lower.includes('final')
+  ) {
+    return 'closing';
+  }
+  if (lower.includes('chapter') || lower.includes('timeline') || lower.includes('transcript')) return 'chapters';
+  return 'default';
+}
+
+function formatIndex(n: number): string {
+  return String(n).padStart(2, '0');
 }
 
 export function SummarySectionRenderer({
   section,
-  index: _index,
+  index,
+  displayIndex,
+  sectionDomId,
   onTimestamp,
 }: {
   section: SectionData;
   index: number;
+  displayIndex?: number;
+  sectionDomId?: string;
   onTimestamp?: (seconds: number) => void;
 }) {
-  const Icon = getSectionIcon(section.title);
-  const isTakeaways = /takeaway|point|when|trigger|action/i.test(section.title);
+  const [collapsed, setCollapsed] = useState(false);
+  const isSubsection = (section.level ?? 2) >= 3;
+  const variant = isSubsection ? 'default' : getSectionVariant(section.title);
+  const isTakeaways = variant === 'takeaways';
   const lines = section.lines;
 
-  // Count bullets if takeaways or list section
   const bulletCount = lines.filter((l) => /^\s*[-*•+]\s+/.test(l) || /^\s*\d+[.)]\s+/.test(l)).length;
 
   function renderLines() {
     const nodes: ReactNode[] = [];
     let i = 0;
     let pendingSubGroup = false;
+    let takeawayCounter = 0;
 
     while (i < lines.length) {
       const line = lines[i] ?? '';
@@ -83,6 +87,25 @@ export function SummarySectionRenderer({
           nodes.push(<hr className="summary-hr" key={`hr-${i}`} />);
         }
         i += 1;
+        continue;
+      }
+
+      // Blockquote handling (> ...)
+      if (/^\s*>\s?/.test(line)) {
+        const quoteLines: string[] = [];
+        while (i < lines.length && /^\s*>\s?/.test(lines[i] ?? '')) {
+          quoteLines.push((lines[i] ?? '').replace(/^\s*>\s?/, '').trim());
+          i += 1;
+        }
+        const quoteText = quoteLines.filter(Boolean).join(' ');
+        if (quoteText) {
+          nodes.push(
+            <blockquote className="summary-blockquote" key={`bq-${i}`}>
+              {renderInlineMarkdown(quoteText, `bq-${i}`, onTimestamp)}
+            </blockquote>,
+          );
+        }
+        pendingSubGroup = false;
         continue;
       }
 
@@ -149,7 +172,7 @@ export function SummarySectionRenderer({
         continue;
       }
 
-      // Bullet item
+      // Bullet / numbered item
       const bulletMatch = line.match(/^(\s*)(?:[-*•+]|\b)\s*(.+)$/);
       const isBulletChar = /^\s*[-*•+]\s+/.test(line);
       const numberMatch = line.match(/^(\s*)(\d+)[.)]\s+(.+)$/);
@@ -159,11 +182,8 @@ export function SummarySectionRenderer({
         const rawContent = isBulletChar ? line.replace(/^\s*[-*•+]\s+/, '') : (numberMatch?.[3] ?? '');
         const numberLabel = numberMatch?.[2];
 
-        // Detect if this bullet introduces a sub-category (ends with colon)
         const isCategoryHeader = rawContent.trim().endsWith(':');
         const hasBoldHeader = /^\*\*[^*]+?\*\*:?/.test(rawContent.trim());
-
-        // An item is nested if it has indentation >= 2 spaces, OR if it has no bold label following a category header
         const isNested = indentLength >= 2 || (pendingSubGroup && !hasBoldHeader && !isCategoryHeader);
 
         if (isCategoryHeader) {
@@ -172,18 +192,28 @@ export function SummarySectionRenderer({
           pendingSubGroup = false;
         }
 
+        if (!isNested) {
+          takeawayCounter += 1;
+        }
+
+        const displayNum = numberLabel
+          ? formatIndex(Number(numberLabel))
+          : isTakeaways && !isNested
+            ? formatIndex(takeawayCounter)
+            : null;
+
         nodes.push(
           <div
-            className={`summary-takeaway-item ${isNested ? 'is-nested' : ''} ${isCategoryHeader ? 'is-category-item' : ''}`}
+            className={`summary-takeaway-item ${isNested ? 'is-nested' : ''} ${isCategoryHeader ? 'is-category-item' : ''} ${displayNum ? 'is-indexed' : ''}`.trim()}
             key={`item-${i}`}
           >
-            <span className="summary-takeaway-indicator">
-              {numberLabel ? (
-                <span className="takeaway-num">{numberLabel}</span>
+            <span className="summary-takeaway-indicator" aria-hidden="true">
+              {displayNum ? (
+                <span className="takeaway-num">{displayNum}</span>
               ) : isNested ? (
                 <span className="takeaway-sub-dot" />
               ) : (
-                <span className="takeaway-dot" />
+                <span className="takeaway-rule" />
               )}
             </span>
             <div className="summary-takeaway-text">
@@ -211,23 +241,53 @@ export function SummarySectionRenderer({
     return nodes;
   }
 
+  if (isSubsection) {
+    return (
+      <div className="summary-subsection-block" id={sectionDomId}>
+        <h4 className="summary-subsection-title">{section.title}</h4>
+        <div className="summary-section-body">{renderLines()}</div>
+      </div>
+    );
+  }
+
+  const num = displayIndex ?? index + 1;
+
   return (
-    <div className={`summary-section-block ${isTakeaways ? 'section-takeaways' : ''}`}>
-      <div className="summary-section-header">
+    <section
+      id={sectionDomId}
+      className={`summary-section-block section-${variant} ${collapsed ? 'is-collapsed' : ''}`.trim()}
+    >
+      <div
+        className="summary-section-header"
+        role="button"
+        tabIndex={0}
+        aria-expanded={!collapsed}
+        onClick={() => setCollapsed((prev) => !prev)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setCollapsed((prev) => !prev);
+          }
+        }}
+      >
         <div className="summary-section-title-wrap">
-          <span className="summary-section-icon">
-            <Icon size={13} />
-          </span>
+          <span className="summary-section-index">{formatIndex(num)}</span>
           <h3 className="summary-section-title">{section.title}</h3>
         </div>
-        {isTakeaways && bulletCount > 0 && (
-          <span className="summary-section-pill">
-            {bulletCount} {bulletCount === 1 ? 'point' : 'points'}
+        <span className="summary-section-rule" aria-hidden="true" />
+        <div className="summary-section-meta">
+          {isTakeaways && bulletCount > 0 && (
+            <span className="summary-section-count">
+              {bulletCount} {bulletCount === 1 ? 'note' : 'notes'}
+            </span>
+          )}
+          <span className="summary-section-chevron" aria-hidden="true">
+            {collapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
           </span>
-        )}
+        </div>
       </div>
-      <div className="summary-section-body">{renderLines()}</div>
-    </div>
+      {!collapsed && <div className="summary-section-body">{renderLines()}</div>}
+    </section>
   );
 }
 
@@ -252,17 +312,31 @@ export function SummaryResponseCard({
 }) {
   const [copied, setCopied] = useState(false);
   const [isQuoteExpanded, setIsQuoteExpanded] = useState(false);
+  const cardId = useId().replace(/:/g, '');
 
   const isArabic = containsArabic(text || selectedText || '');
 
-  // Extract document title (if present at top) so it isn't rendered as a hollow card
   const { title: docTitle, body: cleanBody } = extractDocumentTitle(text);
   const sections = parseSummarySections(cleanBody);
   const showShimmer = isStreaming && (!text || text.length < 15);
 
-  // Word count and reading time estimate
+  // Compute top-level section numbering (skipping ### subsections from the main index)
+  let topLevelCounter = 0;
+  const annotatedSections = sections.map((sec, idx) => {
+    const isSub = (sec.level ?? 2) >= 3;
+    const displayIndex = isSub ? undefined : ++topLevelCounter;
+    return {
+      section: sec,
+      idx,
+      displayIndex,
+      domId: `summary-${cardId}-sec-${idx}`,
+    };
+  });
+
+  const tocItems = annotatedSections.filter((item) => item.displayIndex !== undefined);
+
   const wordCount = (text || '').trim().split(/\s+/).filter(Boolean).length;
-  const readMinutes = Math.max(1, Math.ceil(wordCount / 180));
+  const readMinutes = Math.max(1, Math.ceil(wordCount / 200));
 
   const handleCopy = async () => {
     try {
@@ -277,29 +351,35 @@ export function SummaryResponseCard({
     }
   };
 
-  const badgeLabel =
+  const scrollToSection = (domId: string) => {
+    const el = document.getElementById(domId);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const kickerLabel =
     type === 'selection'
-      ? 'Passage Summary'
+      ? 'PASSAGE BRIEF'
       : type === 'page'
-      ? 'Page Summary'
-      : 'Video Summary';
+        ? 'PAGE BRIEF'
+        : 'VIDEO BRIEF';
 
   return (
     <article
-      className={`summary-response-card ${isArabic ? 'is-rtl' : ''} ${className}`.trim()}
+      className={`summary-response-card summary-type-${type} ${isArabic ? 'is-rtl' : ''} ${className}`.trim()}
       dir={isArabic ? 'rtl' : 'ltr'}
       lang={isArabic ? 'ar' : undefined}
     >
-      {/* Card Top Action Bar */}
-      <div className="summary-card-topbar">
-        <div className="summary-badge-group">
-          <div className="summary-card-badge">
-            <WandSparkles size={11} className="summary-badge-icon" />
-            <span>{badgeLabel}</span>
-            {isStreaming && <span className="summary-live-dot" title="Generating…" />}
-          </div>
-          {wordCount > 40 && (
-            <span className="summary-read-time">{readMinutes} min read</span>
+      {/* Editorial Dossier Masthead */}
+      <header className="summary-card-topbar">
+        <div className="summary-masthead-meta">
+          <span className="summary-kicker">
+            <span className={`summary-kicker-dot ${isStreaming ? 'is-live' : ''}`} aria-hidden="true" />
+            {kickerLabel}
+          </span>
+          {wordCount > 30 && (
+            <span className="summary-read-time">
+              {readMinutes} min · {wordCount} words
+            </span>
           )}
         </div>
 
@@ -348,7 +428,7 @@ export function SummaryResponseCard({
             </button>
           )}
         </div>
-      </div>
+      </header>
 
       {/* Document Title Header */}
       {docTitle && (
@@ -357,7 +437,7 @@ export function SummaryResponseCard({
         </div>
       )}
 
-      {/* Selected Passage */}
+      {/* Selected Passage Quote */}
       {selectedText && (
         <div className="summary-source-quote-box">
           <div
@@ -372,8 +452,8 @@ export function SummaryResponseCard({
             }}
           >
             <div className="source-quote-title">
-              <Quote size={11} className="quote-icon" />
-              <span>SOURCE PASSAGE</span>
+              <Quote size={10} className="quote-icon" />
+              <span>SOURCE EXCERPT</span>
               <span className="source-quote-chars">{selectedText.length} chars</span>
             </div>
             {selectedText.length > 140 && (
@@ -405,12 +485,29 @@ export function SummaryResponseCard({
         </div>
       )}
 
+      {/* Section Jump-Rail for multi-section briefs */}
+      {!showShimmer && tocItems.length >= 3 && (
+        <nav className="summary-toc-rail" aria-label="Summary sections">
+          {tocItems.map((item) => (
+            <button
+              key={item.domId}
+              type="button"
+              className="summary-toc-chip"
+              onClick={() => scrollToSection(item.domId)}
+            >
+              <span className="summary-toc-num">{formatIndex(item.displayIndex!)}</span>
+              <span className="summary-toc-label">{item.section.title}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+
       {/* Loading Skeleton */}
       {showShimmer ? (
         <div className="summary-loading-state">
           <div className="summary-loading-header">
             <span className="summary-pulse-dot" />
-            <span>Analyzing content & generating summary…</span>
+            <span>Composing study brief…</span>
           </div>
           <div className="summary-skeleton-container">
             <div className="summary-skeleton-bar bar-1" />
@@ -419,22 +516,22 @@ export function SummaryResponseCard({
           </div>
         </div>
       ) : (
-        /* Rendered Sections */
         <div className="summary-sections-wrap">
-          {sections.map((section, sIdx) => (
+          {annotatedSections.map(({ section, idx, displayIndex, domId }) => (
             <SummarySectionRenderer
-              key={`${section.title}-${sIdx}`}
+              key={`${section.title}-${idx}`}
               section={section}
-              index={sIdx}
+              index={idx}
+              displayIndex={displayIndex}
+              sectionDomId={domId}
               onTimestamp={onTimestamp}
             />
           ))}
 
-          {/* Streaming Indicator */}
           {isStreaming && (
             <div className="summary-streaming-indicator">
               <span className="summary-pulse-dot" />
-              <span>Writing summary…</span>
+              <span>Writing brief…</span>
             </div>
           )}
         </div>

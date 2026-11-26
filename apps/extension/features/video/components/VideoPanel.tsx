@@ -37,10 +37,11 @@ import { PanelFooter } from '../../../shared/components/PanelFooter';
 import { errorMessage } from '../../../shared/utils/guards';
 import { isSignInRequired, billingErrorCode } from '../../../infrastructure/api/api-errors';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
+import { UpgradeDialog } from '../../models/components/UpgradeDialog';
 import { errorAction } from '../../models/utils/error-action';
 import { ModelChip } from '../../models/components/ModelChip';
 import { containsArabic, formatTimestamp } from '../../../shared/utils/text';
-import { classifyPage, displayVideoTitle, youtubeVideoId } from '../../../shared/utils/url';
+import { canonicalUrl, classifyPage, displayVideoTitle, youtubeVideoId } from '../../../shared/utils/url';
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
 import videoPreview from '../../../../../assets/youtube-learning-thumbnail.png';
 
@@ -81,6 +82,9 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const [noteError, setNoteError] = useState('');
   const [noteCause, setNoteCause] = useState<{ message: string; cause: unknown } | null>(null);
   const [chatCause, setChatCause] = useState<unknown>(null);
+  const [transcriptCause, setTranscriptCause] = useState<unknown>(null);
+  /** The plan refusal of the latest transcript load, readable by the caller that awaited it. */
+  const transcriptRefusal = useRef('');
   const [aiNoteBusy, setAiNoteBusy] = useState(false);
   const [noteSaveBusy, setNoteSaveBusy] = useState(false);
   const noteDraftRef = useRef(noteDraft);
@@ -597,6 +601,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       const hadCachedTranscript = cachedSegments.length > 0;
       if (!hadCachedTranscript && !backgroundRefresh) { setTranscript([]); transcriptLoadedVideoId.current = null; setSummary(''); }
       setSummaryError(''); setBusy(true); if (!hadCachedTranscript) setStatus('Loading transcript…');
+      setTranscriptCause(null); transcriptRefusal.current = '';
       try {
         const loaded = await streamYoutubeTranscript(base, videoId, {
           onStage: setStatus,
@@ -634,6 +639,10 @@ export function VideoPanel({ session }: { session: Session | null }) {
           setTranscriptLoaded(true);
           setStatus(GUEST_TRY_USED);
           return null;
+        }
+        if (billingErrorCode(error)) {
+          transcriptRefusal.current = errorMessage(error, 'You’ve reached your transcript limit.');
+          setTranscriptCause(error);
         }
         if (hadCachedTranscript) setCacheStale(true);
         setStatus(hadCachedTranscript ? 'Could not refresh this video; showing the saved copy.' : errorMessage(error, 'Could not load this transcript.'));
@@ -722,7 +731,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         ? await transcriptLoadPromise.current
         : savedContent?.transcript.length ? savedContent.transcript : transcript.length ? transcript : await loadTranscript(page.url, apiBase, false, skipCacheRead);
       if (!transcriptForSummary?.length) {
-        if (!savedContent?.summary) setSummaryError('We couldn’t create a summary for this video. Captions may be unavailable, or the video service may be temporarily unreachable.');
+        if (!savedContent?.summary) setSummaryError(transcriptRefusal.current || 'We couldn’t create a summary for this video. Captions may be unavailable, or the video service may be temporarily unreachable.');
         return;
       }
       if (!savedContent?.summary) await generateSummary(transcriptForSummary);
@@ -939,7 +948,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
     ? `https://i.ytimg.com/vi/${currentVideoId}/${thumbnailVariant === 0 ? 'maxresdefault' : 'hqdefault'}.jpg`
     : videoPreview;
   const showStatusCard = cacheStale || apiPermissionRequired || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status));
-  if (page?.type === 'webpage') return <WebPagePanel key={page.url} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={webpageSummaryType}/>;
+  const webpageKey = page?.type === 'webpage' ? (() => { try { return canonicalUrl(page.url); } catch { return page.url; } })() : '';
+  if (page?.type === 'webpage') return <WebPagePanel key={webpageKey} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={webpageSummaryType}/>;
   if (page?.type === 'unsupported') return <main className="shell webpage-shell"><header className="topbar"><strong>Noetix</strong></header><section className="webpage-heading"><span className="webpage-domain">PAGE ACCESS UNAVAILABLE</span><h1>This page can’t be opened in Noetix</h1><p>Noetix works on readable public webpages and YouTube. Browser settings pages, extension stores, and protected pages are restricted by Chrome.</p></section></main>;
   return <main className="shell">
     <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span><span className="topbar-context">{activeTab}</span></div><div className="topbar-tools"><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title="API settings" onClick={() => setStatus(`API: ${apiBase}`)}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
@@ -962,7 +972,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         }
       }}
     >
-      {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p>{segment.text}</p></article>) : <div className="empty"><BookOpen size={24}/><h2>{transcriptLoaded ? 'Transcript unavailable' : 'Transcript will appear here'}</h2><p>{transcriptLoaded ? 'This video doesn’t have an accessible transcript yet.' : 'Your video is being prepared.'}</p></div>
+      {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p dir={containsArabic(segment.text) ? 'rtl' : 'ltr'}>{segment.text}</p></article>) : <div className="empty"><BookOpen size={24}/><h2>{transcriptLoaded ? 'Transcript unavailable' : 'Transcript will appear here'}</h2><p>{transcriptLoaded ? 'This video doesn’t have an accessible transcript yet.' : 'Your video is being prepared.'}</p></div>
        : activeTab === 'Summary' ? <div className="summary-live">
           <div className="summary-heading"><div><div className="eyebrow">VIDEO INSIGHTS</div><h2>Summary</h2></div></div>
           <p className="summary-intro">{defaultSummaryType === 'quick' ? 'A concise executive overview with the most useful takeaways.' : defaultSummaryType === 'transcript' ? 'A timestamp-by-timestamp walkthrough of the video.' : 'A detailed, transcript-grounded guide to the full video.'}</p>
@@ -991,12 +1001,16 @@ export function VideoPanel({ session }: { session: Session | null }) {
           </section>
         </div>
        : <div className="chat-stage">
-          {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-icon"><MessageCircle size={22}/><Sparkles size={12}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} onSelect={(question) => void sendChatMessage(question)}/> : <div className="chat-suggestions-empty">{questionSuggestionsLoading ? <span className="button-spinner"/> : <Sparkles size={14}/>}<span>{questionSuggestionsLoading ? 'Finding specific questions from the video…' : questionSuggestionsError || (askedSuggestedQuestions.size ? 'You’ve explored all the suggested questions.' : 'No question suggestions are available right now.')}</span></div>}</div>}
+          {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-head"><div className="chat-welcome-icon"><MessageCircle size={16}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span></div><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} onSelect={(question) => void sendChatMessage(question)}/> : <div className="chat-suggestions-empty">{questionSuggestionsLoading ? <span className="button-spinner"/> : <Sparkles size={14}/>}<span>{questionSuggestionsLoading ? 'Finding specific questions from the video…' : questionSuggestionsError || (askedSuggestedQuestions.size ? 'You’ve explored all the suggested questions.' : 'No question suggestions are available right now.')}</span></div>}</div>}
           {!!chatMessages.length && <div className="chat-history chat-history-scroll" ref={chatHistoryRef}>{chatMessages.map((message, index) => <ChatMessageRow key={`${message.role}-${index}`} message={message} session={session} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/>)}{chatBusy && chatMessages[chatMessages.length - 1]?.role !== 'assistant' && <ChatThinkingRow />}{!!visibleChatQuestionSuggestions.length && <section className="chat-followups"><span>QUESTIONS FROM THIS VIDEO</span><ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="chat-followup-cards" onSelect={(question) => void sendChatMessage(question)}/></section>}</div>}
           {chatCause !== null && !!errorAction(chatCause, Boolean(session)) && <div className="chat-refusal"><UpgradeNotice error={chatCause} signedIn={Boolean(session)}/></div>}
           <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" dir="auto" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form>
         </div>}
     </section>
+    <UpgradeDialog error={transcriptCause}/>
+    <UpgradeDialog error={summaryCause}/>
+    <UpgradeDialog error={chatCause}/>
+    <UpgradeDialog error={noteCause?.cause}/>
     <ModelChip apiBase={apiBase} userId={session?.user.id}/>
     <PanelFooter/>
     {exportRequest && exportData && <ExportDialog

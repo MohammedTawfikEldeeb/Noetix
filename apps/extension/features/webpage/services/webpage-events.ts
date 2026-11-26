@@ -28,13 +28,27 @@ export function subscribeWebpageEvents(pageUrl: string, handlers: {
     if (!rawUrl) return false;
     try { return canonicalUrl(rawUrl) === normalizedPageUrl; } catch { return rawUrl === pageUrl; }
   };
+  let active = true;
+  const seenActionIds = new Set<string>();
+  const dispatchSelection = (action: WebSelectionAction | undefined) => {
+    if (!active || !action) return;
+    if (action.actionId) {
+      if (seenActionIds.has(action.actionId)) return;
+      seenActionIds.add(action.actionId);
+    }
+    handlers.onSelectionAction(action);
+  };
   const takePending = (pending: WebSelectionAction | undefined) => {
-    if (!matchesPage(pending?.url)) return;
-    handlers.onSelectionAction(pending!);
+    if (!active || !matchesPage(pending?.url)) return;
     void chrome.storage.session.remove(PENDING_KEY);
+    dispatchSelection(pending);
   };
   const onMessage = (message: WebSelectionAction & { type?: string }) => {
-    if (message?.type === 'NOETIX_WEBPAGE_ACTION') handlers.onSelectionAction(message);
+    if (!active) return;
+    if (message?.type === 'NOETIX_WEBPAGE_ACTION') {
+      void chrome.storage.session.remove(PENDING_KEY);
+      dispatchSelection(message);
+    }
     if (message?.type === 'NOETIX_PAGE_ACTIVATED') handlers.onActivated(message.url);
     if (message?.type === 'NOETIX_PAGE_PERMISSION_DENIED') handlers.onPermissionDenied(message.url);
   };
@@ -45,6 +59,7 @@ export function subscribeWebpageEvents(pageUrl: string, handlers: {
   chrome.storage.onChanged.addListener(onStorage);
   void chrome.storage.session.get(PENDING_KEY).then((stored) => takePending(stored[PENDING_KEY] as WebSelectionAction | undefined));
   return () => {
+    active = false;
     chrome.runtime.onMessage.removeListener(onMessage);
     chrome.storage.onChanged.removeListener(onStorage);
   };

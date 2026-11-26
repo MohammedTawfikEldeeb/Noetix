@@ -420,6 +420,11 @@ export function PreferencesPage({ session }: { session: Session }) {
     catch { /* Storage disabled — preferences still usable */ }
   }, [loading, session.user.id]);
 
+  useEffect(() => {
+    if (loading || window.location.hash !== '#integrations') return;
+    requestAnimationFrame(() => document.getElementById('integrations')?.scrollIntoView({ behavior: 'smooth' }));
+  }, [loading]);
+
   async function handleConnectNotion() {
     const targetApiBase = getApiBase();
     try {

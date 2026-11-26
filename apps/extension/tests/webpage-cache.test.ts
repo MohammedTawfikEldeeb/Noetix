@@ -103,10 +103,13 @@ describe('guest webpage data (device-only user data)', () => {
     expect(storage.data[guestPageStorageKey('p1')]).toBeDefined();
   });
 
-  it('applies color changes, edits and deletions', () => {
+  it('applies color changes, edits, deletions, and deduplicates addHighlight for the same target', () => {
     const page = { url: '', title: '', notes: [{ id: 'n', body: 'a' }], highlights: [{ id: 'h', selected_text: 'x', color: 'blue' as const, anchor_data: null }] };
     const colored = applyGuestMutation(page, { op: 'setHighlightColor', highlightId: 'h', color: 'pink' });
     expect(colored.highlights[0]!.color).toBe('pink');
+    const deduped = applyGuestMutation(colored, { op: 'addHighlight', highlight: { id: 'h2', selected_text: 'x', color: 'yellow', anchor_data: null } });
+    expect(deduped.highlights).toHaveLength(1);
+    expect(deduped.highlights[0]).toMatchObject({ id: 'h', color: 'yellow' });
     expect(applyGuestMutation(page, { op: 'updateNote', noteId: 'n', body: 'b' }).notes[0]!.body).toBe('b');
     expect(applyGuestMutation(page, { op: 'removeHighlight', highlightId: 'h' }).highlights).toEqual([]);
   });

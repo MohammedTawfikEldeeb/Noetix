@@ -1,0 +1,746 @@
+/* Editorial Archival Design System — Unified Notes, Highlights & Transcript (YouTube & Webpage) */
+
+:root {
+  --ed-paper: #fffdf9;
+  --ed-tint: #f7f3eb;
+  --ed-deep: #f1ece1;
+  --ed-ink: #1c1c19;
+  --ed-body: #32322d;
+  --ed-muted: #6c6a62;
+  --ed-faint: #96938a;
+  --ed-rule: #e6e0d5;
+  --ed-rule-soft: #efeae0;
+  --ed-accent: #1d4ed8;
+  --ed-accent-soft: rgba(29, 78, 216, 0.08);
+  --ed-accent-border: rgba(29, 78, 216, 0.22);
+  --ed-forest: #0f6d4c;
+  --ed-forest-soft: #edf8f2;
+  --ed-forest-border: #b7e4cc;
+  --ed-display: var(--font-display, 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+  --ed-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --ed-sans: var(--font-ui, 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+  --ed-mono: var(--font-mono, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
+  scrollbar-gutter: auto;
+}
+
+/* Slim Archival Scrollbars — eliminates the wide Windows scrollbar gutter */
+.content-view,
+.webpage-content,
+.chat-history-scroll,
+.model-pop-list,
+.settings-scroll {
+  scrollbar-gutter: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #d6cfc2 transparent;
+}
+
+.content-view::-webkit-scrollbar,
+.webpage-content::-webkit-scrollbar,
+.chat-history-scroll::-webkit-scrollbar,
+.model-pop-list::-webkit-scrollbar,
+.settings-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.content-view::-webkit-scrollbar-track,
+.webpage-content::-webkit-scrollbar-track,
+.chat-history-scroll::-webkit-scrollbar-track,
+.model-pop-list::-webkit-scrollbar-track,
+.settings-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.content-view::-webkit-scrollbar-thumb,
+.webpage-content::-webkit-scrollbar-thumb,
+.chat-history-scroll::-webkit-scrollbar-thumb,
+.model-pop-list::-webkit-scrollbar-thumb,
+.settings-scroll::-webkit-scrollbar-thumb {
+  background: #d6cfc2;
+  border-radius: 999px;
+}
+
+.content-view::-webkit-scrollbar-thumb:hover,
+.webpage-content::-webkit-scrollbar-thumb:hover,
+.chat-history-scroll::-webkit-scrollbar-thumb:hover,
+.model-pop-list::-webkit-scrollbar-thumb:hover,
+.settings-scroll::-webkit-scrollbar-thumb:hover {
+  background: #b9b0a0;
+}
+
+.content-view::-webkit-scrollbar-button,
+.webpage-content::-webkit-scrollbar-button,
+.chat-history-scroll::-webkit-scrollbar-button,
+.model-pop-list::-webkit-scrollbar-button,
+.settings-scroll::-webkit-scrollbar-button {
+  display: none;
+}
+
+/* Shared Editorial Headings & Eyebrows */
+.eyebrow,
+.webpage-domain,
+.note-kicker {
+  font-family: var(--ed-sans);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ed-muted);
+}
+
+.summary-heading h2,
+.notes-list-heading h2,
+.webpage-heading h1 {
+  font-family: var(--ed-display);
+  font-weight: 700;
+  color: var(--ed-ink);
+  letter-spacing: -0.025em;
+}
+
+.summary-heading h2 {
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+.notes-list-heading h2 {
+  font-size: 15.5px;
+}
+
+.notes-list-heading > span,
+.webpage-workspace .summary-heading h2 small {
+  font-family: var(--ed-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  background: var(--ed-tint);
+  border: 1px solid var(--ed-rule-soft);
+  color: var(--ed-muted);
+  border-radius: 4px;
+  padding: 1px 6px;
+  min-width: 20px;
+  height: auto;
+}
+
+/* Shared Empty States */
+.empty,
+.notes-empty,
+.summary-placeholder {
+  background: var(--ed-paper) !important;
+  border: 1px solid var(--ed-rule) !important;
+  border-top: 2px solid var(--ed-rule) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 1px 2px rgba(28, 28, 25, 0.03);
+}
+
+.summary-placeholder:before {
+  display: none !important;
+}
+
+.empty svg,
+.notes-empty svg,
+.summary-placeholder svg {
+  color: var(--ed-accent);
+  opacity: 0.85;
+}
+
+.empty h2,
+.notes-empty strong,
+.summary-placeholder strong {
+  font-family: var(--ed-serif);
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--ed-ink);
+  letter-spacing: -0.01em;
+}
+
+.empty p,
+.notes-empty span,
+.summary-placeholder span:not(.button-spinner) {
+  color: var(--ed-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+/* Shared Secondary & Export Buttons */
+.export-open-button,
+.note-secondary-action,
+.notes-export-button,
+.webpage-workspace .note-secondary-action {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 5px;
+  background: var(--ed-paper);
+  color: var(--ed-body);
+  font-family: var(--ed-sans);
+  font-size: 10.5px;
+  font-weight: 550;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.export-open-button:hover:not(:disabled),
+.note-secondary-action:hover:not(:disabled),
+.notes-export-button:hover:not(:disabled),
+.webpage-workspace .note-secondary-action:hover:not(:disabled) {
+  background: var(--ed-tint);
+  border-color: #d6cec0;
+  color: var(--ed-ink);
+}
+
+/* ============================================================
+   NOTES — Unified Archival Index Cards (YouTube & Webpage)
+   ============================================================ */
+
+/* Unified Saved Note Cards (YouTube .note-card & Webpage .note-item-card) */
+.note-card,
+.note-item-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: 0;
+  gap: 10px;
+  padding: 13px 15px 12px;
+  background: var(--ed-paper);
+  border: 1px solid var(--ed-rule);
+  border-top: 2.5px solid var(--ed-accent);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(28, 28, 25, 0.04), 0 6px 18px -14px rgba(28, 28, 25, 0.14);
+  overflow-wrap: break-word;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.note-card::after,
+.note-item-card::after {
+  display: none;
+}
+
+.note-card:hover,
+.note-item-card:hover {
+  transform: translateY(-1px);
+  border-color: #d8d0c3;
+  border-top-color: var(--ed-accent);
+  box-shadow: 0 3px 10px rgba(28, 28, 25, 0.06), 0 10px 22px -16px rgba(28, 28, 25, 0.18);
+}
+
+.note-card-heading,
+.note-card-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--ed-rule-soft);
+}
+
+.note-card-badge-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.note-type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-family: var(--ed-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.note-type-badge.ai,
+.note-item-card .note-type-badge.ai {
+  background: var(--ed-accent-soft);
+  border: 1px solid var(--ed-accent-border);
+  color: var(--ed-accent);
+}
+
+.note-type-badge.manual {
+  background: var(--ed-tint);
+  border: 1px solid var(--ed-rule);
+  color: var(--ed-muted);
+}
+
+.note-item-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--ed-accent-soft);
+  border: 1px solid var(--ed-accent-border);
+  color: var(--ed-accent);
+  font-family: var(--ed-mono);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.note-card-heading .note-item-time:hover:not(:disabled) {
+  background: var(--ed-accent);
+  border-color: var(--ed-accent);
+  color: #ffffff;
+}
+
+.note-saved-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--ed-forest-soft);
+  border: 1px solid var(--ed-forest-border);
+  color: var(--ed-forest);
+  font-family: var(--ed-mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.note-card-body,
+.note-paragraph,
+.note-draft-body {
+  font-family: var(--ed-sans);
+  font-size: 12.2px;
+  line-height: 1.68;
+  color: var(--ed-body);
+}
+
+.note-paragraph strong,
+.note-paragraph .summary-strong {
+  font-weight: 650;
+  color: var(--ed-ink);
+}
+
+.note-card-source-passage,
+.note-source-quote-box {
+  background: var(--ed-tint);
+  border: 1px solid var(--ed-rule-soft);
+  border-left: 2.5px solid var(--ed-accent);
+  border-radius: 0 6px 6px 0;
+  padding: 8px 11px;
+}
+
+.source-passage-header,
+.note-source-quote-header {
+  font-family: var(--ed-mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--ed-muted);
+}
+
+.source-passage-text,
+.note-source-quote-text {
+  font-family: var(--ed-serif);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ed-body);
+  font-style: italic;
+}
+
+.note-card-actions,
+.note-card-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ed-rule-soft);
+}
+
+.note-card-action,
+.note-footer-action,
+.note-item-card .note-footer-action {
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ed-muted);
+  font-family: var(--ed-sans);
+  font-size: 10px;
+  font-weight: 550;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.note-card-action:hover,
+.note-footer-action:hover,
+.note-item-card .note-footer-action:hover {
+  transform: none;
+  background: var(--ed-tint);
+  border-color: var(--ed-rule);
+  color: var(--ed-ink);
+}
+
+.note-footer-action.is-copied {
+  background: var(--ed-forest-soft);
+  border-color: var(--ed-forest-border);
+  color: var(--ed-forest);
+}
+
+.note-card-delete,
+.note-icon-btn {
+  border-radius: 5px;
+  color: var(--ed-faint);
+}
+
+.note-icon-btn:hover {
+  background: var(--ed-tint);
+  color: var(--ed-ink);
+}
+
+.note-card-delete:hover,
+.note-icon-btn.is-delete:hover {
+  background: #fdf1f0;
+  color: #b91c1c;
+}
+
+/* Unified Note Composers & Draft Cards (YouTube & Webpage) */
+.note-composer,
+.webpage-note-composer,
+.note-draft-card,
+.note-processing-card {
+  background: var(--ed-paper);
+  border: 1px solid var(--ed-rule);
+  border-top: 2.5px solid var(--ed-accent);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(28, 28, 25, 0.04), 0 8px 22px -16px rgba(28, 28, 25, 0.14);
+}
+
+.note-composer-heading h2,
+.note-processing-card h2 {
+  font-family: var(--ed-serif);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ed-ink);
+  letter-spacing: -0.01em;
+}
+
+.note-mode-switch {
+  background: var(--ed-tint) !important;
+  border: 1px solid var(--ed-rule-soft);
+  border-radius: 6px !important;
+  padding: 3px !important;
+}
+
+.note-mode-switch button {
+  border-radius: 4px;
+  color: var(--ed-muted);
+}
+
+.note-mode-switch button.active {
+  border-color: var(--ed-rule);
+  background: var(--ed-paper);
+  color: var(--ed-accent);
+  box-shadow: 0 1px 2px rgba(28, 28, 25, 0.06);
+}
+
+.note-ai-box {
+  background: var(--ed-tint);
+  border: 1px solid var(--ed-rule);
+  border-left: 2.5px solid var(--ed-accent);
+  border-radius: 0 6px 6px 0;
+}
+
+.note-ai-banner svg {
+  color: var(--ed-accent);
+}
+
+.note-ai-banner strong {
+  font-family: var(--ed-serif);
+  font-size: 13.5px;
+  color: var(--ed-ink);
+}
+
+.note-ai-banner p {
+  color: var(--ed-muted);
+}
+
+.note-instruction-input,
+.note-body-textarea,
+.note-body-field textarea,
+.note-instruction-disclosure {
+  border-color: var(--ed-rule);
+  border-radius: 6px;
+  background: var(--ed-paper);
+  color: var(--ed-ink);
+}
+
+.note-instruction-input:focus,
+.note-body-textarea:focus,
+.note-body-field textarea:focus {
+  border-color: var(--ed-accent);
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.1);
+}
+
+.note-ai-button,
+.note-time-control > button {
+  border: 1px solid var(--ed-accent-border);
+  border-radius: 5px;
+  background: var(--ed-accent-soft);
+  color: var(--ed-accent);
+}
+
+.note-ai-button:hover:not(:disabled),
+.note-time-control > button:hover:not(:disabled) {
+  background: var(--ed-accent);
+  border-color: var(--ed-accent);
+  color: #ffffff;
+}
+
+/* ============================================================
+   HIGHLIGHTS — Archival Marginalia Clippings (Webpage)
+   ============================================================ */
+
+.highlight-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 12px 13px 15px;
+  background: var(--ed-paper);
+  border: 1px solid var(--ed-rule);
+  border-left: 3.5px solid var(--ed-accent);
+  border-radius: 0 8px 8px 0;
+  box-shadow: 0 1px 2px rgba(28, 28, 25, 0.04);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.highlight-card:hover {
+  transform: translateY(-1px);
+  border-color: #d6cec0;
+  box-shadow: 0 4px 14px -8px rgba(28, 28, 25, 0.16);
+}
+
+.highlight-card.blue {
+  border-left-color: #1d4ed8;
+  background: linear-gradient(90deg, rgba(29, 78, 216, 0.045), var(--ed-paper) 42%);
+}
+
+.highlight-card.yellow {
+  border-left-color: #ca8a04;
+  background: linear-gradient(90deg, rgba(202, 138, 4, 0.065), var(--ed-paper) 42%);
+}
+
+.highlight-card.green {
+  border-left-color: #0f6d4c;
+  background: linear-gradient(90deg, rgba(15, 109, 76, 0.055), var(--ed-paper) 42%);
+}
+
+.highlight-card.pink {
+  border-left-color: #be185d;
+  background: linear-gradient(90deg, rgba(190, 24, 93, 0.05), var(--ed-paper) 42%);
+}
+
+.highlight-card.purple {
+  border-left-color: #7e22ce;
+  background: linear-gradient(90deg, rgba(126, 34, 206, 0.05), var(--ed-paper) 42%);
+}
+
+.highlight-card.orange {
+  border-left-color: #c2410c;
+  background: linear-gradient(90deg, rgba(194, 65, 12, 0.055), var(--ed-paper) 42%);
+}
+
+.highlight-card.red {
+  border-left-color: #b91c1c;
+  background: linear-gradient(90deg, rgba(185, 28, 28, 0.05), var(--ed-paper) 42%);
+}
+
+.webpage-highlight-quote {
+  flex: 1;
+  font-family: var(--ed-sans);
+  font-style: normal;
+  font-size: 12.2px;
+  line-height: 1.66;
+  color: #242420;
+  letter-spacing: -0.003em;
+}
+
+.webpage-highlight-quote[dir='rtl'] {
+  font-family: var(--ed-sans);
+  font-style: normal;
+  font-size: 12.5px;
+  text-align: right;
+  unicode-bidi: plaintext;
+}
+
+.highlight-card > button {
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  color: var(--ed-faint);
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.highlight-card > button:hover {
+  background: #fdf1f0;
+  color: #b91c1c;
+}
+
+/* ============================================================
+   TRANSCRIPT — Archival Timecode Ledger (YouTube)
+   ============================================================ */
+
+.transcript-tools {
+  padding: 7px 8px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 8px;
+  background: var(--ed-paper);
+  box-shadow: 0 1px 2px rgba(28, 28, 25, 0.04);
+}
+
+.search-box {
+  height: 33px;
+  border: 1px solid var(--ed-rule-soft);
+  border-radius: 6px;
+  background: var(--ed-tint);
+  color: var(--ed-muted);
+}
+
+.search-box input {
+  color: var(--ed-ink);
+  font-size: 11.5px;
+}
+
+.search-box input::placeholder {
+  color: var(--ed-faint);
+}
+
+.chapter-row {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--ed-rule-soft);
+  border-radius: 6px;
+  background: var(--ed-tint);
+  color: var(--ed-muted);
+}
+
+.chapter-row > button:first-child {
+  font-family: var(--ed-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ed-body);
+}
+
+.chapter-row .tool-button {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--ed-rule-soft);
+  border-radius: 5px;
+  background: var(--ed-paper);
+  color: var(--ed-muted);
+}
+
+.chapter-row .tool-button:hover:not(:disabled) {
+  border-color: var(--ed-rule);
+  color: var(--ed-accent);
+}
+
+.content-view.transcript {
+  gap: 7px;
+}
+
+.segment {
+  position: relative;
+  margin: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--ed-rule);
+  border-left: 2.5px solid var(--ed-rule);
+  border-radius: 8px;
+  background: var(--ed-paper);
+  box-shadow: 0 1px 2px rgba(28, 28, 25, 0.03);
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.segment:hover {
+  transform: translateY(-1px);
+  border-color: #d6cec0;
+  border-left-color: var(--ed-accent);
+  background: #fffefb;
+  box-shadow: 0 4px 12px -8px rgba(28, 28, 25, 0.14);
+}
+
+.segment time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--ed-accent-soft);
+  border: 1px solid var(--ed-accent-border);
+  color: var(--ed-accent);
+  font-family: var(--ed-mono);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.segment p {
+  margin: 8px 0 0;
+  color: var(--ed-body);
+  font-family: var(--ed-sans);
+  font-size: 12.5px;
+  line-height: 1.68;
+}
+
+.segment p[dir='rtl'] {
+  text-align: right;
+  unicode-bidi: plaintext;
+}
+
+/* Video Context & Video Card Harmonization */
+.video-card {
+  border: 1px solid var(--ed-rule) !important;
+  border-radius: 8px !important;
+  background: var(--ed-paper) !important;
+  box-shadow: 0 1px 2px rgba(28, 28, 25, 0.04) !important;
+}
+
+.video-context {
+  border: 1px solid var(--ed-rule-soft);
+  border-radius: 7px;
+  background: var(--ed-tint);
+  color: var(--ed-body);
+}
+
+.tabs {
+  background: var(--ed-deep);
+  border: 1px solid var(--ed-rule-soft);
+  border-radius: 8px;
+}
+
+.tab {
+  border-radius: 6px;
+  color: var(--ed-muted);
+}
+
+.tab.active {
+  background: var(--ed-paper);
+  color: var(--ed-accent);
+  box-shadow: 0 1px 3px rgba(28, 28, 25, 0.08);
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .note-card,
+  .note-item-card,
+  .highlight-card,
+  .segment {
+    transition: none;
+    animation: none;
+  }
+  .note-card:hover,
+  .note-item-card:hover,
+  .highlight-card:hover,
+  .segment:hover {
+    transform: none;
+  }
+}

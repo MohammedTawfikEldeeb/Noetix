@@ -447,7 +447,7 @@ export function App() {
   let page;
   if (path === '/login') page = <LoginPage handoff={handoff} session={session} authError={authError}/>;
   else if (path === '/pricing') page = <PricingPage session={session} currentPath={path}/>;
-  else if (path === '/account/preferences') page = session ? <><Navigation session={session} currentPath={path}/><PreferencesPage session={session}/></> : <LoginPage handoff={false} session={null} authError="Sign in to manage your preferences." nextPath="/account/preferences"/>;
+  else if (path === '/account/preferences') page = session ? <><Navigation session={session} currentPath={path}/><PreferencesPage session={session}/></> : <LoginPage handoff={false} session={null} authError="Sign in to manage your preferences." nextPath={`/account/preferences${window.location.hash}`}/>;
   else if (path === '/account/billing') page = <><Navigation session={session} currentPath={path}/><BillingPage session={session}/><SiteFooter/></>;
   else page = <><Navigation session={session} currentPath={path}/><HomePage session={session}/><SiteFooter/></>;
 

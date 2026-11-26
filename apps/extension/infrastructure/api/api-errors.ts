@@ -1,5 +1,26 @@
 import { isModelRejection, publishModelRejected } from './usage-events';
 
+/** What a used-up allowance refusal says about itself; each field only when the backend sent it. */
+export interface RefusedQuota {
+  limit: number;
+  period?: string;
+  label?: string;
+  planName?: string;
+  /** The plan the user is on now. */
+  currentPlan?: { id: string; name: string };
+  resetsAt?: string;
+}
+
+export function readRefusedQuota(source: Record<string, unknown> | undefined): RefusedQuota | undefined {
+  if (typeof source?.limit !== 'number') return undefined;
+  const text = (value: unknown) => typeof value === 'string' ? value : undefined;
+  return {
+    limit: source.limit, period: text(source.period), label: text(source.limit_label), planName: text(source.required_plan_name),
+    currentPlan: typeof source.plan_id === 'string' && typeof source.plan_name === 'string' ? { id: source.plan_id, name: source.plan_name } : undefined,
+    resetsAt: text(source.resets_at),
+  };
+}
+
 /** Error raised for a non-success backend response, carrying the HTTP status and, when sent, the stable error code. */
 export class ApiRequestError extends Error {
   constructor(
@@ -8,6 +29,8 @@ export class ApiRequestError extends Error {
     readonly code?: string,
     /** For `model_not_in_plan`: the plan id that includes the model. */
     readonly requiredPlan?: string,
+    /** For `plan_limit_reached`: the allowance that ran out. */
+    readonly quota?: RefusedQuota,
   ) {
     super(message);
     this.name = 'ApiRequestError';
@@ -46,7 +69,7 @@ export async function readApiError(response: Response, fallback: string): Promis
   const code = typeof body?.error?.code === 'string' ? body.error.code : undefined;
   const requiredPlan = typeof body?.error?.required_plan === 'string' ? body.error.required_plan : undefined;
   if (isModelRejection(code)) publishModelRejected();
-  return new ApiRequestError(detail || message || `${fallback} (${response.status}).`, response.status, code, requiredPlan);
+  return new ApiRequestError(detail || message || `${fallback} (${response.status}).`, response.status, code, requiredPlan, readRefusedQuota(body?.error));
 }
 
 /** Parses a JSON body, throwing the backend error for non-2xx responses. */

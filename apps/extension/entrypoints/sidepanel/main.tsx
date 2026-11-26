@@ -8,6 +8,7 @@ import '../../styles/design.css';
 import '../../styles/polish.css';
 import '../../styles/summary.css';
 import '../../styles/chat.css';
+import '../../styles/editorial.css';
 import '../../styles/settings.css';
 import '../../styles/export.css';
 

@@ -53,6 +53,9 @@ class QuotaExceededError(BillingError):
         used: int,
         required_plan: str | None,
         required_plan_name: str | None = None,
+        plan_id: str | None = None,
+        plan_name: str | None = None,
+        resets_at: str | None = None,
     ):
         super().__init__(
             "plan_limit_reached",
@@ -60,10 +63,14 @@ class QuotaExceededError(BillingError):
             402,
             limit=limit,
             limit_key=key,
+            limit_label=label,
             period=period,
             used=used,
             required_plan=required_plan,
             required_plan_name=required_plan_name,
+            plan_id=plan_id,
+            plan_name=plan_name,
+            resets_at=resets_at,
         )
 
 

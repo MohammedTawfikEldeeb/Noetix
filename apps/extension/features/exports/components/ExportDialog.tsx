@@ -4,7 +4,9 @@ import { errorMessage } from '../../../shared/utils/guards';
 import { fetchNotionConnection } from '../../preferences/services/preferences.service';
 import { fetchEntitlements } from '../../models/services/models.service';
 import type { Entitlements } from '../../models/types/models.types';
+import { integrationsUrl, noetixWebBase, openIntegrations } from '../../auth/services/web-app';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
+import { UpgradeDialog } from '../../models/components/UpgradeDialog';
 import {
   availableKinds,
   buildExportPlan,
@@ -36,7 +38,6 @@ const DESTINATION_META: Record<ExportDestination, { label: string; hint: string;
   txt: { label: 'Text', hint: '.txt files', icon: <FileType2 size={15} aria-hidden="true" /> },
 };
 
-const webAppUrl = ((import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || 'https://noetix.app').replace(/\/$/, '');
 
 const isDestination = (value: string | undefined): value is ExportDestination =>
   Boolean(value) && (EXPORT_DESTINATIONS as readonly string[]).includes(value!);
@@ -159,8 +160,12 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
       return;
     }
     if (notionBlocked) {
-      window.open(`${webAppUrl}/settings?tab=integrations`, '_blank');
-      setWaitingForNotion(true);
+      // The same tabs API as sign-in; a failure is shown instead of leaving a dead button.
+      setError('');
+      setErrorCause(null);
+      void openIntegrations()
+        .then(() => setWaitingForNotion(true))
+        .catch((cause: unknown) => setError(errorMessage(cause, `Could not open ${integrationsUrl}.`)));
       return;
     }
     doExport();
@@ -210,7 +215,7 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
             {lockedNote && lockedPlan(lockedNote) && (
               <p className="settings-notice upgrade export-lock-note" role="status">
                 {DESTINATION_META[lockedNote].label} export is included in {lockedPlan(lockedNote)} and above.{' '}
-                <a href={`${webAppUrl}/pricing`} target="_blank" rel="noreferrer">See plans</a>
+                <a href={`${noetixWebBase}/pricing`} target="_blank" rel="noreferrer">See plans</a>
               </p>
             )}
           </fieldset>
@@ -271,6 +276,7 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
           )}
           {error && <p className="export-error" role="alert">{error}</p>}
           {error && <UpgradeNotice error={errorCause} signedIn={Boolean(userId)} />}
+          <UpgradeDialog error={errorCause} />
         </div>
 
         <div className="export-dialog-footer">

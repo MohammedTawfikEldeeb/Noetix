@@ -165,6 +165,7 @@ class Quotas:
 
     def _refuse(self, key: str, quota: Quota, used: int, recommend_upgrade: bool = True) -> None:
         required_plan = self.catalog.plan_with_room(self.plan_id, key, used) if recommend_upgrade else None
+        resets_at = self._window(quota)[1]
         raise QuotaExceededError(
             key=key,
             label=QUOTA_LABELS.get(key, key),
@@ -173,6 +174,9 @@ class Quotas:
             used=used,
             required_plan=required_plan,
             required_plan_name=self._plan_name(required_plan),
+            plan_id=self.plan_id,
+            plan_name=self._plan_name(self.plan_id),
+            resets_at=resets_at.isoformat() if resets_at else None,
         )
 
     def _plan_name(self, plan_id: str | None) -> str | None:

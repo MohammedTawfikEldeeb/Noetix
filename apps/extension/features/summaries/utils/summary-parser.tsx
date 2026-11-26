@@ -8,31 +8,38 @@ export function isPureDivider(line: string): boolean {
   return /^\s*[-*_]{3,}\s*$/.test(line);
 }
 
-export function parseHeading(line: string): string | null {
+export function parseHeadingWithLevel(line: string): { title: string; level: number } | null {
   const trimmed = line.trim();
   if (!trimmed || isPureDivider(trimmed)) return null;
 
   // Markdown style: # Heading, ## Heading, ### Heading, #### Heading
-  const mdMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
+  const mdMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
   if (mdMatch) {
-    return mdMatch[1]!.replace(/^\*{2}|\*{2}$/g, '').trim();
+    return {
+      title: mdMatch[2]!.replace(/^\*{2}|\*{2}$/g, '').trim(),
+      level: mdMatch[1]!.length,
+    };
   }
 
   // Bold style line: **Overview** or **Key Takeaways:** or **Key Takeaways**
   const boldMatch = trimmed.match(/^\*{2}([^*]+?)\*{2}:?$/);
   if (boldMatch) {
-    return boldMatch[1]!.trim();
+    return { title: boldMatch[1]!.trim(), level: 2 };
   }
 
   // Common section headings without formatting:
   const commonMatch = trimmed.match(
-    /^(overview|key takeaways|takeaways|evidence and examples|evidence|nuance and conclusion|conclusion|chapters|summary):?$/i,
+    /^(overview|deep dive|core breakdown|key takeaways|takeaways|key points|notable details & examples|evidence and examples|evidence|caveats & synthesis|nuance and conclusion|conclusion|chapters|summary):?$/i,
   );
   if (commonMatch) {
-    return commonMatch[1]!.trim();
+    return { title: commonMatch[1]!.trim(), level: 2 };
   }
 
   return null;
+}
+
+export function parseHeading(line: string): string | null {
+  return parseHeadingWithLevel(line)?.title ?? null;
 }
 
 function cleanQuotes(str: string): string {
@@ -153,6 +160,7 @@ export function isTableDivider(line: string): boolean {
 
 export type SectionData = {
   title: string;
+  level?: number;
   lines: string[];
 };
 
@@ -162,13 +170,13 @@ export function parseSummarySections(text: string): SectionData[] {
 
   for (let i = 0; i < rawLines.length; i++) {
     const line = rawLines[i] ?? '';
-    const heading = parseHeading(line);
+    const heading = parseHeadingWithLevel(line);
 
     if (heading) {
-      sections.push({ title: heading, lines: [] });
+      sections.push({ title: heading.title, level: heading.level, lines: [] });
     } else {
       if (!sections.length) {
-        sections.push({ title: 'Overview', lines: [] });
+        sections.push({ title: 'Overview', level: 2, lines: [] });
       }
       const current = sections[sections.length - 1];
       if (current) {
@@ -190,6 +198,7 @@ export function parseSummarySections(text: string): SectionData[] {
       }
       return {
         title: sec.title,
+        level: sec.level ?? 2,
         lines: sec.lines.slice(start, end),
       };
     })

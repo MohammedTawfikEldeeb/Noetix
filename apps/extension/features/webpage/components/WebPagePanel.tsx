@@ -32,6 +32,7 @@ import type { WebPage } from '../types/webpage.types';
 import { PanelFooter } from '../../../shared/components/PanelFooter';
 import { errorMessage } from '../../../shared/utils/guards';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
+import { UpgradeDialog } from '../../models/components/UpgradeDialog';
 import { ModelChip } from '../../models/components/ModelChip';
 import { containsArabic } from '../../../shared/utils/text';
 import { canonicalUrl } from '../../../shared/utils/url';
@@ -186,7 +187,10 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deferredAction, setDeferredAction] = useState<{ action?: string; selectedText?: string; anchorData?: Anchor; color?: Highlight['color']; actionId?: string } | null>(null);
   const processedActionIds = useRef(new Set<string>());
+  const savingHighlightsRef = useRef(new Set<string>());
   const webpageScrollRef = useRef<HTMLElement>(null);
+  const summaryBottomRef = useRef<HTMLDivElement>(null);
+  const scrollToSelectionRef = useRef(false);
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const activeUrlRef = useRef<string>('');
   const activeUserRef = useRef<string | null>(null);
@@ -200,8 +204,18 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   const guestTarget = (current: WebData) => ({ pageId: current.page_id, url: current.url, title: current.title });
 
   useEffect(() => {
+    if (tab === 'Summary' && scrollToSelectionRef.current) return;
     webpageScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [tab]);
+
+  useEffect(() => {
+    if (tab !== 'Summary' || !scrollToSelectionRef.current) return;
+    scrollToSelectionRef.current = false;
+    const frame = requestAnimationFrame(() => {
+      summaryBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tab, selectionSummaries]);
 
   useEffect(() => {
     if (tab === 'Chat') {
@@ -438,8 +452,12 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       }
     }
     setSummaryBusy(true); setAiError(null);
-    if (selection) setSelectionSummaries((rows) => [...rows.filter((row) => row.selected_text !== selection), { id: `pending-${Date.now()}`, selected_text: selection, text: '' }]);
-    else setSummaryDraft('');
+    if (selection) {
+      scrollToSelectionRef.current = true;
+      setSelectionSummaries((rows) => [...rows.filter((row) => row.selected_text !== selection), { id: `pending-${Date.now()}`, selected_text: selection, text: '' }]);
+    } else {
+      setSummaryDraft('');
+    }
     try {
       const result = await streamWebpageSummary(apiBase, { contentId, selectionText: selection, summaryType, forceRegenerate: force, userId: session?.user.id ?? null }, (delta) => selection
         ? setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, text: row.text + delta } : row))
@@ -449,12 +467,16 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       else { setSummary(result); setSummaryDraft(''); }
       setSummaryBusy(false);
       await updateSavedPage((page) => selection
-        ? { ...page, selection_summaries: [{ id: savedId, selected_text: selection, text: result }, ...page.selection_summaries.filter((row) => row.selected_text !== selection)] }
+        ? { ...page, selection_summaries: [...page.selection_summaries.filter((row) => row.selected_text !== selection), { id: savedId, selected_text: selection, text: result }] }
         : { ...page, summary: { id: page.summary?.id ?? savedId, text: result } });
-    } catch (error) { setSummaryDraft(''); setStatus(errorMessage(error, 'Could not summarize this text.')); setAiError(error); }
+    } catch (error) {
+      // A failed passage must not leave its placeholder card loading forever.
+      if (selection) setSelectionSummaries((rows) => rows.filter((row) => !(row.id.startsWith('pending-') && row.selected_text === selection)));
+      setSummaryDraft(''); setStatus(errorMessage(error, 'Could not summarize this text.')); setAiError(error);
+    }
     finally { setSummaryBusy(false); }
   }
-  const summarizeSelection = (selection: string) => { setTab('Summary'); void runSummary(selection); };
+  const summarizeSelection = (selection: string) => { scrollToSelectionRef.current = true; setTab('Summary'); void runSummary(selection); };
   // Hides the card in this panel only; the backend keeps the saved selection summary.
   const removeSelectionSummary = (id: string) => { setSelectionSummaries((rows) => rows.filter((item) => item.id !== id)); };
 
@@ -469,8 +491,12 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
   async function saveHighlight(text: string, color: Highlight['color'], anchorData: Anchor | null) {
     if (!data) { setStatus('Open this page in Noetix before saving a highlight.'); return; }
+    const targetKey = `${text}\0${JSON.stringify(anchorData ?? null)}`;
+    if (savingHighlightsRef.current.has(targetKey)) return;
+    savingHighlightsRef.current.add(targetKey);
     try {
-      const existingHighlight = highlights.find((item) => isSameHighlightTarget(item, text, anchorData));
+      const currentHighlights = savedPageRef.current?.highlights ?? highlights;
+      const existingHighlight = currentHighlights.find((item) => isSameHighlightTarget(item, text, anchorData));
       if (existingHighlight?.color === color) { setStatus('This passage is already highlighted.'); return; }
       if (!session || !data.id) {
         await applyGuestChange(existingHighlight
@@ -481,14 +507,19 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       }
       // POST upserts by text + anchor, so it also persists color changes.
       const highlight = await highlightsApi.saveHighlight(apiBase, data.id, { selected_text: text, color, anchor_data: anchorData });
-      const saved = await updateSavedPage((page) => ({
-        ...page,
-        highlights: page.highlights.some((item) => item.id === highlight.id)
-          ? page.highlights.map((item) => (item.id === highlight.id ? highlight : item))
-          : [...page.highlights, highlight],
-      }));
+      const saved = await updateSavedPage((page) => {
+        const matchIndex = page.highlights.findIndex((item) =>
+          item.id === highlight.id || isSameHighlightTarget(item, highlight.selected_text, highlight.anchor_data));
+        const nextHighlights = matchIndex >= 0
+          ? page.highlights.map((item, idx) => (idx === matchIndex ? highlight : item))
+            .filter((item, idx, list) => list.findIndex((candidate) =>
+              candidate.id === item.id || isSameHighlightTarget(candidate, item.selected_text, item.anchor_data)) === idx)
+          : [...page.highlights, highlight];
+        return { ...page, highlights: nextHighlights };
+      });
       if (saved) await restorePageHighlights(saved.highlights);
     } catch (error) { setStatus(errorMessage(error, 'Could not save highlight.')); setAiError(error); }
+    finally { savingHighlightsRef.current.delete(targetKey); }
   }
 
   async function deleteHighlight(id: string) {
@@ -741,8 +772,9 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
             onDelete={() => removeSelectionSummary(item.id)}
           />
         ))}
+        <div ref={summaryBottomRef} />
       </div>}
-      {tab === 'Highlights' && <div className="webpage-workspace"><div className="summary-heading"><div><div className="eyebrow">SAVED PASSAGES</div><h2>Highlights <small>{highlights.length}</small></h2></div><button type="button" className="export-open-button" disabled={!highlights.length} onClick={() => openExport('highlights')}><Download size={13}/>Export</button></div>{highlights.length ? highlights.map((item) => <article className={`webpage-card highlight-card ${item.color}`} key={item.id}><span className="webpage-highlight-quote">“{item.selected_text}”</span><button title="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button></article>) : <div className="empty"><Highlighter size={22}/><h2>No highlights yet</h2><p>Select a passage on the webpage and choose a highlight color.</p></div>}</div>}
+      {tab === 'Highlights' && <div className="webpage-workspace"><div className="summary-heading"><div><div className="eyebrow">SAVED PASSAGES</div><h2>Highlights <small>{highlights.length}</small></h2></div><button type="button" className="export-open-button" disabled={!highlights.length} onClick={() => openExport('highlights')}><Download size={13}/>Export</button></div>{highlights.length ? highlights.map((item) => <article className={`webpage-card highlight-card ${item.color}`} key={item.id}><span className="webpage-highlight-quote" dir={containsArabic(item.selected_text) ? 'rtl' : 'ltr'}>“{item.selected_text}”</span><button title="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button></article>) : <div className="empty"><Highlighter size={22}/><h2>No highlights yet</h2><p>Select a passage on the webpage and choose a highlight color.</p></div>}</div>}
       {tab === 'Notes' && (
         <div className="webpage-workspace webpage-notes-workspace">
           <div className="summary-heading">
@@ -959,11 +991,33 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       {tab === 'Chat' && <div className="webpage-workspace webpage-chat webpage-chat-workspace">
         <div className="chat-history-scroll">
           {!messages.length && <div className="chat-welcome">
-            <div className="chat-welcome-icon"><MessageCircle size={22}/></div>
-            <span className="chat-kicker">ASK ABOUT THIS PAGE</span>
+            <div className="chat-welcome-head">
+              <div className="chat-welcome-icon"><MessageCircle size={16}/></div>
+              <span className="chat-kicker">ASK ABOUT THIS PAGE</span>
+            </div>
             <h2>What would you like to understand?</h2>
-            <p>Selected text will be included as context with your question.</p>
+            <p>Ask a question below, or highlight any passage on the page to include it as context.</p>
             {selectedText && <blockquote>{selectedText}</blockquote>}
+            {!selectedText && (
+              <div className="chat-starter-list">
+                {[
+                  'What is the main argument and why does it matter?',
+                  'Break down the key concepts and practical takeaways.',
+                  'Explain the most complex part of this page simply.',
+                ].map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    className="chat-starter-btn"
+                    onClick={() => void sendChat(prompt)}
+                    disabled={chatBusy || !data?.id}
+                  >
+                    <span>{prompt}</span>
+                    <ArrowRight size={13} />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>}
           {messages.map((message, index) => (
             <ChatMessageRow
@@ -1034,6 +1088,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         </form>
       </div>}
     </section>}
+    <UpgradeDialog error={aiError}/>
     <ModelChip apiBase={apiBase} userId={session?.user.id}/>
     {enabled && <PanelFooter/>}
     {exportRequest && exportData && <ExportDialog

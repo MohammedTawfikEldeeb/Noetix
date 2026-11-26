@@ -1,4 +1,4 @@
-import { ApiRequestError, billingStatusForCode, readApiError } from './api-errors';
+import { ApiRequestError, billingStatusForCode, readApiError, readRefusedQuota } from './api-errors';
 import { isModelRejection, publishModelRejected, publishUsageFrom } from './usage-events';
 
 /** A parsed `data:` frame from a backend Server-Sent Events stream. */
@@ -35,7 +35,7 @@ export async function readSseStream(
       const status = billingStatusForCode(event.code);
       if (isModelRejection(event.code)) publishModelRejected();
       if (status) {
-        throw new ApiRequestError(message, status, event.code as string, typeof event.required_plan === 'string' ? event.required_plan : undefined);
+        throw new ApiRequestError(message, status, event.code as string, typeof event.required_plan === 'string' ? event.required_plan : undefined, readRefusedQuota(event));
       }
       throw new Error(message);
     }

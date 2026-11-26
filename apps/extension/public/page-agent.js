@@ -1,5 +1,5 @@
 (() => {
-  if (window.__noetixPageAgent) return;
+  if (window.__noetixPageAgent || document.getElementById('noetix-selection-ui')) return;
   window.__noetixPageAgent = true;
   const colors = ['blue', 'yellow', 'green', 'pink', 'purple', 'orange', 'red'];
   const style = document.createElement('style');
@@ -166,9 +166,13 @@
   }
   function emit(action, color) {
     if (!activeSelection) return;
-    if (action === 'highlight' && color && activeRange) applyImmediateHighlight(activeRange, color);
-    chrome.runtime.sendMessage({ type: 'NOETIX_WEBPAGE_ACTION', action, selectedText: activeSelection, anchorData: anchorFor(activeSelection), color });
+    const text = activeSelection;
+    const range = activeRange;
+    activeSelection = '';
+    activeRange = null;
     hide();
+    if (action === 'highlight' && color && range) applyImmediateHighlight(range, color);
+    chrome.runtime.sendMessage({ type: 'NOETIX_WEBPAGE_ACTION', action, selectedText: text, anchorData: anchorFor(text), color });
   }
   function hide() {
     host.style.display = 'none';
