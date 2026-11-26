@@ -24,13 +24,14 @@ import * as notesApi from '../../notes/services/notes.api';
 import type { Note } from '../../notes/types/note.types';
 import { getCachedPreferencesSync, loadPreferences, subscribeToPreferences } from '../../preferences/services/preferences.service';
 import { SummaryResponseCard } from '../../summaries/components/SummaryResponse';
+import { SummaryLanguageNotice } from '../../summaries/components/SummaryLanguageNotice';
 import { streamVideoSummary } from '../../summaries/services/summary.api';
 import { streamYoutubeTranscript } from '../../transcripts/services/transcript.api';
 import type { Segment } from '../../transcripts/types/transcript.types';
 import { transcriptContextAt } from '../../transcripts/utils/transcript.utils';
 import { WebPagePanel } from '../../webpage/components/WebPagePanel';
 import { PdfPanel } from '../../pdf/components/PdfPanel';
-import { cachedVideoSummary, cacheVideoSummary, cacheVideoTranscript, cacheYoutubeContent, videoResourceKey } from '../cache/video-cache';
+import { showableVideoSummary, cacheVideoSummary, cacheVideoTranscript, cacheYoutubeContent, videoResourceKey } from '../cache/video-cache';
 import { latestConversation } from '../../content/cache/content-cache.selectors';
 import { clearPendingGuestResult, guestResultVideoId, readGuestVideo, saveGuestNotes, saveGuestSummary, saveGuestVideo } from '../guest/guest-video.store';
 import { normalizePanelAction, subscribePendingSources } from '../services/panel-actions';
@@ -52,7 +53,7 @@ import videoPreview from '../../../../../assets/youtube-learning-thumbnail.png';
 
 const GUEST_TRY_USED = 'You’ve used your free try. Sign in to keep using Noetix — it’s free.';
 
-type SavedVideo = { summary: string | null; transcript: Segment[] };
+type SavedVideo = { summary: string | null; summaryLanguage: string; transcript: Segment[] };
 
 /**
  * YouTube workspace (Summary, Transcript, Notes, Chat). Hands off to
@@ -101,6 +102,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const initialPreferences = session ? getCachedPreferencesSync(session.user.id) : null;
   const [outputLanguage, setOutputLanguage] = useState(initialPreferences?.language ?? 'auto');
   const [defaultSummaryType, setDefaultSummaryType] = useState(initialPreferences?.video_summary_type ?? 'detailed');
+  /** The output language the shown video summary was written in. */
+  const [summaryLanguage, setSummaryLanguage] = useState<string>(initialPreferences?.language ?? 'auto');
   const [outputLanguageReady, setOutputLanguageReady] = useState(!session || initialPreferences !== null);
   const [summary, setSummary] = useState('');
   const [summaryBusy, setSummaryBusy] = useState(false);
@@ -396,7 +399,9 @@ export function VideoPanel({ session }: { session: Session | null }) {
             transcriptLoadedVideoId.current = videoId;
             setTranscriptLoaded(true);
           }
-          setSummary(cachedVideoSummary(cached, { summaryType: defaultSummaryType, language: outputLanguage }));
+          const shown = showableVideoSummary(cached, { summaryType: defaultSummaryType, language: outputLanguage });
+          setSummary(shown?.text ?? '');
+          setSummaryLanguage(shown?.language ?? outputLanguage);
           if (userData) {
             setNotes(userData.value.notes);
             const conversation = latestConversation(userData.value);
@@ -513,7 +518,10 @@ export function VideoPanel({ session }: { session: Session | null }) {
     }
     if (!saved) return null;
     setContentId(saved.id);
-    if (saved.summary?.text) setSummary(saved.summary.text);
+    if (saved.summary?.text) {
+      setSummary(saved.summary.text);
+      setSummaryLanguage(saved.summary.output_language ?? 'auto');
+    }
     const savedTranscript = saved.transcript?.segments ?? [];
     if (savedTranscript.length) {
       setTranscript(savedTranscript);
@@ -529,7 +537,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       fallbackTitle: page?.title ?? 'YouTube video',
     }), 'saved video');
     setCacheStale(false);
-    return { summary: saved.summary?.text ?? null, transcript: savedTranscript };
+    return { summary: saved.summary?.text ?? null, summaryLanguage: saved.summary?.output_language ?? 'auto', transcript: savedTranscript };
   }
 
   function loadSavedContent(videoId: string, base = apiBase): Promise<SavedVideo | null> {
@@ -653,6 +661,9 @@ export function VideoPanel({ session }: { session: Session | null }) {
     // Guests get one summary of their free video; regenerating needs an account (the API refuses it too).
     if (forceRegenerate && !session) { void openSignIn(); return; }
     summaryInFlight.current = true;
+    // A failed attempt must not take away the summary that was already there.
+    const previous = { text: summary, language: summaryLanguage };
+    setSummaryLanguage(outputLanguage);
     setSummary(''); setSummaryError(''); setSummaryCause(null); setSummaryBusy(true);
     try {
       const generatedSummary = await streamVideoSummary(apiBase, {
@@ -661,8 +672,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
         summaryType: defaultSummaryType,
         forceRegenerate,
         userId: session?.user.id ?? null,
-      }, (delta) => setSummary((previous) => previous + delta));
-      if (!generatedSummary) return;
+      }, (delta) => setSummary((current) => current + delta));
+      if (!generatedSummary) { setSummary(previous.text); setSummaryLanguage(previous.language); return; }
       const videoId = youtubeVideoId(page.url);
       if (!session) await saveGuestSummary(generatedSummary);
       if (videoId) {
@@ -670,6 +681,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       }
     } catch (error) {
       if (!session && isSignInRequired(error)) setGuestLocked(true);
+      setSummary(previous.text); setSummaryLanguage(previous.language);
       setSummaryError(errorMessage(error, 'Could not generate the summary.'));
       setSummaryCause(error);
     } finally { summaryInFlight.current = false; setSummaryBusy(false); }
@@ -690,7 +702,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       let savedContent: SavedVideo | null = null;
       if (videoId && session) {
         savedContent = await loadSavedContent(videoId, apiBase);
-        if (savedContent?.summary) setSummary(savedContent.summary);
+        if (savedContent?.summary) { setSummary(savedContent.summary); setSummaryLanguage(savedContent.summaryLanguage); }
       }
       const skipCacheRead = Boolean(videoId)
         && cacheHydratedKey.startsWith(`${cacheOwner}:${videoId}:`)
@@ -960,6 +972,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
           ) : <>
             {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span>{errorAction(summaryCause, Boolean(session)) ? <UpgradeNotice error={summaryCause} signedIn={Boolean(session)}/> : <small>Please try again in a moment.</small>}</div>}
             {summary && !summaryBusy && <div className="webpage-export-row"><button type="button" className="export-open-button" onClick={() => openExport('summary')}><Download size={13}/>Export</button></div>}
+            {summary && !summaryBusy && session && <SummaryLanguageNotice summaryLanguage={summaryLanguage} language={outputLanguage} onSummarize={() => void generateSummary(transcript, false)}/>}
             {summary || summaryBusy
               ? <SummaryResponseCard type="video" text={summary} isStreaming={summaryBusy} onTimestamp={(seconds) => void jumpToTimestamp(seconds)} onRegenerate={() => { if (session) void generateSummary(transcript, true); else setSummaryCause(signInRequiredError('Sign in to regenerate summaries; it’s free.')); }}/>
               : <StartState title={<>Skip to what <mark>matters</mark></>} action={<button type="button" className="primary-action" onClick={() => void generateSummary(transcript, false)} disabled={summaryPreparing}><WandSparkles size={14}/>Summarize video</button>}>{defaultSummaryType === 'quick' ? 'A short overview with the takeaways worth keeping.' : defaultSummaryType === 'transcript' ? 'A walkthrough of the video, moment by moment.' : 'A detailed guide to the whole video, grounded in its transcript.'}</StartState>}

@@ -892,3 +892,34 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+/* A saved summary written in another output language, with the way to make a new one. */
+.summary-language-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid #e5e2dd;
+  border-radius: 8px;
+  background: #f6f3ee;
+  font: 500 11px/1.5 var(--font-ui);
+  color: #565852;
+}
+.summary-language-notice button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid #1f1f1c;
+  border-radius: 999px;
+  background: transparent;
+  font: 600 11px var(--font-ui);
+  color: #1f1f1c;
+  cursor: pointer;
+}
+.summary-language-notice button:hover { background: #1f1f1c; color: #fff; }
+.summary-language-stage { margin: 0 0 10px; font: 500 11px var(--font-ui); color: #565852; }

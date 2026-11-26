@@ -4,7 +4,7 @@ import { patchContentArtifacts, patchContentUserData } from '../../content/cache
 import type { ArtifactPatch, ContentArtifacts } from '../../content/cache/content-cache.types';
 import type { WebpageContent } from '../../content/services/content.api';
 import { resourceKeyFor, type ResourceKey } from '../../content/types/content.types';
-import { buildCachedSummary, selectCachedSummary } from '../../summaries/cache/summary-cache';
+import { buildCachedSummary, selectCachedSummary, selectShowableSummary } from '../../summaries/cache/summary-cache';
 
 /** Webpage-specific cache policy on top of the shared content cache. */
 
@@ -39,6 +39,12 @@ export function cachedPageSummary(artifacts: ContentArtifacts | null | undefined
   return selectCachedSummary(artifacts, { ...request, sourceVersion: null }) ?? '';
 }
 
+/** Like `cachedPageSummary`, falling back to a saved summary in another language. */
+export function showablePageSummary(artifacts: ContentArtifacts | null | undefined, request: { summaryType: string; language: string }) {
+  if (!artifacts?.webpage) return null;
+  return selectShowableSummary(artifacts, { ...request, sourceVersion: null });
+}
+
 export function cachedSelectionSummaries(artifacts: ContentArtifacts | null | undefined, language: string) {
   return artifacts?.selectionSummaries[language] ?? [];
 }
@@ -61,7 +67,13 @@ export async function cacheWebpageContent(
   if (saved.summary?.text) {
     patches.push({
       op: 'putSummary',
-      summary: buildCachedSummary({ ...request, sourceVersion: request.contentHash, text: saved.summary.text }),
+      // Filed under the language it is written in, which may not be the current preference.
+      summary: buildCachedSummary({
+        ...request,
+        language: saved.summary.output_language === undefined ? request.language : saved.summary.output_language ?? 'auto',
+        sourceVersion: request.contentHash,
+        text: saved.summary.text,
+      }),
     });
   }
   await Promise.all([

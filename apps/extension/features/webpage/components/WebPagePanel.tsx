@@ -21,12 +21,13 @@ import { NoteCard } from '../../notes/components/NoteCard';
 import { SummaryResponseCard } from '../../summaries/components/SummaryResponse';
 import { streamWebpageSummary } from '../../summaries/services/summary.api';
 import { latestConversation } from '../../content/cache/content-cache.selectors';
+import { SummaryLanguageNotice } from '../../summaries/components/SummaryLanguageNotice';
 import { ExportDialog } from '../../exports/components/ExportDialog';
 import type { ExportData } from '../../exports/services/export-plan';
 import type { ExportResult } from '../../exports/services/export.service';
 import type { ExportDestination, ExportScope } from '../../exports/services/markdown-export';
 import { savePendingExport, takePendingExport } from '../../exports/services/pending-export.store';
-import { cachedPageSummary, cachedSelectionSummaries, cacheWebpageContent, isCachedPageCurrent, webpageContentHash, webpageIdentity, webpageResourceKey } from '../cache/webpage-cache';
+import { showablePageSummary, cachedSelectionSummaries, cacheWebpageContent, isCachedPageCurrent, webpageContentHash, webpageIdentity, webpageResourceKey } from '../cache/webpage-cache';
 import { mutateGuestPage, readGuestPage } from '../guest/guest-page.client';
 import { importGuestPageData } from '../guest/guest-page.migration';
 import { isLocalId, localId, type GuestPageMutation } from '../guest/guest-page.types';
@@ -64,6 +65,8 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   const [textCaptureFailed, setTextCaptureFailed] = useState(false);
   const [data, setData] = useState<WebData | null>(null);
   const [summary, setSummary] = useState('');
+  /** The output language the shown summary was written in ('auto' = the source's own). */
+  const [summaryLanguage, setSummaryLanguage] = useState(outputLanguage);
   const [selectionSummaries, setSelectionSummaries] = useState<WebData['selection_summaries']>([]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
@@ -129,8 +132,10 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   function applySavedPage(saved: WebpageContent, options: { resetSummary?: boolean } = {}) {
     savedPageRef.current = saved;
     setData(saved);
-    if (saved.summary?.text) setSummary(saved.summary.text);
-    else if (options.resetSummary) setSummary('');
+    if (saved.summary?.text) {
+      setSummary(saved.summary.text);
+      if (saved.summary.output_language !== undefined) setSummaryLanguage(saved.summary.output_language ?? 'auto');
+    } else if (options.resetSummary) setSummary('');
     setSelectionSummaries(saved.selection_summaries);
     setNotes(saved.notes);
     setHighlights(saved.highlights);
@@ -177,7 +182,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
           setData({ id: '', page_id: pageId, url: normalized, title, extracted_text: extracted.text, text_sha256: '', summary: null, selection_summaries: [], notes: guestNotes, highlights: guestHighlights, conversations: [] });
           setHighlights(guestHighlights); setNotes(guestNotes);
           savedPageRef.current = null;
-          setSummary(guestPage?.summary ?? ''); setSelectionSummaries(guestPage?.selectionSummaries ?? []);
+          setSummary(guestPage?.summary ?? ''); setSummaryLanguage(outputLanguage); setSelectionSummaries(guestPage?.selectionSummaries ?? []);
           setConversationId(null); setMessages([]);
           await restorePageHighlights(guestHighlights, tabId);
           setStatus(guestHighlights.length ? 'Highlights are saved in this extension on this device.' : 'Select text to highlight it. Sign in to sync webpage data to your account.');
@@ -192,7 +197,9 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         if (artifacts?.webpage || userData) {
           loadedFromCache = true;
           const cachedHighlights = userData?.highlights ?? [];
-          const cachedSummary = cachedPageSummary(artifacts, { summaryType, language: outputLanguage });
+          const shown = showablePageSummary(artifacts, { summaryType, language: outputLanguage });
+          const cachedSummary = shown?.text ?? '';
+          if (shown) setSummaryLanguage(shown.language);
           const cachedSelections = cachedSelectionSummaries(artifacts, outputLanguage);
           setData({
             id: artifacts?.metadata.contentId || userData?.contentId || '', page_id: pageId, url: normalized,
@@ -364,7 +371,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         ? setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, text: row.text + delta } : row))
         : setSummaryDraft((current) => current + delta));
       if (selection) setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, id: `local-summary-${Date.now()}`, text: result } : row));
-      else { setSummary(result); setSummaryDraft(''); }
+      else { setSummary(result); setSummaryLanguage(outputLanguage); setSummaryDraft(''); }
       if (data) await mutateGuestPage(guestTarget(data), { op: 'putSummary', selectedText: selection ?? null, text: result });
     } catch (error) {
       if (selection) setSelectionSummaries((rows) => rows.filter((row) => !(row.id.startsWith('pending-') && row.selected_text === selection)));
@@ -406,11 +413,11 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         : setSummaryDraft((current) => current + delta));
       const savedId = `saved-${Date.now()}`;
       if (selection) setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, id: savedId, text: result } : row));
-      else { setSummary(result); setSummaryDraft(''); }
+      else { setSummary(result); setSummaryLanguage(outputLanguage); setSummaryDraft(''); }
       setSummaryBusy(false);
       await updateSavedPage((page) => selection
         ? { ...page, selection_summaries: [...page.selection_summaries.filter((row) => row.selected_text !== selection), { id: savedId, selected_text: selection, text: result }] }
-        : { ...page, summary: { id: page.summary?.id ?? savedId, text: result } });
+        : { ...page, summary: { id: page.summary?.id ?? savedId, text: result, output_language: outputLanguage === 'auto' ? null : outputLanguage } });
     } catch (error) {
       // A failed passage must not leave its placeholder card loading forever.
       if (selection) setSelectionSummaries((rows) => rows.filter((row) => !(row.id.startsWith('pending-') && row.selected_text === selection)));
@@ -697,10 +704,11 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
           )
         )}
 
+        {summary && !summaryBusy && <SummaryLanguageNotice summaryLanguage={summaryLanguage} language={outputLanguage} onSummarize={() => void runSummary(undefined, false)}/>}
         {(summary || summaryDraft) && (
           <SummaryResponseCard
             type="page"
-            text={summary || summaryDraft}
+            text={(summaryBusy && summaryDraft) || summary || summaryDraft}
             isStreaming={summaryBusy && !selectionSummaries.some((row) => row.id.startsWith('pending-'))}
             onRegenerate={() => void runSummary(undefined, true)}
           />

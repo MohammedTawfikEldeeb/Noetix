@@ -14,6 +14,7 @@ import * as notesApi from '../../notes/services/notes.api';
 import type { Note } from '../../notes/types/note.types';
 import { NoteCard } from '../../notes/components/NoteCard';
 import { SummaryResponseCard } from '../../summaries/components/SummaryResponse';
+import { SummaryLanguageNotice } from '../../summaries/components/SummaryLanguageNotice';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
 import { UpgradeDialog } from '../../models/components/UpgradeDialog';
 import { ModelChip } from '../../models/components/ModelChip';
@@ -59,6 +60,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
   const [local, setLocal] = useState<ExtractedPdf | null>(null);
   const [data, setData] = useState<PdfContent | null>(null);
   const [summary, setSummary] = useState('');
+  const [summaryLanguage, setSummaryLanguage] = useState(outputLanguage);
   const [summaryDraft, setSummaryDraft] = useState('');
   const [summaryStage, setSummaryStage] = useState('');
   const [summaryBusy, setSummaryBusy] = useState(false);
@@ -87,7 +89,10 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
 
   function applySaved(saved: PdfContent) {
     setData(saved);
-    if (saved.summary?.text) setSummary(saved.summary.text);
+    if (saved.summary?.text) {
+      setSummary(saved.summary.text);
+      setSummaryLanguage(saved.summary.output_language ?? 'auto');
+    }
     setNotes(saved.notes);
     const latest = saved.conversations[0];
     setConversationId(latest?.id ?? null);
@@ -209,8 +214,8 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
       const result = session && data
         ? await streamPdfSummary(apiBase, { contentId: data.id, summaryType, forceRegenerate: force, userId: session.user.id }, { onDelta, onStage: setSummaryStage })
         : await streamGuestWebpageSummary(apiBase, { title, url: viewerUrl, text: pagedText(local.pages).slice(0, GUEST_MAX_CHARS), summaryType }, onDelta);
-      setSummary(result);
-      if (data) setData({ ...data, summary: { id: data.summary?.id ?? `saved-${Date.now()}`, text: result } });
+      setSummary(result); setSummaryLanguage(outputLanguage);
+      if (data) setData({ ...data, summary: { id: data.summary?.id ?? `saved-${Date.now()}`, text: result, output_language: outputLanguage === 'auto' ? null : outputLanguage } });
     } catch (error) {
       setStatus(errorMessage(error, 'Could not summarize this PDF.')); setAiError(error);
     } finally {
@@ -312,7 +317,9 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
               </button>}>
               {guestTooLarge ? 'Long PDFs need a free account.' : small ? 'An overview and the takeaways, from the document’s own text.' : 'Long documents are read section by section, with page references you can click.'}
             </StartState>}
-            {(summary || summaryDraft) && <SummaryResponseCard type="page" text={summary || summaryDraft} isStreaming={summaryBusy} onRegenerate={() => void runSummary(true)}/>}
+            {summary && !summaryBusy && <SummaryLanguageNotice summaryLanguage={summaryLanguage} language={outputLanguage} onSummarize={() => void runSummary(false)}/>}
+            {summaryBusy && summaryStage && summary && <p className="summary-language-stage" role="status">{summaryStage}</p>}
+            {(summary || summaryDraft) && <SummaryResponseCard type="page" text={(summaryBusy && summaryDraft) || summary || summaryDraft} isStreaming={summaryBusy} onRegenerate={() => void runSummary(true)}/>}
             {!summaryBusy && Boolean(summary) && <AskAnything language={outputLanguage} sample={summary} onOpen={() => setTab('Chat')}/>}
           </div>}
 

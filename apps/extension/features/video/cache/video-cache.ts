@@ -2,7 +2,7 @@ import { cacheInBackground, patchContentArtifacts, patchContentUserData } from '
 import type { ArtifactPatch, ContentArtifacts } from '../../content/cache/content-cache.types';
 import type { YoutubeContent } from '../../content/services/content.api';
 import { resourceKeyFor, type ResourceKey } from '../../content/types/content.types';
-import { buildCachedSummary, selectCachedSummary } from '../../summaries/cache/summary-cache';
+import { buildCachedSummary, selectCachedSummary, selectShowableSummary } from '../../summaries/cache/summary-cache';
 import type { Segment, Transcript } from '../../transcripts/types/transcript.types';
 import { transcriptFingerprint } from '../../transcripts/utils/transcript.utils';
 
@@ -18,6 +18,14 @@ export function cachedVideoSummary(artifacts: ContentArtifacts | null | undefine
     ...request,
     sourceVersion: transcriptFingerprint(artifacts?.transcript?.segments ?? []),
   }) ?? '';
+}
+
+/** Like `cachedVideoSummary`, falling back to a saved summary in another language. */
+export function showableVideoSummary(artifacts: ContentArtifacts | null | undefined, request: { summaryType: string; language: string }) {
+  return selectShowableSummary(artifacts, {
+    ...request,
+    sourceVersion: transcriptFingerprint(artifacts?.transcript?.segments ?? []),
+  });
 }
 
 export function cacheVideoTranscript(userId: string, videoId: string, transcript: Transcript, title?: string): void {

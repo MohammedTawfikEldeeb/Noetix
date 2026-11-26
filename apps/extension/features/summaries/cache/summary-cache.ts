@@ -35,6 +35,27 @@ export function buildCachedSummary(
 }
 
 /**
+ * The summary to show: the one for the requested language, else the newest one of the same
+ * type in any language, so switching language never hides a saved summary. `language` says
+ * which one came back.
+ */
+export function selectShowableSummary(
+  artifacts: Pick<ContentArtifacts, 'summaries'> | null | undefined,
+  request: SummaryRequestKey & { sourceVersion: string | null },
+): { text: string; language: string } | null {
+  const exact = selectCachedSummary(artifacts, request);
+  if (exact !== null) return { text: exact, language: request.language || 'auto' };
+  const others = Object.values(artifacts?.summaries ?? {})
+    .filter((summary) => summary.summaryType === request.summaryType)
+    .sort((a, b) => b.savedAt - a.savedAt);
+  for (const summary of others) {
+    const text = selectCachedSummary(artifacts, { summaryType: request.summaryType, language: summary.language, sourceVersion: request.sourceVersion });
+    if (text !== null) return { text, language: summary.language };
+  }
+  return null;
+}
+
+/**
  * Returns a cached summary's text only if it still matches the request:
  * same type, language and scope (the key), the current generation version,
  * and — when `sourceVersion` is provided — the same source version.

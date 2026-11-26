@@ -176,6 +176,30 @@ async def _pdf_payload(session: AsyncSession, user: AuthenticatedUser, content: 
     )
 
 
+def preferred_summary(rows: list[Summary], language: str | None, text_hash: str | None = None) -> Summary | None:
+    """The summary to show from `rows` (newest first).
+
+    One in the user's output language wins, preferring the current source text. Without one,
+    the newest in any language is returned, so switching language never hides a saved summary:
+    the client says which language it is in and offers to make a new one.
+    """
+    in_language = [row for row in rows if row.output_language == language]
+    for candidates in (in_language, rows):
+        if candidates:
+            return next((row for row in candidates if row.source_hash == text_hash), candidates[0])
+    return None
+
+
+def selection_summaries_to_show(rows: list[Summary], language: str | None) -> list[Summary]:
+    """One summary per selected passage, in the user's language when there is one."""
+    chosen: dict[str | None, Summary] = {}
+    for row in rows:
+        current = chosen.get(row.selected_text)
+        if current is None or (current.output_language != language and row.output_language == language):
+            chosen[row.selected_text] = row
+    return sorted(chosen.values(), key=lambda row: row.created_at, reverse=True)
+
+
 async def _document_payload(
     session: AsyncSession, user: AuthenticatedUser, content: ContentItem, *, text_hash: str, extra: dict[str, object],
 ) -> dict[str, object]:
@@ -186,7 +210,6 @@ async def _document_payload(
     summary_rows = list((await session.scalars(select(Summary).where(
         Summary.user_id == user.id, Summary.content_id == content.id,
         Summary.summary_type == summary_type,
-        Summary.output_language == language if language is not None else Summary.output_language.is_(None),
     ).order_by(Summary.created_at.desc()).limit(100))).all())
     notes = list((await session.scalars(select(Note).where(Note.user_id == user.id, Note.content_id == content.id).order_by(Note.created_at))).all())
     highlights = list((await session.scalars(select(Highlight).where(Highlight.user_id == user.id, Highlight.content_id == content.id).order_by(desc(Highlight.created_at)))).all())
@@ -200,10 +223,8 @@ async def _document_payload(
         unique_highlights.append(highlight)
     highlights = list(reversed(unique_highlights))
     conversations = list((await session.scalars(select(Conversation).where(Conversation.user_id == user.id, Conversation.content_id == content.id).order_by(desc(Conversation.updated_at)))).all())
-    page_summary = next((row for row in summary_rows if row.scope == "page" and row.source_hash == text_hash), None)
-    if page_summary is None:
-        page_summary = next((row for row in summary_rows if row.scope == "page"), None)
-    selection_summaries = [row for row in summary_rows if row.scope == "selection"]
+    page_summary = preferred_summary([row for row in summary_rows if row.scope == "page"], language, text_hash)
+    selection_summaries = selection_summaries_to_show([row for row in summary_rows if row.scope == "selection"], language)
     return {
         "id": str(content.id), "content_id": str(content.id), "url": content.source_url, "title": content.title,
         "text_sha256": text_hash, **extra,
@@ -313,16 +334,16 @@ async def get_youtube_content(
     preference = await db.get(UserPreference, user.id)
     output_language = preference.language if preference else None
     summary_type = preference.video_summary_type if preference else "detailed"
-    latest_summary = await db.scalar(
+    summary_rows = list((await db.scalars(
         select(Summary).where(
             Summary.user_id == user.id,
             Summary.content_id == item.id,
             Summary.summary_type == summary_type,
-            Summary.output_language == output_language if output_language is not None else Summary.output_language.is_(None),
             or_(Summary.source_hash == source_hash, Summary.source_hash.is_(None)),
         )
-        .order_by(desc(Summary.created_at)).limit(1)
-    )
+        .order_by(desc(Summary.created_at)).limit(50)
+    )).all())
+    latest_summary = preferred_summary(summary_rows, output_language, source_hash)
     notes = list((await db.scalars(
         select(Note).where(Note.user_id == user.id, Note.content_id == item.id).order_by(Note.created_at)
     )).all())
