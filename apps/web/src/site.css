@@ -247,6 +247,8 @@
 .nav-user-avatar,.nav-user-initial{width:26px;height:26px;box-shadow:0 0 0 1px #0000000f}
 .nav-user-initial{font-size:11px}
 .nav-cta{min-height:34px;padding:0 14px;gap:7px}
+button.nav-signout{font-family:inherit;cursor:pointer}
+.nav-signout:hover svg{transform:none}
 .nav-cta svg{transition:transform .18s cubic-bezier(.16,1,.3,1)}
 .nav-cta:hover svg{transform:translateX(2px)}
 /* Tight desktop widths: collapse Preferences to its icon so the bar stays on one line */

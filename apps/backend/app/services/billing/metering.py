@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 
 from fastapi import Header, Request
 
-from app.auth.rate_limit import limit_guest_ai
+from app.auth.rate_limit import limit_guest_ai, refund_guest_ai
 from app.db.models import UsageEvent
 from app.db.session import get_system_session
 from app.services.billing.entitlements import default_model, resolve_model
@@ -141,6 +141,8 @@ class MeteredLLM:
     _produced_any: bool = field(default=False, init=False, repr=False)
     _quota_refunded: bool = field(default=False, init=False, repr=False)
     _defer_refund: bool = field(default=False, init=False, repr=False)
+    # For a guest: the per-IP allowance this call spent, given back if nothing is produced.
+    guest_bucket: str | None = field(default=None, init=False)
 
     @property
     def model_id(self) -> str:
@@ -165,7 +167,7 @@ class MeteredLLM:
             yield
         finally:
             self._defer_refund = previous
-            if not previous and not self._produced_any and not self._quota_refunded and self.user_id is not None:
+            if not previous and not self._produced_any and not self._quota_refunded:
                 await asyncio.shield(self._refund_if_unused())
 
     async def release(self) -> None:
@@ -252,7 +254,12 @@ class MeteredLLM:
         return "".join(chunks).strip()
 
     async def _refund_if_unused(self) -> None:
-        if self._produced_any or self._quota_refunded or self._defer_refund or self.user_id is None:
+        if self._produced_any or self._quota_refunded or self._defer_refund:
+            return
+        if self.user_id is None:
+            if self.guest_bucket:
+                self._quota_refunded = True
+                await refund_guest_ai(self.guest_bucket)
             return
         if not self.quota_key and not self.fair_use_spent:
             return
@@ -371,11 +378,14 @@ async def authorize_ai_call(
     with a per-IP limit and no quota of their own.
     """
     if user_id is None:
-        if request is not None:
-            await limit_guest_ai(request, route)
+        bucket = await limit_guest_ai(request, route) if request is not None else None
         async with get_system_session() as session:
             catalog = await catalog_cache.get(session)
-        return _guest_llm(catalog, route) if _is_priced(catalog) else UnmeteredLLM()
+        if not _is_priced(catalog):
+            return UnmeteredLLM()
+        llm = _guest_llm(catalog, route)
+        llm.guest_bucket = bucket
+        return llm
 
     async with get_system_session(user_id) as session:
         catalog = await catalog_cache.get(session)

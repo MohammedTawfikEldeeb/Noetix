@@ -13,8 +13,8 @@ const PROVIDER_LABELS: Record<string, string> = {
   mistral: 'Mistral',
   glm: 'GLM',
 };
-/** Providers the picker lists first, in this order; anything else follows alphabetically. */
-const PROVIDER_ORDER = Object.keys(PROVIDER_LABELS);
+/** Cheapest first: the order locked sections are listed in. Unknown plans follow. */
+const PLAN_ORDER = ['free', 'starter', 'pro', 'ultimate', 'max'];
 
 export const providerLabel = (provider: string): string =>
   PROVIDER_LABELS[provider] ?? provider.charAt(0).toUpperCase() + provider.slice(1);
@@ -76,6 +76,8 @@ export interface ModelOption {
   value: string;
   label: string;
   group?: string;
+  /** Provider display name, for filtering. */
+  provider?: string;
   /** Second line: what the model is good for. */
   description?: string;
   /** Short facts shown beside it, e.g. provider and context window. */
@@ -88,7 +90,11 @@ export interface ModelOption {
 const modelMeta = (model: ModelInfo) =>
   [providerLabel(model.provider), formatContextWindow(model.context_window)].filter(Boolean).join(' · ');
 
-/** Picker entries: Auto first, then models grouped by provider. Locked models stay visible so users see what upgrading unlocks. */
+/**
+ * Picker entries: Auto first, then every model the plan includes, then locked models under the
+ * cheapest plan that unlocks them. Locked models stay visible so users see what upgrading unlocks.
+ * Within a section the backend's order is kept.
+ */
 export function buildModelOptions(catalog: ModelCatalog): ModelOption[] {
   const fallback = catalog.models.find((model) => model.id === catalog.default);
   const auto: ModelOption = {
@@ -96,22 +102,23 @@ export function buildModelOptions(catalog: ModelCatalog): ModelOption[] {
     label: 'Auto',
     description: fallback ? `Recommended for your plan · ${fallback.display_name}` : 'Recommended for your plan',
   };
-  const groups = new Map<string, ModelInfo[]>();
-  for (const model of catalog.models) groups.set(model.provider, [...(groups.get(model.provider) ?? []), model]);
-  const providers = [...groups.keys()].sort((a, b) => {
-    const rank = (provider: string) => PROVIDER_ORDER.indexOf(provider) === -1 ? PROVIDER_ORDER.length : PROVIDER_ORDER.indexOf(provider);
-    return rank(a) - rank(b) || a.localeCompare(b);
-  });
-  const options = providers.flatMap((provider) => (groups.get(provider) ?? []).map((model): ModelOption => ({
+  const rank = (model: ModelInfo) => {
+    if (!model.locked) return -1;
+    const index = PLAN_ORDER.indexOf(model.required_plan?.id ?? '');
+    return index === -1 ? PLAN_ORDER.length : index;
+  };
+  const options = [...catalog.models].sort((a, b) => rank(a) - rank(b)).map((model): ModelOption => ({
     value: model.id,
     label: model.display_name,
-    group: providerLabel(provider),
+    group: !model.locked ? `Included in ${catalog.plan.name}`
+      : model.required_plan ? `${model.required_plan.name} plan` : 'Not in your plan',
+    provider: providerLabel(model.provider),
     description: model.description ?? undefined,
     meta: modelMeta(model),
     premium: model.is_premium,
     locked: model.locked,
     requiredPlan: model.required_plan?.name,
-  })));
+  }));
   return [auto, ...options];
 }
 

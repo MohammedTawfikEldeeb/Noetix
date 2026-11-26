@@ -1,5 +1,6 @@
 import { chromeStorage } from '../../../infrastructure/storage/chrome-storage';
 import type { PendingGuestResult } from '../../content/services/content.api';
+import type { Note } from '../../notes/types/note.types';
 import { youtubeVideoId } from '../../../shared/utils/url';
 
 /**
@@ -31,6 +32,13 @@ export async function saveGuestVideo(videoId: string, result: PendingGuestResult
 export async function saveGuestSummary(summary: string): Promise<void> {
   const { pending } = await readGuestVideo();
   if (pending) await chromeStorage.set({ [PENDING_GUEST_RESULT_KEY]: { ...pending, summary } });
+}
+
+/** Throws rather than dropping the note when this video's guest copy is not on the device. */
+export async function saveGuestNotes(videoId: string, notes: Note[]): Promise<void> {
+  const { pending } = await readGuestVideo();
+  if (!pending || guestResultVideoId(pending) !== videoId) throw new Error('Reload this video to save notes with it.');
+  await chromeStorage.set({ [PENDING_GUEST_RESULT_KEY]: { ...pending, notes } });
 }
 
 /** Called only after the import into the user's library succeeded. */

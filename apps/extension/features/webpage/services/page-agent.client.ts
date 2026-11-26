@@ -1,4 +1,5 @@
 import { getActiveTabId } from '../../../shared/utils/tabs';
+import { canonicalUrl } from '../../../shared/utils/url';
 import type { Highlight } from '../../highlights/types/highlight.types';
 
 /**
@@ -46,6 +47,32 @@ export class TextCaptureError extends Error {
     super(message);
     this.name = 'TextCaptureError';
   }
+}
+
+/**
+ * Follows the text selected on this page: what is selected now, then each new selection.
+ * Injects the agent first, so a tab left over from before an extension reload works too.
+ * Returns the unsubscribe function. Best-effort: without site access nothing is reported.
+ */
+export function followPageSelection(pageUrl: string, onSelection: (text: string) => void): () => void {
+  let active = true;
+  const target = canonicalUrl(pageUrl);
+  const onMessage = (message: { type?: string; url?: string; text?: string }, sender: chrome.runtime.MessageSender) => {
+    if (message?.type !== 'NOETIX_SELECTION_CHANGED' || !message.text || !message.url || !sender.tab?.active) return;
+    if (canonicalUrl(message.url) === target) onSelection(message.text);
+  };
+  chrome.runtime.onMessage.addListener(onMessage);
+  void (async () => {
+    const tabId = await getActiveTabId();
+    if (tabId === undefined) return;
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['page-agent.js'] });
+    const result = await chrome.tabs.sendMessage(tabId, { type: 'NOETIX_GET_SELECTION' }) as { text?: string } | undefined;
+    if (active && result?.text) onSelection(result.text);
+  })().catch(() => undefined);
+  return () => {
+    active = false;
+    chrome.runtime.onMessage.removeListener(onMessage);
+  };
 }
 
 /** Repaints highlights in the page. Best-effort: the tab may have navigated away. */

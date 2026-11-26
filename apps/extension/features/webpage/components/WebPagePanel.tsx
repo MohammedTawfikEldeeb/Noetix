@@ -3,6 +3,8 @@ import { Download, FileText, Highlighter, MessageCircle, RefreshCw, Send, Sticky
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { openSignIn } from '../../auth/services/web-app';
+import { signInRequiredError, spendGuestUse } from '../../auth/guest/guest-limits';
+import { draftGuestWebpageNote, streamGuestChat, streamGuestWebpageSummary } from '../../auth/guest/guest.api';
 import { ChatMessageRow, ChatThinkingRow } from '../../chat/components/ChatMessage';
 import * as chatApi from '../../chat/services/chat.api';
 import type { ChatMessageItem } from '../../chat/types/chat.types';
@@ -26,7 +28,7 @@ import { cachedPageSummary, cachedSelectionSummaries, cacheWebpageContent, isCac
 import { mutateGuestPage, readGuestPage } from '../guest/guest-page.client';
 import { importGuestPageData } from '../guest/guest-page.migration';
 import { isLocalId, localId, type GuestPageMutation } from '../guest/guest-page.types';
-import { extractActivePage, hasSiteAccess, restorePageHighlights, SiteAccessError, TextCaptureError } from '../services/page-agent.client';
+import { extractActivePage, followPageSelection, hasSiteAccess, restorePageHighlights, SiteAccessError, TextCaptureError } from '../services/page-agent.client';
 import { subscribeWebpageEvents } from '../services/webpage-events';
 import type { WebPage } from '../types/webpage.types';
 import { PanelFooter } from '../../../shared/components/PanelFooter';
@@ -45,6 +47,13 @@ type WebData = WebpageContent;
 
 const TABS: Tab[] = ['Summary', 'Highlights', 'Notes', 'Chat'];
 const ICON = { Highlights: Highlighter, Summary: FileText, Notes: StickyNote, Chat: MessageCircle };
+
+/** The empty chat's openers. `marked` is the part of the title drawn as highlighted. */
+const CHAT_STARTERS = [
+  { color: 'yellow', lead: 'Find the', marked: 'main argument', hint: 'What the page claims, and why it matters', prompt: 'What is the main argument and why does it matter?' },
+  { color: 'green', lead: 'Pull out the', marked: 'takeaways', hint: 'Key concepts you can put to use', prompt: 'Break down the key concepts and practical takeaways.' },
+  { color: 'blue', lead: 'Untangle the', marked: 'hardest part', hint: 'The most complex idea, in simple words', prompt: 'Explain the most complex part of this page simply.' },
+] as const;
 
 function WebPageNoteCard({
   note,
@@ -67,7 +76,11 @@ function WebPageNoteCard({
     } catch { /* Ignore */ }
   };
 
-  const paragraphs = note.body.split(/\n\s*\n/).filter((p) => p.trim());
+  // A passage saved without any comment is the note itself: shown in full, not as a clipped source.
+  const isPassageOnly = note.body.trim() === note.source_text?.trim();
+  const [expanded, setExpanded] = useState(false);
+  const isLongPassage = isPassageOnly && (note.body.length > 420 || note.body.split('\n').length > 8);
+  const paragraphs = isPassageOnly ? [] : note.body.split(/\n\s*\n/).filter((p) => p.trim());
 
   return (
     <article
@@ -84,8 +97,8 @@ function WebPageNoteCard({
             </span>
           ) : (
             <span className="note-type-badge manual">
-              <StickyNote size={11} />
-              <span>Note</span>
+              {isPassageOnly ? <Quote size={11} /> : <StickyNote size={11} />}
+              <span>{isPassageOnly ? 'Passage' : 'Note'}</span>
             </span>
           )}
           <span className="note-saved-pill">
@@ -113,6 +126,19 @@ function WebPageNoteCard({
         </div>
       </div>
 
+      {isPassageOnly && (
+        <div>
+          <div className={`note-passage${isLongPassage && !expanded ? ' is-clamped' : ''}`}>
+            {note.body.split(/\r?\n/).filter((line) => line.trim()).map((line, idx) => <p key={idx}><mark>{line.trim()}</mark></p>)}
+          </div>
+          {isLongPassage && (
+            <button type="button" className="note-passage-toggle" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+              {expanded ? 'Show less' : 'Show all'}
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="note-card-body-content">
         {paragraphs.map((p, idx) => (
           <p key={idx} className="note-paragraph">
@@ -121,7 +147,7 @@ function WebPageNoteCard({
         ))}
       </div>
 
-      {note.source_text && (
+      {note.source_text && !isPassageOnly && (
         <div className="note-card-source-passage">
           <div className="source-passage-header">
             <Quote size={10} />
@@ -181,6 +207,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   const [noteMode, setNoteMode] = useState<'ai' | 'manual'>('manual');
   const [noteInstruction, setNoteInstruction] = useState('');
   const [noteDraftBusy, setNoteDraftBusy] = useState(false);
+  const [noteDraftError, setNoteDraftError] = useState('');
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
@@ -278,6 +305,9 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
           const guestNotes = guestPage?.notes || [];
           setData({ id: '', page_id: pageId, url: normalized, title, extracted_text: extracted.text, text_sha256: '', summary: null, selection_summaries: [], notes: guestNotes, highlights: guestHighlights, conversations: [] });
           setHighlights(guestHighlights); setNotes(guestNotes);
+          savedPageRef.current = null;
+          setSummary(guestPage?.summary ?? ''); setSelectionSummaries(guestPage?.selectionSummaries ?? []);
+          setConversationId(null); setMessages([]);
           await restorePageHighlights(guestHighlights, tabId);
           setStatus(guestHighlights.length ? 'Highlights are saved in this extension on this device.' : 'Select text to highlight it. Sign in to sync webpage data to your account.');
           return;
@@ -383,7 +413,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       if (typeof message.selectedText === 'string') {
         const readyForAction = session ? Boolean(data?.id) : Boolean(data?.page_id);
         if (!readyForAction) {
-          if (message.action === 'summary' && textCaptureFailed && session) {
+          if (message.action === 'summary' && textCaptureFailed) {
             if (message.actionId) processedActionIds.current.add(message.actionId);
             setSelectedText(message.selectedText); setAnchor(message.anchorData || null);
             void summarizeSelection(message.selectedText);
@@ -412,6 +442,14 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     });
   }, [data, session, anchor, selectedText, conversationId, pageUrl, textCaptureFailed]);
 
+  // While a new note is open, the text selected on the page is its source passage.
+  useEffect(() => {
+    if (tab !== 'Notes' || !noteComposer || editingNoteId) return;
+    return followPageSelection(pageUrl, setNoteSource);
+  }, [tab, noteComposer, editingNoteId, pageUrl]);
+
+  useEffect(() => { setNoteDraftError(''); }, [noteComposer, noteMode]);
+
   async function refreshPage(options: { resetSummary?: boolean } = {}) {
     if (!session || !data) return null;
     const saved = await getWebpage(apiBase, data.page_id);
@@ -430,8 +468,32 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     return next;
   }
 
+  /** The guest's one summary: the page text goes with the request and the result stays on this device. */
+  async function runGuestSummary(selection?: string, force = false) {
+    setAiError(null);
+    if (force) { setAiError(signInRequiredError('Sign in to regenerate summaries; it’s free.')); return; }
+    const text = extractedRef.current?.text || selection;
+    if (!text?.trim()) { setTextCaptureFailed(true); return; }
+    setSummaryBusy(true);
+    if (selection) {
+      scrollToSelectionRef.current = true;
+      setSelectionSummaries((rows) => [...rows.filter((row) => row.selected_text !== selection), { id: `pending-${Date.now()}`, selected_text: selection, text: '' }]);
+    } else setSummaryDraft('');
+    try {
+      const result = await streamGuestWebpageSummary(apiBase, { title: data?.title || page.title, url: pageUrl, text, selectionText: selection, summaryType }, (delta) => selection
+        ? setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, text: row.text + delta } : row))
+        : setSummaryDraft((current) => current + delta));
+      if (selection) setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, id: `local-summary-${Date.now()}`, text: result } : row));
+      else { setSummary(result); setSummaryDraft(''); }
+      if (data) await mutateGuestPage(guestTarget(data), { op: 'putSummary', selectedText: selection ?? null, text: result });
+    } catch (error) {
+      if (selection) setSelectionSummaries((rows) => rows.filter((row) => !(row.id.startsWith('pending-') && row.selected_text === selection)));
+      setSummaryDraft(''); setStatus(errorMessage(error, 'Could not summarize this text.')); setAiError(error);
+    } finally { setSummaryBusy(false); }
+  }
+
   async function runSummary(selection?: string, force = false) {
-    if (!session) { setStatus('Sign in before creating a webpage summary.'); return; }
+    if (!session) return runGuestSummary(selection, force);
     let contentId = data?.id;
     if (!contentId) {
       if (!selection?.trim()) {
@@ -498,13 +560,20 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       const currentHighlights = savedPageRef.current?.highlights ?? highlights;
       const existingHighlight = currentHighlights.find((item) => isSameHighlightTarget(item, text, anchorData));
       if (existingHighlight?.color === color) { setStatus('This passage is already highlighted.'); return; }
-      if (!session || !data.id) {
-        await applyGuestChange(existingHighlight
-          ? { op: 'setHighlightColor', highlightId: existingHighlight.id, color }
-          : { op: 'addHighlight', highlight: { id: localId(), selected_text: text, color, anchor_data: anchorData } },
-        existingHighlight ? undefined : 'Highlight saved in this extension on this device.');
+      if (!session) {
+        if (existingHighlight) await applyGuestChange({ op: 'setHighlightColor', highlightId: existingHighlight.id, color });
+        else {
+          try {
+            await spendGuestUse('highlight', () => applyGuestChange({ op: 'addHighlight', highlight: { id: localId(), selected_text: text, color, anchor_data: anchorData } }, 'Highlight saved in this extension on this device.'));
+          } catch (error) {
+            // The page paints a highlight as soon as it is clicked: take a refused one off again.
+            await restorePageHighlights(highlights);
+            throw error;
+          }
+        }
         return;
       }
+      if (!data.id) { setStatus('This page is still being saved. Try again in a moment.'); await restorePageHighlights(highlights); return; }
       // POST upserts by text + anchor, so it also persists color changes.
       const highlight = await highlightsApi.saveHighlight(apiBase, data.id, { selected_text: text, color, anchor_data: anchorData });
       const saved = await updateSavedPage((page) => {
@@ -534,10 +603,12 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     } catch (error) { setStatus(errorMessage(error, 'Could not remove highlight.')); }
   }
 
-  async function saveNote(bodyOverride?: string, sourceOverride?: string) {
-    const body = (bodyOverride ?? noteBody).trim();
+  async function saveNote(bodyOverride?: string, sourceOverride?: string, savedContentId?: string, draftedByAi = false) {
     const source = sourceOverride !== undefined ? sourceOverride : noteSource;
+    // A new note may be just its passage: the backend needs a body, so the passage is it.
+    const body = (bodyOverride ?? noteBody).trim() || (editingNoteId ? '' : source.trim());
     if (!data || !body) return;
+    const contentId = savedContentId || data.id;
 
     if (editingNoteId) {
       const noteId = editingNoteId;
@@ -566,9 +637,11 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       return;
     }
 
-    if (!session || !data.id) {
+    if (!session || !contentId) {
       try {
-        await applyGuestChange({ op: 'addNote', note: { id: localId(), body, source_text: source || null, created_at: new Date().toISOString() } }, 'Note saved.');
+        const add = () => applyGuestChange({ op: 'addNote', note: { id: localId(), body, source_text: source || null, created_at: new Date().toISOString() } }, 'Note saved.');
+        if (session || draftedByAi) await add();
+        else await spendGuestUse('note', add);
         setNoteBody('');
         setNoteSource('');
         setNoteComposer(false);
@@ -578,7 +651,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
     setBusy(true);
     try {
-      const created = await notesApi.createNote(apiBase, data.id, { body, source_text: source || null });
+      const created = await notesApi.createNote(apiBase, contentId, { body, source_text: source || null });
       setNoteBody('');
       setNoteSource('');
       setNoteComposer(false);
@@ -592,15 +665,31 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   }
 
   async function draftNoteWithAi() {
-    if (!session || !data?.id) { setStatus('Sign in to draft a note with AI.'); return; }
+    setNoteDraftError('');
+    if (!data) return;
     setNoteDraftBusy(true); setAiError(null);
     setStatus('Drafting note with AI…');
     try {
-      const result = await notesApi.draftWebpageNote(apiBase, { contentId: data.id, selectedText: noteSource, instruction: noteInstruction.trim() });
-      await saveNote(result.body, result.source_text);
+      if (!session) {
+        const draft = await draftGuestWebpageNote(apiBase, { title: data.title || page.title, text: noteSource || extractedRef.current?.text || '', instruction: noteInstruction.trim() });
+        await saveNote(draft.body, draft.source_text, undefined, true);
+        setStatus('AI note drafted and saved on this device.');
+        return;
+      }
+      let contentId = data.id;
+      if (!contentId) {
+        // The page is not in the account yet (just signed in, or its first save failed): save it now.
+        const saved = await saveAndLoadWebpage(apiBase, { url: pageUrl, title: data.title || page.title || pageUrl, extractedText: extractedRef.current?.text || noteSource });
+        applySavedPage(saved);
+        contentId = saved.id;
+      }
+      const result = await notesApi.draftWebpageNote(apiBase, { contentId, selectedText: noteSource, instruction: noteInstruction.trim() });
+      await saveNote(result.body, result.source_text, contentId);
       setStatus('AI note drafted and saved.');
     } catch (error) {
-      setStatus(errorMessage(error, 'Could not draft this note.'));
+      const message = errorMessage(error, 'Could not draft this note.');
+      setStatus(message);
+      setNoteDraftError(message);
       setAiError(error);
     } finally {
       setNoteDraftBusy(false);
@@ -627,10 +716,22 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   }
 
   async function sendChat(body = chatPrompt) {
-    if (!session || !data?.id || !body.trim() || chatBusy) return;
+    if (!data || (session && !data.id) || !body.trim() || chatBusy) return;
     const question = selectedText ? `Selected passage:\n> ${selectedText}\n\nQuestion: ${body.trim()}` : body.trim();
     const visibleQuestion = selectedText ? `“${selectedText}”\n\n${body.trim()}` : body.trim();
     setMessages((rows) => [...rows, { role: 'user', body: visibleQuestion }]); setChatPrompt(''); setChatBusy(true); setAiError(null);
+    const appendDelta = (delta: string) => setMessages((rows) => rows[rows.length - 1]?.role === 'assistant'
+      ? [...rows.slice(0, -1), { role: 'assistant', body: rows[rows.length - 1]!.body + delta }]
+      : [...rows, { role: 'assistant', body: delta }]);
+    if (!session) {
+      // The question goes first so a long passage cannot push it past the guest message limit.
+      const guestQuestion = selectedText ? `${body.trim()}\n\nAbout this passage:\n> ${selectedText.slice(0, 2_500)}` : body.trim();
+      try {
+        await streamGuestChat(apiBase, { body: guestQuestion, title: data.title || page.title, history: messages, pageText: extractedRef.current?.text || selectedText || data.title }, appendDelta);
+      } catch (error) { setStatus(errorMessage(error, 'Chat is temporarily unavailable.')); setAiError(error); }
+      finally { setChatBusy(false); setSelectedText(''); }
+      return;
+    }
     try {
       const { answer, conversationId: resolvedId } = await chatApi.sendChatMessage(apiBase, { contentId: data.id, conversationId, body: question, userId: session?.user.id ?? null }, (delta) =>
         setMessages((rows) => rows[rows.length - 1]?.role === 'assistant' ? [...rows.slice(0, -1), { role: 'assistant', body: rows[rows.length - 1]!.body + delta }] : [...rows, { role: 'assistant', body: delta }]));
@@ -684,6 +785,8 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   }, [session?.user.id, data?.id, exportUrl]);
 
   const Icon = ICON[tab];
+  // Signed in, chat needs the page saved in the account; a guest only needs it read.
+  const canChat = session ? Boolean(data?.id) : Boolean(data?.page_id);
   return <main className="shell webpage-shell">
     <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save webpage data'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
     <section className="webpage-heading"><span className="webpage-domain">{new URL(page.url).hostname.replace(/^www\./, '')}</span><h1>{data?.title || page.title}</h1><p>{status || 'Select text on this page to highlight it, summarize it, take a note, or ask Noetix.'}</p><UpgradeNotice error={aiError} signedIn={Boolean(session)}/>{!enabled && busy && <span className="webpage-connect-state"><i className="button-spinner"/> Preparing this page…</span>}</section>
@@ -724,30 +827,28 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
               <button
                 type="button"
                 className="summary-hero-icon"
-                onClick={() => (session ? void runSummary(undefined, false) : void openSignIn())}
-                disabled={Boolean(session) && (summaryBusy || (busy && !data?.id))}
-                aria-label={session ? 'Summarize page' : 'Sign in to summarize page'}
-                title={session ? 'Summarize page' : 'Sign in to summarize page'}
+                onClick={() => void runSummary(undefined, false)}
+                disabled={summaryBusy || (busy && !(session ? data?.id : data?.page_id))}
+                aria-label="Summarize page"
+                title="Summarize page"
               >
-                {summaryBusy ? <span className="button-spinner" /> : session ? <WandSparkles size={26} /> : <LockKeyhole size={24} />}
+                {summaryBusy ? <span className="button-spinner" /> : <WandSparkles size={26} />}
               </button>
               <h2 className="summary-empty-title">Summary</h2>
               <p className="summary-empty-desc">
                 {session
                   ? 'Click the icon to generate an AI summary of this page when you’re ready.'
-                  : 'Sign in to generate an AI summary of this page.'}
+                  : 'Your first summary is free. Sign in for more.'}
               </p>
               <button
                 type="button"
                 className="primary-action summary-empty-cta"
-                onClick={() => (session ? void runSummary(undefined, false) : void openSignIn())}
-                disabled={Boolean(session) && (summaryBusy || (busy && !data?.id))}
+                onClick={() => void runSummary(undefined, false)}
+                disabled={summaryBusy || (busy && !(session ? data?.id : data?.page_id))}
               >
                 {summaryBusy
                   ? <><span className="button-spinner" />Summarizing…</>
-                  : session
-                    ? <><WandSparkles size={14} />Summarize page</>
-                    : <><LockKeyhole size={14} />Sign in to summarize</>}
+                  : <><WandSparkles size={14} />Summarize page</>}
               </button>
             </div>
           )
@@ -850,6 +951,11 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
                   <div className="note-source-quote-header">
                     <Quote size={10} className="quote-icon" />
                     <span>REFERENCED PASSAGE</span>
+                    {!editingNoteId && (
+                      <button type="button" className="note-icon-btn note-source-remove" title="Remove passage" aria-label="Remove passage" onClick={() => setNoteSource('')}>
+                        <X size={11} />
+                      </button>
+                    )}
                   </div>
                   <p className="note-source-quote-text">“{noteSource}”</p>
                 </div>
@@ -883,11 +989,13 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
                     className="note-body-textarea"
                     value={noteBody}
                     onChange={(e) => setNoteBody(e.target.value)}
-                    placeholder={noteSource ? 'Write your thoughts about this passage…' : 'Type your note here…'}
+                    placeholder={noteSource ? 'Add your thoughts (optional), or save the passage as it is' : 'Type your note here…'}
                     autoFocus
                   />
                 </label>
               )}
+
+              {noteDraftError && noteMode === 'ai' && !editingNoteId && <p className="note-draft-error" role="alert">{noteDraftError}</p>}
 
               <div className="note-composer-actions">
                 <button
@@ -907,7 +1015,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
                     type="button"
                     className="primary-action note-draft-ai-btn"
                     onClick={() => void draftNoteWithAi()}
-                    disabled={noteDraftBusy || !session || !data?.id}
+                    disabled={noteDraftBusy}
                   >
                     {noteDraftBusy ? (
                       <>
@@ -926,7 +1034,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
                     type="button"
                     className="primary-action"
                     onClick={() => void saveNote()}
-                    disabled={!noteBody.trim() || busy}
+                    disabled={!(noteBody.trim() || (!editingNoteId && noteSource.trim())) || busy}
                   >
                     {busy ? (
                       <>
@@ -990,33 +1098,20 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       )}
       {tab === 'Chat' && <div className="webpage-workspace webpage-chat webpage-chat-workspace">
         <div className="chat-history-scroll">
-          {!messages.length && <div className="chat-welcome">
-            <div className="chat-welcome-head">
-              <div className="chat-welcome-icon"><MessageCircle size={16}/></div>
-              <span className="chat-kicker">ASK ABOUT THIS PAGE</span>
-            </div>
-            <h2>What would you like to understand?</h2>
-            <p>Ask a question below, or highlight any passage on the page to include it as context.</p>
-            {selectedText && <blockquote>{selectedText}</blockquote>}
-            {!selectedText && (
-              <div className="chat-starter-list">
-                {[
-                  'What is the main argument and why does it matter?',
-                  'Break down the key concepts and practical takeaways.',
-                  'Explain the most complex part of this page simply.',
-                ].map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="chat-starter-btn"
-                    onClick={() => void sendChat(prompt)}
-                    disabled={chatBusy || !data?.id}
-                  >
-                    <span>{prompt}</span>
-                    <ArrowRight size={13} />
-                  </button>
-                ))}
-              </div>
+          {!messages.length && <div className="chat-start">
+            <h2>{selectedText ? 'Ask about your selection' : <>Don’t just read it.<br/>Question it.</>}</h2>
+            {selectedText ? <blockquote dir="auto">{selectedText}</blockquote> : (
+              <>
+                <div className="chat-start-list">
+                  {CHAT_STARTERS.map((starter) => (
+                    <button key={starter.prompt} type="button" className={`chat-start-row is-${starter.color}`} onClick={() => void sendChat(starter.prompt)} disabled={chatBusy || !canChat}>
+                      <span><span className="chat-start-title">{starter.lead} <mark>{starter.marked}</mark></span><small>{starter.hint}</small></span>
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+                <p className="chat-start-tip">To ask about one passage, select it on the page and press <strong>Ask</strong>.</p>
+              </>
             )}
           </div>}
           {messages.map((message, index) => (
@@ -1055,7 +1150,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
             type="button"
             className="webpage-quick-prompt"
             onClick={() => void sendChat('Explain this in detail')}
-            disabled={chatBusy || !data?.id}
+            disabled={chatBusy || !canChat}
           >
             <span className="webpage-quick-prompt-icon"><WandSparkles size={14}/></span>
             <span><strong>Explain this in detail</strong><small>Ask Noetix about the selected passage</small></span>
@@ -1076,7 +1171,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
             placeholder={selectedText ? 'Ask about the selected passage…' : 'Ask a question about this page…'}
             value={chatPrompt}
             onChange={(event) => setChatPrompt(event.target.value)}
-            disabled={chatBusy || !data?.id}
+            disabled={chatBusy || !canChat}
           />
           <button
             type="submit"

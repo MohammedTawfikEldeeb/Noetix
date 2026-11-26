@@ -13,7 +13,12 @@ export type GuestPage = {
   title: string;
   highlights: Highlight[];
   notes: Note[];
+  /** The free summary: of the page, or of a selected passage. Kept so closing the panel does not lose it. */
+  summary?: string;
+  selectionSummaries?: GuestSelectionSummary[];
 };
+
+export type GuestSelectionSummary = { id: string; selected_text: string; text: string };
 
 export type GuestPageMutation =
   | { op: 'addHighlight'; highlight: Highlight }
@@ -21,7 +26,8 @@ export type GuestPageMutation =
   | { op: 'removeHighlight'; highlightId: string }
   | { op: 'addNote'; note: Note }
   | { op: 'updateNote'; noteId: string; body: string }
-  | { op: 'removeNote'; noteId: string };
+  | { op: 'removeNote'; noteId: string }
+  | { op: 'putSummary'; selectedText: string | null; text: string };
 
 export const GUEST_PAGE_MESSAGES = {
   read: 'NOETIX_GUEST_PAGE_READ',

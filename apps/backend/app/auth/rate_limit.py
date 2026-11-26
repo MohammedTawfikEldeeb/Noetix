@@ -5,7 +5,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, Request
-from sqlalchemy import case, or_
+from sqlalchemy import case, or_, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.auth.security import session_hash
@@ -99,14 +99,16 @@ async def _limit(bucket: str, maximum: int, window: timedelta, detail: str) -> N
         raise HTTPException(status_code=429, detail=detail)
 
 
-# A guest gets one try: one video, its transcript and its summary. Anything more needs an
-# account (sign-in is free). The try is pinned to the client IP for GUEST_TRIAL_WINDOW, so
-# clearing the extension's storage or opening a private window does not hand out another.
+# What a guest gets before signing in (sign-in is free): one video's transcript, one summary
+# (webpage or video), one AI note and two chat messages. Highlights and the one manual note never
+# reach the server, so the extension counts those. Everything is pinned to the client IP for
+# GUEST_TRIAL_WINDOW, so clearing the extension's storage or opening a private window does not
+# hand out another try.
 GUEST_TRIAL_WINDOW = timedelta(days=30)
 GUEST_TRIAL_VIDEOS = 1
-# Summary attempts on the trial video. Regenerating is refused outright, so the second
-# attempt only exists to retry a first one that failed.
-GUEST_SUMMARY_LIMIT = 2
+GUEST_SUMMARY_LIMIT = 1
+GUEST_NOTE_DRAFT_LIMIT = 1
+GUEST_CHAT_LIMIT = 2
 # Suggested questions for the trial video.
 GUEST_QUESTIONS_LIMIT = 5
 # Bookkeeping ceiling for the per-(IP, video) marker; only its existence matters.
@@ -161,18 +163,37 @@ async def require_guest_video(request: Request, video_id: str) -> None:
             raise sign_in_required()
 
 
-async def limit_guest_ai(request: Request, route: str) -> None:
-    """Signed-out AI calls have no plan allowance: a few attempts per IP on the trial video.
+_GUEST_ALLOWANCES = {
+    "questions": ("questions", GUEST_QUESTIONS_LIMIT, SIGN_IN_MESSAGE),
+    "chat": ("chat", GUEST_CHAT_LIMIT, "You've used your free chat messages. Sign in to keep chatting; it's free."),
+    "note_draft": ("note-draft", GUEST_NOTE_DRAFT_LIMIT, "You've used your free AI note. Sign in to draft more; it's free."),
+    "summary": ("summary", GUEST_SUMMARY_LIMIT, "You've used your free summary. Sign in to summarize more; it's free."),
+}
 
-    Questions have their own bucket; every other guest AI route (only the video summary today)
-    shares the summary bucket, so a new guest route is limited by default rather than free.
+
+async def limit_guest_ai(request: Request, route: str) -> str:
+    """Spend one of a guest's uses, or refuse. Returns the bucket, for `refund_guest_ai`.
+
+    Any route without its own allowance (the summaries) shares the summary one, so a new guest
+    route is limited by default rather than free.
     """
-    now = datetime.now(UTC)
-    kind, maximum = ("questions", GUEST_QUESTIONS_LIMIT) if route == "questions" else ("summary", GUEST_SUMMARY_LIMIT)
+    kind, maximum, message = _GUEST_ALLOWANCES.get(route, _GUEST_ALLOWANCES["summary"])
+    bucket = f"guest-{kind}:ip:{client_ip(request)}"
     async with get_system_session() as session:
-        exceeded = await _consume(session, f"guest-{kind}:ip:{client_ip(request)}", maximum, GUEST_TRIAL_WINDOW, now)
+        exceeded = await _consume(session, bucket, maximum, GUEST_TRIAL_WINDOW, datetime.now(UTC))
     if exceeded:
-        raise sign_in_required()
+        raise sign_in_required(message)
+    return bucket
+
+
+async def refund_guest_ai(bucket: str) -> None:
+    """Give back a use the model produced nothing for: a failure must not cost the free try."""
+    async with get_system_session() as session:
+        await session.execute(
+            update(AuthRateLimit)
+            .where(AuthRateLimit.bucket_hash == session_hash(bucket), AuthRateLimit.request_count > 0)
+            .values(request_count=AuthRateLimit.request_count - 1)
+        )
 
 
 async def limit_user_questions(user_id) -> None:

@@ -95,7 +95,9 @@ export function notesBody(input: { source: ExportSourceType; url: string; notes:
       : `Note ${index + 1}`;
     const source = note.source_text ? `\n\n${quote(note.source_text.replace(/\r?\n/g, ' '))}` : '';
     const link = input.source === 'youtube' && seconds !== null ? `\n\n[Open this moment on YouTube](${withTime(input.url, seconds)})` : '';
-    return `## ${heading}\n\n${note.body.trim()}${source}${link}`;
+    // A passage saved without any comment has the passage as its body: export it once, quoted.
+    const comment = source && note.body.trim() === note.source_text?.trim() ? '' : `\n\n${note.body.trim()}`;
+    return `## ${heading}${comment}${source}${link}`;
   }).join('\n\n---\n\n');
 }
 

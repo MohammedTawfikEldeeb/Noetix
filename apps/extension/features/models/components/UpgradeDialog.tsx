@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { ArrowUpRight } from 'lucide-react';
-import { ApiRequestError, billingErrorCode } from '../../../infrastructure/api/api-errors';
-import { noetixWebBase } from '../../auth/services/web-app';
+import { ArrowUpRight, LogIn } from 'lucide-react';
+import { ApiRequestError, billingErrorCode, isSignInRequired } from '../../../infrastructure/api/api-errors';
+import { noetixWebBase, openSignIn } from '../../auth/services/web-app';
 import { errorMessage } from '../../../shared/utils/guards';
 import { upgradeCopy } from '../utils/upgrade-copy';
 
@@ -18,7 +18,8 @@ const MAX_LINES = 8;
 export function UpgradeDialog({ error }: { error: unknown }) {
   const [dismissed, setDismissed] = useState<unknown>(null);
   const code = billingErrorCode(error);
-  const open = Boolean(code) && error !== dismissed;
+  const guest = isSignInRequired(error);
+  const open = (Boolean(code) || guest) && error !== dismissed;
 
   useEffect(() => {
     if (!open) return;
@@ -34,6 +35,29 @@ export function UpgradeDialog({ error }: { error: unknown }) {
 
   if (!open) return null;
   const close = () => setDismissed(error);
+  if (guest) {
+    return (
+      <div className="upgrade-dialog-backdrop" onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+        <div className="upgrade-dialog" role="alertdialog" aria-modal="true" aria-labelledby="upgrade-dialog-title" aria-describedby="upgrade-dialog-message">
+          <div className="upgrade-page" aria-hidden="true">
+            <i className="upgrade-page-line is-marked" style={{ '--line': 0 } as CSSProperties} />
+            <i className="upgrade-page-line is-next"><span>sign in to continue</span></i>
+          </div>
+          <div className="upgrade-dialog-body">
+            <h2 id="upgrade-dialog-title">Sign in to keep going</h2>
+            <p id="upgrade-dialog-message">{errorMessage(error, 'You’ve used your free try. Sign in to keep using Noetix; it’s free.')}</p>
+            <div className="upgrade-dialog-actions">
+              <button type="button" className="upgrade-dialog-cta" onClick={() => { close(); void openSignIn(); }} autoFocus>
+                <LogIn size={14} aria-hidden="true" />
+                <span>Sign in free</span>
+              </button>
+              <button type="button" className="upgrade-dialog-later" onClick={close}>Not now</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
   const quota = error instanceof ApiRequestError ? error.quota : undefined;
   const limit = quota?.limit ?? 0;
   const lines = limit > 0 ? Math.min(limit, MAX_LINES) : 3;

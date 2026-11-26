@@ -194,7 +194,10 @@ export function AccountSettings({
             type="button"
             className="settings-logout-button"
             onClick={async () => {
-              await supabase.auth.signOut({ scope: 'local' });
+              // Global, so the website is signed out too, even if it holds a separate session.
+              // If the server cannot be reached, this browser's extension still signs out.
+              const { error } = await supabase.auth.signOut({ scope: 'global' });
+              if (error) await supabase.auth.signOut({ scope: 'local' });
               onClose();
             }}
           >

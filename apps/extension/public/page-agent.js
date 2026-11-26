@@ -1,6 +1,9 @@
 (() => {
-  if (window.__noetixPageAgent || document.getElementById('noetix-selection-ui')) return;
+  if (window.__noetixPageAgent) return;
   window.__noetixPageAgent = true;
+  // A toolbar already in the page was left by the agent from before an extension reload. It can no
+  // longer reach the panel, so replace it instead of deferring to it.
+  document.getElementById('noetix-selection-ui')?.remove();
   const colors = ['blue', 'yellow', 'green', 'pink', 'purple', 'orange', 'red'];
   const style = document.createElement('style');
   style.textContent = `::highlight(noetix-blue){background:#9ec5ff;color:inherit}::highlight(noetix-yellow){background:#ffe58d;color:inherit}::highlight(noetix-green){background:#a9e7c0;color:inherit}::highlight(noetix-pink){background:#ffc0d3;color:inherit}::highlight(noetix-purple){background:#d8b4fe;color:inherit}::highlight(noetix-orange){background:#fed7aa;color:inherit}::highlight(noetix-red){background:#fecaca;color:inherit}`;
@@ -190,6 +193,16 @@
     host.style.top = `${Math.max(8, top)}px`;
   }
   document.addEventListener('selectionchange', () => { clearTimeout(hideTimer); hideTimer = setTimeout(place, 80); });
+  const currentSelection = () => (window.getSelection()?.toString() || '').trim().slice(0, 20000);
+  // Tells an open panel what was just selected, so a note being written can pick it up.
+  const reportSelection = () => setTimeout(() => {
+    const text = currentSelection();
+    if (!text) return;
+    try { chrome.runtime.sendMessage({ type: 'NOETIX_SELECTION_CHANGED', url: location.href, text }, () => void chrome.runtime.lastError); }
+    catch { /* The extension was reloaded; the new agent reports instead. */ }
+  }, 0);
+  document.addEventListener('pointerup', reportSelection);
+  document.addEventListener('keyup', (event) => { if (event.shiftKey || event.key === 'Shift') reportSelection(); });
   document.addEventListener('scroll', () => { if (host.style.display !== 'none') place(); }, true);
   shadow.addEventListener('pointerdown', (event) => { if (event.target.closest('button')) event.preventDefault(); });
   shadow.addEventListener('click', (event) => {
@@ -296,6 +309,7 @@
       sendResponse({ url: location.href, title: document.querySelector('meta[property="og:title"]')?.content || document.title, text, error: text.length < 80 ? 'This page does not contain enough readable text for Noetix.' : undefined });
       return;
     }
+    if (message?.type === 'NOETIX_GET_SELECTION') { sendResponse({ text: currentSelection() }); return; }
     if (message?.type === 'NOETIX_RESTORE_WEBPAGE_HIGHLIGHTS') { restore(message.highlights); sendResponse({ ok: true }); }
   });
   let lastLocation = location.href;

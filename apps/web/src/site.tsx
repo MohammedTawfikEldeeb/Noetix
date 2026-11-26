@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Session } from '@supabase/supabase-js';
-import { ArrowRight, Check, ChevronDown, Download, FileText, Highlighter, LockKeyhole, Menu, MessageCircle, Settings2, Sparkles, X } from 'lucide-react';
+import { LogOut, ArrowRight, Check, ChevronDown, Download, FileText, Highlighter, LockKeyhole, Menu, MessageCircle, Settings2, Sparkles, X } from 'lucide-react';
 import { supabase, supabaseConfigured } from './supabase';
 import { Brand, SiteFooter, sendSessionToExtension, storeUrl } from './shared';
 import { HomePage } from './landing/HomePage';
@@ -9,6 +9,7 @@ import { useReveal } from './landing/motion';
 import { PreferencesPage, getApiBase } from './PreferencesPage';
 import { PlanComparison, PlanGrid, PlansProvider } from './Pricing';
 import { useCheckout } from './checkout';
+import { watchForRemoteSignOut } from './session-watch';
 
 
 function isHandoff() {
@@ -62,7 +63,10 @@ function Navigation({ session, currentPath }: { session: Session | null; current
         {session && <a className={`nav-preferences${currentPath === '/account/preferences' ? ' active' : ''}`} href="/account/preferences" title="Preferences" aria-current={currentPath === '/account/preferences' ? 'page' : undefined}><Settings2 size={16}/><span className="nav-preferences-label">Preferences</span></a>}
         <a className={`nav-signin${session ? ' nav-account' : ''}${currentPath === '/account/billing' || currentPath === '/login' ? ' active' : ''}`} href={session ? '/account/billing' : '/login'}>{session ? <span className="nav-user-badge"><UserNavAvatar avatarUrl={avatarUrl} userInitial={userInitial}/><span>My account</span></span> : 'Sign In'}</a>
         <span className="nav-sep" aria-hidden="true"/>
-        <a className="button button-primary nav-cta" href={storeUrl || '/#how-it-works'}><span>{storeUrl ? 'Get Started' : 'See how it works'}</span><ArrowRight size={15}/></a>
+        {session
+          // This browser only; the extension, which usually shares this session, follows when its token next refreshes.
+          ? <button type="button" className="button button-light nav-cta nav-signout" onClick={() => void supabase.auth.signOut({ scope: 'local' })}><LogOut size={15}/><span>Sign out</span></button>
+          : <a className="button button-primary nav-cta" href={storeUrl || '/#how-it-works'}><span>{storeUrl ? 'Get Started' : 'See how it works'}</span><ArrowRight size={15}/></a>}
       </div>
     </div>
   </div></header>;
@@ -439,6 +443,8 @@ export function App() {
     if (hash.get('error_description')) setAuthError(hash.get('error_description') || 'Google sign-in failed.');
     return () => { active = false; subscription.unsubscribe(); };
   }, []);
+
+  useEffect(() => watchForRemoteSignOut(), []);
 
   if (!authReady && (path === '/login' || path.startsWith('/account/'))) {
     return <main className="auth-loading-screen" role="status"><Brand compact/><span>Loading your account…</span></main>;

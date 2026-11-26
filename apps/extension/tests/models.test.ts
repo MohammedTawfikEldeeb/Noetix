@@ -32,10 +32,17 @@ const catalog = () => normalizeModelCatalog({
 });
 
 describe('model picker options', () => {
-  it('puts Auto first, then models grouped by provider in a stable order, unknown providers last', () => {
+  it('puts Auto first, then every included model together, then locked ones', () => {
     const options = buildModelOptions(catalog());
-    expect(options.map((option) => option.value)).toEqual(['auto', 'o', 'c', 'q', 'small']);
-    expect(options.map((option) => option.group)).toEqual([undefined, 'OpenAI', 'Anthropic', 'Qwen', 'Zeta-ai']);
+    expect(options.map((option) => option.value)).toEqual(['auto', 'q', 'o', 'small', 'c']);
+    expect(options.map((option) => option.group)).toEqual([undefined, 'Included in Free', 'Included in Free', 'Included in Free', 'Pro plan']);
+    expect(options.map((option) => option.provider)).toEqual([undefined, 'Qwen', 'OpenAI', 'Zeta-ai', 'Anthropic']);
+  });
+
+  it('orders locked sections from the cheapest plan up', () => {
+    const locked = (id: string, plan: string) => model({ id, locked: true, required_plan: { id: plan, name: plan } });
+    const options = buildModelOptions(normalizeModelCatalog({ plan: { id: 'free', name: 'Free' }, models: [locked('u', 'ultimate'), locked('s', 'starter'), locked('p', 'pro')] }));
+    expect(options.map((option) => option.value)).toEqual(['auto', 's', 'p', 'u']);
   });
 
   it('describes what Auto resolves to for the plan', () => {

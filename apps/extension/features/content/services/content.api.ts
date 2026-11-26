@@ -50,6 +50,7 @@ export type PendingGuestResult = {
   language?: string | null;
   transcript: Segment[];
   summary?: string;
+  notes?: Note[];
 };
 
 /** The user's saved copy of a video, or `null` when it is not in their library yet. */

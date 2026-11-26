@@ -15,6 +15,7 @@ function isMutation(value: unknown): value is GuestPageMutation {
     case 'addNote': return isNote(value.note);
     case 'updateNote': return isNonEmptyString(value.noteId) && isString(value.body);
     case 'removeNote': return isNonEmptyString(value.noteId);
+    case 'putSummary': return (value.selectedText === null || isString(value.selectedText)) && isNonEmptyString(value.text);
     default: return false;
   }
 }
@@ -28,6 +29,11 @@ function normalize(raw: unknown, fallback: { url: string; title: string }): Gues
       ? page.highlights.filter((row): row is { id: string; selected_text: string } => isRecord(row) && isString(row.id) && isString(row.selected_text)).map(toHighlight)
       : [],
     notes: Array.isArray(page.notes) ? page.notes.filter(isNote) : [],
+    ...(isNonEmptyString(page.summary) ? { summary: page.summary } : {}),
+    ...(Array.isArray(page.selectionSummaries) ? {
+      selectionSummaries: page.selectionSummaries.filter((row): row is { id: string; selected_text: string; text: string } =>
+        isRecord(row) && isString(row.id) && isString(row.selected_text) && isString(row.text)),
+    } : {}),
   };
 }
 
@@ -49,6 +55,12 @@ export function applyGuestMutation(page: GuestPage, mutation: GuestPageMutation)
     case 'addNote': return { ...page, notes: [mutation.note, ...page.notes] };
     case 'updateNote': return { ...page, notes: page.notes.map((note) => note.id === mutation.noteId ? { ...note, body: mutation.body } : note) };
     case 'removeNote': return { ...page, notes: page.notes.filter((note) => note.id !== mutation.noteId) };
+    case 'putSummary': {
+      const selected = mutation.selectedText;
+      if (selected === null) return { ...page, summary: mutation.text };
+      const others = (page.selectionSummaries ?? []).filter((row) => row.selected_text !== selected);
+      return { ...page, selectionSummaries: [...others, { id: `local-summary-${others.length}-${selected.length}`, selected_text: selected, text: mutation.text }] };
+    }
   }
 }
 

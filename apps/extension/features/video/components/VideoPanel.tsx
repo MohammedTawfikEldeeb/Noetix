@@ -4,6 +4,9 @@ import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { configuredApiBase, ensureOriginPermission, getApiBase, hasOriginPermission } from '../../auth/services/auth.service';
 import { openSignIn } from '../../auth/services/web-app';
+import { signInRequiredError, spendGuestUse } from '../../auth/guest/guest-limits';
+import { draftGuestVideoNote, streamGuestChat } from '../../auth/guest/guest.api';
+import { isLocalId, localId } from '../../webpage/guest/guest-page.types';
 import { ChatMessageRow, ChatThinkingRow } from '../../chat/components/ChatMessage';
 import { ChatQuestionCards } from '../../chat/components/ChatQuestionCards';
 import * as chatApi from '../../chat/services/chat.api';
@@ -29,7 +32,7 @@ import { transcriptContextAt } from '../../transcripts/utils/transcript.utils';
 import { WebPagePanel } from '../../webpage/components/WebPagePanel';
 import { cachedVideoSummary, cacheVideoSummary, cacheVideoTranscript, cacheYoutubeContent, videoResourceKey } from '../cache/video-cache';
 import { latestConversation } from '../../content/cache/content-cache.selectors';
-import { clearPendingGuestResult, guestResultVideoId, readGuestVideo, saveGuestSummary, saveGuestVideo } from '../guest/guest-video.store';
+import { clearPendingGuestResult, guestResultVideoId, readGuestVideo, saveGuestNotes, saveGuestSummary, saveGuestVideo } from '../guest/guest-video.store';
 import { normalizePanelAction, subscribePendingSources } from '../services/panel-actions';
 import { readCurrentVideoTime, seekVideo } from '../services/youtube-player.client';
 import type { PanelTab } from '../types/video.types';
@@ -288,6 +291,10 @@ export function VideoPanel({ session }: { session: Session | null }) {
         if (!pending) return;
         setImportingGuest(true);
         const result = await importGuestVideo(apiBase, pending);
+        for (const note of pending.notes ?? []) {
+          await notesApi.createNote(apiBase, result.content_id, { body: note.body, start_seconds: note.start_seconds ?? null, source_text: note.source_text ?? null, instruction: note.instruction ?? null })
+            .catch((error: unknown) => console.warn('[Noetix] Could not move a guest note into the account:', errorMessage(error, String(error))));
+        }
         setPage(classifyPage(pending.source_url, pending.title));
         setTranscript(pending.transcript);
         transcriptLoadedVideoId.current = guestResultVideoId(pending) ?? null;
@@ -309,6 +316,18 @@ export function VideoPanel({ session }: { session: Session | null }) {
       }
     })();
   }, [session?.user.id, apiBase]);
+
+  useEffect(() => {
+    if (session) return;
+    const videoId = youtubeVideoId(page?.url);
+    if (!videoId) return;
+    let cancelled = false;
+    // Runs after the reset for a new page has been queued, so the saved notes win.
+    void readGuestVideo().then(({ pending }) => {
+      if (!cancelled && pending && guestResultVideoId(pending) === videoId) setNotes(pending.notes ?? []);
+    });
+    return () => { cancelled = true; };
+  }, [page?.url, session?.user.id]);
 
   useEffect(() => {
     if (!session || !contentId || importingGuest || page?.type !== 'youtube') return;
@@ -477,16 +496,21 @@ export function VideoPanel({ session }: { session: Session | null }) {
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [activeTab, page?.url, page?.type]);
 
+  // Notes and chat need the video saved in the account; a guest only needs its transcript.
+  const canUseVideo = session ? Boolean(contentId) : transcript.length > 0;
+
   useEffect(() => {
-    if (!autoDraftNote.current || activeTab !== 'Notes' || !page?.url || !contentId || !transcriptLoaded || noteStartSeconds === null) return;
+    if (!autoDraftNote.current || activeTab !== 'Notes' || !page?.url || !canUseVideo || !transcriptLoaded || noteStartSeconds === null) return;
     if (transcriptLoadedVideoId.current !== youtubeVideoId(page.url)) return;
     autoDraftNote.current = false;
     void draftAiNote(true);
-  }, [activeTab, page?.url, contentId, transcriptLoaded, noteStartSeconds, noteDraftTrigger]);
+  }, [activeTab, page?.url, canUseVideo, transcriptLoaded, noteStartSeconds, noteDraftTrigger]);
 
   useEffect(() => {
-    if (activeTab !== 'Notes' || !contentId || !noteEditorOpen || !noteDraft.trim() || noteDraftSource !== 'manual' || aiNoteBusy || noteSaveBusy) return;
+    if (activeTab !== 'Notes' || !canUseVideo || !noteEditorOpen || !noteDraft.trim() || noteDraftSource !== 'manual' || aiNoteBusy || noteSaveBusy) return;
     const pendingBody = noteDraft.trim();
+    // Once a guest is told to sign in, autosave stops: it would reopen the prompt at every pause in typing.
+    if (!session && isSignInRequired(noteCause?.cause)) return;
     const attemptKey = `${editingNoteId ?? 'new'}:${pendingBody}`;
     if (noteSaveAttemptKey.current === attemptKey) return;
     const timer = window.setTimeout(() => {
@@ -496,7 +520,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       }
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [activeTab, contentId, noteEditorOpen, noteDraft, noteDraftSource, aiNoteBusy, noteSaveBusy, editingNoteId]);
+  }, [activeTab, canUseVideo, noteEditorOpen, noteDraft, noteDraftSource, aiNoteBusy, noteSaveBusy, editingNoteId]);
 
   // Suggested questions cost an LLM call, so they are only generated when the Chat tab is opened.
   useEffect(() => {
@@ -576,6 +600,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
           setGuestLocked(true);
           setTranscriptLoaded(true);
           setStatus(GUEST_TRY_USED);
+          setTranscriptCause(signInRequiredError(GUEST_TRY_USED));
           return null;
         }
         setGuestLocked(false);
@@ -638,6 +663,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
           setGuestLocked(true);
           setTranscriptLoaded(true);
           setStatus(GUEST_TRY_USED);
+          setTranscriptCause(error);
           return null;
         }
         if (billingErrorCode(error)) {
@@ -757,7 +783,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
   }
 
   async function draftAiNote(queuedRequest = false) {
-    if (!contentId || (aiNoteBusy && !queuedRequest)) return;
+    if (!canUseVideo || (aiNoteBusy && !queuedRequest)) return;
     let seconds = noteStartSeconds;
     if (seconds === null) seconds = await readCurrentVideoTime();
     if (seconds === null) {
@@ -770,14 +796,17 @@ export function VideoPanel({ session }: { session: Session | null }) {
     setAiNoteBusy(true);
     setNoteError('');
     try {
-      const result = await notesApi.draftVideoNote(apiBase, contentId, { startSeconds: seconds, instruction: noteInstruction.trim() });
+      const instruction = noteInstruction.trim();
+      const result = session && contentId
+        ? await notesApi.draftVideoNote(apiBase, contentId, { startSeconds: seconds, instruction })
+        : await draftGuestVideoNote(apiBase, { videoId: youtubeVideoId(page?.url) ?? '', startSeconds: seconds, instruction });
       if (noteDraftRequestKey.current !== requestKey) return;
       setNoteDraft(result.body);
       setNoteDraftSource('ai');
       setNoteEditorOpen(false);
       const sourceText = result.source_text ?? transcriptContextAt(seconds, transcript);
       setNoteTranscriptContext(sourceText);
-      await saveNote(result.body, sourceText);
+      await saveNote(result.body, sourceText, true);
     } catch (error) {
       if (noteDraftRequestKey.current === requestKey) {
         setNoteEditorOpen(true);
@@ -787,17 +816,34 @@ export function VideoPanel({ session }: { session: Session | null }) {
     } finally { if (noteDraftRequestKey.current === requestKey) setAiNoteBusy(false); }
   }
 
-  async function saveNote(bodyOverride?: string, sourceTextOverride?: string) {
+  /** The guest's notes live with their video on this device. One of them may be written by hand. */
+  async function saveNoteAsGuest(body: string, sourceText: string | null, draftedByAi: boolean): Promise<Note> {
+    const videoId = youtubeVideoId(page?.url) ?? '';
+    const existing = editingNoteId ? notes.find((note) => note.id === editingNoteId) : undefined;
+    const note: Note = existing ? { ...existing, body } : {
+      id: localId(), body, start_seconds: noteStartSeconds, source_text: sourceText,
+      instruction: noteInstruction.trim() || null, created_at: new Date().toISOString(),
+    };
+    const store = async () => {
+      await saveGuestNotes(videoId, existing ? notes.map((row) => (row.id === note.id ? note : row)) : [...notes, note]);
+      return note;
+    };
+    return existing || draftedByAi ? store() : spendGuestUse('note', store);
+  }
+
+  async function saveNote(bodyOverride?: string, sourceTextOverride?: string, draftedByAi = false) {
     const body = (bodyOverride ?? noteDraft).trim();
-    if (!contentId || !body || noteSaveBusy) {
-      if (!contentId) setNoteError('Sign in to save notes with this video.');
+    if (!canUseVideo || (session && !contentId) || !body || noteSaveBusy) {
+      if (!canUseVideo) setNoteError('Load this video’s transcript before saving notes.');
       return;
     }
     setNoteSaveBusy(true);
     try {
       setNoteError('');
       const isUpdate = editingNoteId !== null;
-      const saved = isUpdate
+      const saved = !session || !contentId
+        ? await saveNoteAsGuest(body, (sourceTextOverride ?? noteTranscriptContext) || null, draftedByAi)
+        : isUpdate
         ? await notesApi.updateNote(apiBase, editingNoteId, body)
         : await notesApi.createNote(apiBase, contentId, {
           body,
@@ -865,7 +911,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
 
   async function deleteNote(noteId: string) {
     try {
-      await notesApi.deleteNote(apiBase, noteId);
+      if (isLocalId(noteId)) await saveGuestNotes(youtubeVideoId(page?.url) ?? '', notes.filter((note) => note.id !== noteId));
+      else await notesApi.deleteNote(apiBase, noteId);
       setNotes((current) => current.filter((note) => note.id !== noteId));
       const videoId = youtubeVideoId(page?.url);
       if (session && videoId) cacheInBackground(patchContentUserData(session.user.id, videoResourceKey(videoId), [{ op: 'removeNote', noteId }]), 'note removal');
@@ -874,7 +921,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
 
   async function sendChatMessage(body = chatPrompt) {
     const text = body.trim();
-    if (!contentId || !text || chatBusy) return;
+    if (!canUseVideo || (session && !contentId) || !text || chatBusy) return;
     const normalizedText = normalizeSuggestedQuestion(text);
     if (chatQuestionSuggestions.some((suggestion) => normalizeSuggestedQuestion(suggestion.question) === normalizedText)) {
       setAskedSuggestedQuestions((current) => new Set(current).add(normalizedText));
@@ -886,15 +933,17 @@ export function VideoPanel({ session }: { session: Session | null }) {
     setChatPrompt('');
     setChatMessages((current) => [...current, { role: 'user', body: text }]);
     try {
-      const { answer, conversationId: resolvedConversationId } = await chatApi.sendChatMessage(
-        apiBase,
-        { contentId, conversationId, body: text, userId: session?.user.id ?? null },
-        (delta) => setChatMessages((current) => {
-          const last = current[current.length - 1];
-          if (last?.role === 'assistant') return [...current.slice(0, -1), { ...last, body: last.body + delta }];
-          return [...current, { role: 'assistant', body: delta }];
-        }),
-      );
+      const appendDelta = (delta: string) => setChatMessages((current) => {
+        const last = current[current.length - 1];
+        if (last?.role === 'assistant') return [...current.slice(0, -1), { ...last, body: last.body + delta }];
+        return [...current, { role: 'assistant', body: delta }];
+      });
+      const { answer, conversationId: resolvedConversationId } = session && contentId
+        ? await chatApi.sendChatMessage(apiBase, { contentId, conversationId, body: text, userId: session.user.id }, appendDelta)
+        : {
+          answer: await streamGuestChat(apiBase, { body: text, title: page?.title ?? 'YouTube video', history: chatMessages, videoId: youtubeVideoId(page?.url) ?? '' }, appendDelta),
+          conversationId: null,
+        };
       if (resolvedConversationId) {
         // The visible messages are already current; skip the lazy history fetch.
         loadedConversationId.current = resolvedConversationId;
@@ -982,29 +1031,29 @@ export function VideoPanel({ session }: { session: Session | null }) {
             {summary ? <SummaryResponseCard type="video" text={summary} onTimestamp={(seconds) => void jumpToTimestamp(seconds)} onRegenerate={session ? () => void generateSummary(transcript, true) : undefined}/> : !summaryBusy && !summaryError ? <div className="summary-placeholder"><Sparkles size={20}/><strong>Your video summary will appear here</strong><span>The summary streams in as it is written.</span></div> : null}
             {summaryBusy && !summary && <div className="summary-placeholder is-loading"><span className="button-spinner"/><strong>Writing your summary…</strong><span>Turning the video’s key ideas into clear notes.</span></div>}
             {summaryBusy && summary && <div className="stream-indicator"><span className="pulse"/>Writing summary…</div>}
-            {!!summary && (questionSuggestionsLoading || !!visibleChatQuestionSuggestions.length || !!questionSuggestionsError) && <section className="summary-questions"><div><span>BASED ON THIS VIDEO</span><h3>Questions to explore</h3></div>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="summary-question-list" onSelect={(question) => { setActiveTab('Chat'); void sendChatMessage(question); }}/>: questionSuggestionsLoading || questionSuggestionsError ? <p className="question-suggestions-status">{questionSuggestionsLoading ? 'Finding questions from the video…' : questionSuggestionsError}</p> : null}</section>}
+            {!!summary && (questionSuggestionsLoading || !!visibleChatQuestionSuggestions.length || !!questionSuggestionsError) && <section className="summary-questions"><div><span>BASED ON THIS VIDEO</span><h3>Questions to explore</h3></div>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!canUseVideo || chatBusy} className="summary-question-list" onSelect={(question) => { setActiveTab('Chat'); void sendChatMessage(question); }}/>: questionSuggestionsLoading || questionSuggestionsError ? <p className="question-suggestions-status">{questionSuggestionsLoading ? 'Finding questions from the video…' : questionSuggestionsError}</p> : null}</section>}
           </>}
        </div>
        : activeTab === 'Notes' ? <div className="notes-workspace">
           {aiNoteBusy ? <section className="note-processing-card" role="status" aria-live="polite"><span className="note-processing-spinner"><span className="button-spinner"/></span><div><span className="note-kicker">AI NOTE</span><h2>Creating your note…</h2><p>Using the transcript around {noteStartSeconds === null ? 'this moment' : formatTimestamp(noteStartSeconds)}. Your note will appear here when it’s ready.</p></div></section>
-           : noteDraft.trim() && !noteEditorOpen ? <article className="note-draft-card"><div className="note-draft-heading"><span className="note-item-time"><Play size={10} fill="currentColor"/>{noteStartSeconds === null ? 'Untimed draft' : formatTimestamp(noteStartSeconds)}</span><span className="note-draft-label">{noteError ? 'Not saved' : noteDraftSource === 'ai' ? 'AI draft' : 'Note draft'}</span></div><p className="note-draft-body" dir={containsArabic(noteDraft) ? 'rtl' : 'ltr'} lang={containsArabic(noteDraft) ? 'ar' : undefined}>{noteDraft}</p>{noteError && <p className="note-error" role="alert">{noteError}</p>}{noteCause?.message === noteError && <UpgradeNotice error={noteCause.cause} signedIn={Boolean(session)}/>}<div className="note-draft-actions"><button type="button" className="note-secondary-action" onClick={() => setNoteEditorOpen(true)}>Edit</button>{noteError ? <button type="button" className="note-secondary-action" onClick={() => void saveNote()} disabled={!contentId || noteSaveBusy}>{noteSaveBusy ? 'Saving…' : 'Retry save'}</button> : <span className="note-saved-state"><Check size={13}/>Saved automatically</span>}</div></article>
+           : noteDraft.trim() && !noteEditorOpen ? <article className="note-draft-card"><div className="note-draft-heading"><span className="note-item-time"><Play size={10} fill="currentColor"/>{noteStartSeconds === null ? 'Untimed draft' : formatTimestamp(noteStartSeconds)}</span><span className="note-draft-label">{noteError ? 'Not saved' : noteDraftSource === 'ai' ? 'AI draft' : 'Note draft'}</span></div><p className="note-draft-body" dir={containsArabic(noteDraft) ? 'rtl' : 'ltr'} lang={containsArabic(noteDraft) ? 'ar' : undefined}>{noteDraft}</p>{noteError && <p className="note-error" role="alert">{noteError}</p>}{noteCause?.message === noteError && <UpgradeNotice error={noteCause.cause} signedIn={Boolean(session)}/>}<div className="note-draft-actions"><button type="button" className="note-secondary-action" onClick={() => setNoteEditorOpen(true)}>Edit</button>{noteError ? <button type="button" className="note-secondary-action" onClick={() => void saveNote()} disabled={!canUseVideo || noteSaveBusy}>{noteSaveBusy ? 'Saving…' : 'Retry save'}</button> : <span className="note-saved-state"><Check size={13}/>Saved automatically</span>}</div></article>
            : noteEditorOpen ? <section className="note-composer note-composer-compact">
               <div className="note-composer-heading"><div><span className="note-kicker">CAPTURE A MOMENT</span><h2>New note</h2></div><div className="note-time-control"><span><Play size={11} fill="currentColor"/>{currentVideoSeconds === null ? 'No time set' : formatTimestamp(currentVideoSeconds)}</span><button type="button" onClick={() => void captureVideoMoment()} title="Use the current YouTube time for this note"><RotateCw size={13}/>Mark</button></div></div>
               <details className="note-instruction-disclosure"><summary><span><WandSparkles size={12}/>AI instruction</span><span>Optional<ChevronDown size={12}/></span></summary><textarea value={noteInstruction} onChange={(event) => setNoteInstruction(event.target.value)} placeholder="What should the note focus on?" rows={2}/></details>
-              <div className="note-ai-row"><span>Draft from the nearby transcript</span><button type="button" className="note-ai-button" onClick={() => void draftAiNote()} disabled={!contentId || noteStartSeconds === null || aiNoteBusy}>{aiNoteBusy ? <><span className="button-spinner"/>Drafting…</> : <><WandSparkles size={14}/>Draft with AI</>}</button></div>
+              <div className="note-ai-row"><span>Draft from the nearby transcript</span><button type="button" className="note-ai-button" onClick={() => void draftAiNote()} disabled={!canUseVideo || noteStartSeconds === null || aiNoteBusy}>{aiNoteBusy ? <><span className="button-spinner"/>Drafting…</> : <><WandSparkles size={14}/>Draft with AI</>}</button></div>
               <label className="note-body-field"><span>Your note</span><textarea className="note-input" dir="auto" placeholder="Write your own note, or draft one with AI…" value={noteDraft} onChange={(event) => { setNoteDraft(event.target.value); setNoteDraftSource('manual'); setNoteError(''); }} rows={3}/></label>
               {noteError && <p className="note-error" role="alert">{noteError}</p>}{noteCause?.message === noteError && <UpgradeNotice error={noteCause.cause} signedIn={Boolean(session)}/>}
-              <div className="note-save-row"><span>{!contentId ? 'Sign in to save notes with this video.' : noteSaveBusy ? 'Saving note…' : noteError ? noteError : noteDraft.trim() ? 'Saves automatically when you pause.' : 'Your note will save automatically as you write.'}</span>{noteError && noteDraft.trim() && <button type="button" className="note-secondary-action" onClick={() => { noteSaveAttemptKey.current = ''; void saveNote(); }} disabled={!contentId || noteSaveBusy}>Retry</button>}</div>
+              <div className="note-save-row"><span>{!canUseVideo ? 'Notes open once the transcript is ready.' : noteSaveBusy ? 'Saving note…' : noteError ? noteError : noteDraft.trim() ? 'Saves automatically when you pause.' : 'Your note will save automatically as you write.'}</span>{noteError && noteDraft.trim() && <button type="button" className="note-secondary-action" onClick={() => { noteSaveAttemptKey.current = ''; void saveNote(); }} disabled={!canUseVideo || noteSaveBusy}>Retry</button>}</div>
             </section> : null}
           <section className="notes-list"><div className="notes-list-heading"><h2>Notes</h2><span>{notes.length}</span><div className="notes-list-actions"><button className="notes-export-button" type="button" onClick={() => openExport('notes')} disabled={!notes.some((note) => note.body.trim())}><Download size={13}/>Export all</button>{!noteEditorOpen && <button className="notes-export-button" type="button" onClick={beginNewNote}><StickyNote size={13}/>New note</button>}</div></div>
             {notes.length ? [...notes].reverse().map((note) => <article className="note-card" key={note.id}><div className="note-card-heading"><button className="note-item-time" onClick={() => void jumpToNote(note)} disabled={note.start_seconds == null} title={note.start_seconds == null ? 'No timestamp saved' : `Jump to ${formatTimestamp(note.start_seconds)}`}><Play size={10} fill="currentColor"/>{note.start_seconds == null ? 'Untimed' : formatTimestamp(note.start_seconds)}</button><span className="note-saved-pill"><Check size={11}/>Saved</span></div><p className="note-card-body" dir={containsArabic(note.body) ? 'rtl' : 'ltr'} lang={containsArabic(note.body) ? 'ar' : undefined}>{note.body}</p><div className="note-card-actions"><button type="button" className="note-card-action" onClick={() => editSavedNote(note)}>Edit</button><button type="button" className="note-card-delete" aria-label="Delete note" onClick={() => void deleteNote(note.id)}><Trash2 size={13}/></button></div></article>) : !noteDraft.trim() && !aiNoteBusy && !noteEditorOpen ? <div className="notes-empty"><StickyNote size={19}/><strong>No saved notes yet</strong><span>Your completed notes will appear here.</span><button type="button" className="note-secondary-action" onClick={beginNewNote}>Create a note</button></div> : null}
           </section>
         </div>
        : <div className="chat-stage">
-          {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-head"><div className="chat-welcome-icon"><MessageCircle size={16}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span></div><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} onSelect={(question) => void sendChatMessage(question)}/> : <div className="chat-suggestions-empty">{questionSuggestionsLoading ? <span className="button-spinner"/> : <Sparkles size={14}/>}<span>{questionSuggestionsLoading ? 'Finding specific questions from the video…' : questionSuggestionsError || (askedSuggestedQuestions.size ? 'You’ve explored all the suggested questions.' : 'No question suggestions are available right now.')}</span></div>}</div>}
-          {!!chatMessages.length && <div className="chat-history chat-history-scroll" ref={chatHistoryRef}>{chatMessages.map((message, index) => <ChatMessageRow key={`${message.role}-${index}`} message={message} session={session} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/>)}{chatBusy && chatMessages[chatMessages.length - 1]?.role !== 'assistant' && <ChatThinkingRow />}{!!visibleChatQuestionSuggestions.length && <section className="chat-followups"><span>QUESTIONS FROM THIS VIDEO</span><ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!contentId || chatBusy} className="chat-followup-cards" onSelect={(question) => void sendChatMessage(question)}/></section>}</div>}
+          {!chatMessages.length && <div className="chat-welcome"><div className="chat-welcome-head"><div className="chat-welcome-icon"><MessageCircle size={16}/></div><span className="chat-kicker">YOUR VIDEO COMPANION</span></div><h2>What would you like to explore?</h2><p>Ask about an idea, example, or moment from this video.</p>{visibleChatQuestionSuggestions.length ? <ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!canUseVideo || chatBusy} onSelect={(question) => void sendChatMessage(question)}/> : <div className="chat-suggestions-empty">{questionSuggestionsLoading ? <span className="button-spinner"/> : <Sparkles size={14}/>}<span>{questionSuggestionsLoading ? 'Finding specific questions from the video…' : questionSuggestionsError || (askedSuggestedQuestions.size ? 'You’ve explored all the suggested questions.' : 'No question suggestions are available right now.')}</span></div>}</div>}
+          {!!chatMessages.length && <div className="chat-history chat-history-scroll" ref={chatHistoryRef}>{chatMessages.map((message, index) => <ChatMessageRow key={`${message.role}-${index}`} message={message} session={session} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/>)}{chatBusy && chatMessages[chatMessages.length - 1]?.role !== 'assistant' && <ChatThinkingRow />}{!!visibleChatQuestionSuggestions.length && <section className="chat-followups"><span>QUESTIONS FROM THIS VIDEO</span><ChatQuestionCards suggestions={visibleChatQuestionSuggestions} disabled={!canUseVideo || chatBusy} className="chat-followup-cards" onSelect={(question) => void sendChatMessage(question)}/></section>}</div>}
           {chatCause !== null && !!errorAction(chatCause, Boolean(session)) && <div className="chat-refusal"><UpgradeNotice error={chatCause} signedIn={Boolean(session)}/></div>}
-          <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" dir="auto" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!contentId || chatBusy}/><button aria-label="Send message" disabled={!contentId || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form>
+          <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" dir="auto" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!canUseVideo || chatBusy}/><button aria-label="Send message" disabled={!canUseVideo || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form>
         </div>}
     </section>
     <UpgradeDialog error={transcriptCause}/>

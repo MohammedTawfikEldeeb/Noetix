@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronUp, Sparkles } from 'lucide-react';
+import { Check, ChevronUp, Lock, Sparkles } from 'lucide-react';
 import { noetixWebBase } from '../../auth/services/web-app';
 import { useModelPicker } from '../hooks/useModelPicker';
 import { buildModelOptions, quotaForModel, quotaHealth, quotaShortText, selectedOptionValue } from '../utils/model-options';
 import { UsageMeter } from './UsageMeter';
-import { ModelLockBadge, ModelOptionContent } from './ModelOption';
 
 /**
  * A slim bar above the panel footer: the model in use and what is left of the allowance it
@@ -17,9 +16,11 @@ import { ModelLockBadge, ModelOptionContent } from './ModelOption';
 export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: string }) {
   const { catalog, entitlements, failed, selected, error, locked, refresh, choose, showLocked, clearLocked } = useModelPicker(apiBase, userId);
   const [open, setOpen] = useState(false);
+  const [provider, setProvider] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const options = useMemo(() => (catalog ? buildModelOptions(catalog) : []), [catalog]);
+  const providers = useMemo(() => [...new Set(options.flatMap((option) => option.provider ?? []))].sort(), [options]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -57,6 +58,10 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
   const remaining = quotaShortText(activeQuota);
   const health = activeQuota ? quotaHealth(activeQuota) : 'ok';
 
+  // Auto stays listed under every filter: it is not tied to a provider.
+  const activeProvider = providers.includes(provider) ? provider : '';
+  const shown = activeProvider ? options.filter((option) => !option.provider || option.provider === activeProvider) : options;
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape') { setOpen(false); rootRef.current?.querySelector<HTMLElement>('.model-chip')?.focus(); return; }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -89,17 +94,33 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
             <strong>AI model</strong>
             <span className="plan-pill">{entitlements?.plan.name ?? catalog.plan.name}</span>
           </div>
+          {providers.length > 1 && (
+            <div className="model-filter" role="group" aria-label="Filter by provider">
+              {['', ...providers].map((name) => (
+                <button key={name || 'all'} type="button" aria-pressed={activeProvider === name} onClick={() => setProvider(name)}>
+                  {name || 'All'}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="model-pop-list" role="radiogroup" aria-label="AI model" ref={listRef}>
-            {options.map((option, index) => {
+            {shown.map((option, index) => {
               const checked = option.value === value;
               return (
                 <div key={option.value}>
-                  {option.group && option.group !== options[index - 1]?.group && <div className="lang-select-group" dir="auto">{option.group}</div>}
+                  {option.group && option.group !== shown[index - 1]?.group && (
+                    <div className={`model-section${option.locked ? ' is-locked' : ''}`}>
+                      {option.locked && <Lock size={10} aria-hidden="true" />}
+                      <span>{option.group}</span>
+                      {option.locked && <a href={`${noetixWebBase}/pricing`} target="_blank" rel="noreferrer">Upgrade</a>}
+                    </div>
+                  )}
                   <button
                     type="button"
                     role="radio"
                     aria-checked={checked}
                     aria-disabled={option.locked || undefined}
+                    title={option.description}
                     className={`model-pop-option${checked ? ' is-selected' : ''}${option.locked ? ' is-locked' : ''}`}
                     onClick={() => {
                       if (option.locked) { showLocked(option); return; }
@@ -107,8 +128,14 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
                       else setOpen(false);
                     }}
                   >
-                    <span className="model-pop-text"><ModelOptionContent option={option} /></span>
-                    {option.locked ? <ModelLockBadge option={option} /> : checked && <Check size={14} aria-hidden="true" />}
+                    <span className="model-pop-text">
+                      <span className="model-row-title">
+                        <span className="model-row-name" dir="auto">{option.label}</span>
+                        {option.premium && <Sparkles size={10} className="model-row-premium" aria-label="Premium" />}
+                      </span>
+                      <span className="model-row-sub" dir="auto">{option.meta ?? option.description}</span>
+                    </span>
+                    {checked && <Check size={14} aria-hidden="true" />}
                   </button>
                 </div>
               );
@@ -121,7 +148,13 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
               <a href={`${noetixWebBase}/pricing`} target="_blank" rel="noreferrer" onClick={clearLocked}>See plans</a>
             </p>
           )}
-          {entitlements && <UsageMeter entitlements={entitlements} canUpgrade={catalog.models.some((model) => model.locked)} />}
+          {entitlements && (
+            // Folded away so the models, not the meters, get the height.
+            <details className="model-usage">
+              <summary><span>Your usage</span><ChevronUp size={12} aria-hidden="true" /></summary>
+              <UsageMeter entitlements={entitlements} canUpgrade={catalog.models.some((model) => model.locked)} />
+            </details>
+          )}
         </div>
       )}
     </div>
