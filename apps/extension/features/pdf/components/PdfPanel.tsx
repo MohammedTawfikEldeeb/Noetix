@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, FileText, FolderOpen, LockKeyhole, MessageCircle, Plus, RefreshCw, Send, Settings2, Sparkles, StickyNote, WandSparkles, X } from 'lucide-react';
+import { BookOpen, Check, Download, FileText, FolderOpen, Highlighter, LockKeyhole, MessageCircle, Plus, RefreshCw, Send, Settings2, Sparkles, StickyNote, WandSparkles, Trash2, Quote, X } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { openSignIn } from '../../auth/services/web-app';
@@ -13,26 +13,38 @@ import type { ChatMessageItem } from '../../chat/types/chat.types';
 import * as notesApi from '../../notes/services/notes.api';
 import type { Note } from '../../notes/types/note.types';
 import { NoteCard } from '../../notes/components/NoteCard';
+import { NoteComposer } from '../../notes/components/NoteComposer';
+import { ExportDialog } from '../../exports/components/ExportDialog';
+import type { ExportData } from '../../exports/services/export-plan';
+import type { ExportResult } from '../../exports/services/export.service';
+import type { ExportScope } from '../../exports/services/markdown-export';
 import { SummaryResponseCard } from '../../summaries/components/SummaryResponse';
+import { streamWebpageSummary } from '../../summaries/services/summary.api';
+import { followReaderSelection, publishHighlights, READER_GOTO_MESSAGE, readerUrl } from '../reader/reader-bridge';
 import { SummaryLanguageNotice } from '../../summaries/components/SummaryLanguageNotice';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
 import { UpgradeDialog } from '../../models/components/UpgradeDialog';
 import { ModelChip } from '../../models/components/ModelChip';
 import { SourceHeader } from '../../../shared/components/SourceHeader';
 import { StartState } from '../../../shared/components/StartState';
-import { PageJumpContext } from '../../../shared/components/PageCitation';
+import { PageCitation, PageJumpContext } from '../../../shared/components/PageCitation';
+import * as highlightsApi from '../../highlights/services/highlights.api';
+import type { Highlight, HighlightColor, TextAnchor } from '../../highlights/types/highlight.types';
+import { subscribeWebpageEvents } from '../../webpage/services/webpage-events';
+import { containsArabic } from '../../../shared/utils/text';
+import { PDF_OPEN_MESSAGE } from '../services/pdf-menu';
 import { errorMessage } from '../../../shared/utils/guards';
-import { getActiveTabId } from '../../../shared/utils/tabs';
-import { canonicalUrl, pdfFileName } from '../../../shared/utils/url';
+import { getActiveTab, getActiveTabId } from '../../../shared/utils/tabs';
+import { canonicalUrl, pdfFileName, readerSource } from '../../../shared/utils/url';
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
 import { hasPdfAccess, PdfAccessError, requestPdfAccess } from '../services/pdf-access';
 import type { ExtractedPdf } from '../services/pdf-extract';
 import { getPdf, savePdf, streamPdfSummary, type PdfContent } from '../services/pdf.api';
-import { GUEST_MAX_CHARS, isSmallPdf, pagedText, urlAtPage } from '../utils/pdf-text';
+import { findPageOfText, GUEST_MAX_CHARS, isSmallPdf, pagedText, urlAtPage } from '../utils/pdf-text';
 
-type Tab = 'Summary' | 'Notes' | 'Chat';
-const TABS: Tab[] = ['Summary', 'Notes', 'Chat'];
-const ICON = { Summary: FileText, Notes: StickyNote, Chat: MessageCircle };
+type Tab = 'Summary' | 'Highlights' | 'Notes' | 'Chat';
+const TABS: Tab[] = ['Summary', 'Highlights', 'Notes', 'Chat'];
+const ICON = { Summary: FileText, Highlights: Highlighter, Notes: StickyNote, Chat: MessageCircle };
 const INDEX_POLL_MS = 3_000;
 
 type Access = 'checking' | 'needed' | 'file-setting' | 'granted';
@@ -43,7 +55,9 @@ type Access = 'checking' | 'needed' | 'file-setting' | 'granted';
  * The panel reads the file itself with pdf.js (Chrome's PDF viewer exposes no page text).
  * A small PDF works exactly like a webpage. A large one is also indexed on the server, so
  * chat retrieves the passages a question needs, and answers cite pages that open the
- * viewer at that page. Highlights are not offered: the viewer has no DOM to mark.
+ * viewer at that page. Chrome's viewer can't be touched, so selecting text and painting
+ * highlights happen in the Noetix reader (`features/pdf/reader`); in Chrome's viewer a
+ * passage can still be highlighted from the right-click menu.
  */
 export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }: {
   page: { url: string; title: string };
@@ -65,10 +79,24 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
   const [summaryStage, setSummaryStage] = useState('');
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
+  /** A highlight picked before the PDF finished loading; saved once it has. */
+  const [pendingHighlight, setPendingHighlight] = useState<{ text: string; color: HighlightColor; anchor: TextAnchor | null } | null>(null);
+  /** A passage selected in the reader to summarize, once the PDF is ready. */
+  const [pendingSummary, setPendingSummary] = useState<string | null>(null);
+  const [selectionSummaries, setSelectionSummaries] = useState<PdfContent['selection_summaries']>([]);
+  /** A selected passage attached to the next question, or to the note being written. */
+  const [selectedText, setSelectedText] = useState('');
+  const [noteSource, setNoteSource] = useState('');
+  const [inReader, setInReader] = useState(false);
   const [noteComposer, setNoteComposer] = useState(false);
   const [noteBody, setNoteBody] = useState('');
   const [noteInstruction, setNoteInstruction] = useState('');
   const [noteBusy, setNoteBusy] = useState(false);
+  const [noteDrafting, setNoteDrafting] = useState(false);
+  const [noteDraftError, setNoteDraftError] = useState('');
+  const [exportScope, setExportScope] = useState<ExportScope | null>(null);
+  const [exportNotice, setExportNotice] = useState<ExportResult | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -94,6 +122,8 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
       setSummaryLanguage(saved.summary.output_language ?? 'auto');
     }
     setNotes(saved.notes);
+    setHighlights(saved.highlights);
+    setSelectionSummaries(saved.selection_summaries);
     const latest = saved.conversations[0];
     setConversationId(latest?.id ?? null);
     if (!latest) setMessages([]);
@@ -187,6 +217,98 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
     if (tab === 'Chat') chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, chatBusy, tab]);
 
+  // Picks from the right-click menu arrive through the same relay as webpage selections.
+  useEffect(() => {
+    void chrome.runtime.sendMessage({ type: PDF_OPEN_MESSAGE, url: page.url }).catch(() => undefined);
+    return subscribeWebpageEvents(page.url, {
+      onSelectionAction: (action) => {
+        const text = action.selectedText;
+        if (!text) return;
+        if (action.action === 'highlight' && action.color) {
+          setPendingHighlight({ text, color: action.color, anchor: action.anchorData?.exact ? action.anchorData : null });
+        } else if (action.action === 'summary') {
+          setTab('Summary'); setPendingSummary(text);
+        } else if (action.action === 'note') {
+          setTab('Notes'); setEditingNoteId(null); setNoteBody(''); setNoteDraftError(''); setNoteSource(text); setNoteComposer(true);
+        } else if (action.action === 'chat') {
+          setTab('Chat'); setSelectedText(text); setChatPrompt('');
+        }
+      },
+      onActivated: () => undefined,
+      onPermissionDenied: () => undefined,
+    });
+  }, [page.url]);
+
+  useEffect(() => {
+    if (!pendingHighlight) return;
+    if (!session) {
+      // The reader paints a pick at once: publishing the saved list takes a refused one off.
+      if (local) { setPendingHighlight(null); setTab('Highlights'); setAiError(signInRequiredError('Sign in to highlight PDFs; it’s free.')); void publishHighlights(page.url, []); }
+      return;
+    }
+    if (!data?.id) return;
+    setPendingHighlight(null);
+    // POST upserts by text and anchor, so picking another color for the same passage recolors it.
+    void highlightsApi.saveHighlight(apiBase, data.id, { selected_text: pendingHighlight.text, color: pendingHighlight.color, anchor_data: pendingHighlight.anchor })
+      .then((saved) => setHighlights((rows) => (rows.some((row) => row.id === saved.id) ? rows.map((row) => (row.id === saved.id ? saved : row)) : [...rows, saved])))
+      .catch((error: unknown) => { setStatus(errorMessage(error, 'Could not save highlight.')); setAiError(error); setHighlights((rows) => [...rows]); });
+  }, [pendingHighlight, session?.user.id, data?.id, local, apiBase]);
+
+  // The reader draws whatever the panel has saved.
+  useEffect(() => {
+    if (data) void publishHighlights(page.url, highlights);
+  }, [highlights, data?.id, page.url]);
+
+  useEffect(() => {
+    if (!pendingSummary || !local || (session && !data?.id) || summaryBusy) return;
+    setPendingSummary(null);
+    void summarizeSelection(pendingSummary);
+  }, [pendingSummary, local, data?.id, summaryBusy, session?.user.id]);
+
+  async function summarizeSelection(selection: string) {
+    const pendingId = `pending-${Date.now()}`;
+    setAiError(null); setSummaryBusy(true);
+    setSelectionSummaries((rows) => [{ id: pendingId, selected_text: selection, text: '' }, ...rows.filter((row) => row.selected_text !== selection)]);
+    const onDelta = (delta: string) => setSelectionSummaries((rows) => rows.map((row) => (row.id === pendingId ? { ...row, text: row.text + delta } : row)));
+    try {
+      const result = session && data
+        ? await streamWebpageSummary(apiBase, { contentId: data.id, selectionText: selection, summaryType, forceRegenerate: false, userId: session.user.id }, onDelta)
+        : await streamGuestWebpageSummary(apiBase, { title, url: viewerUrl, text: selection, selectionText: selection, summaryType }, onDelta);
+      setSelectionSummaries((rows) => rows.map((row) => (row.id === pendingId ? { ...row, id: `saved-${Date.now()}`, text: result } : row)));
+    } catch (error) {
+      setSelectionSummaries((rows) => rows.filter((row) => row.id !== pendingId));
+      setStatus(errorMessage(error, 'Could not summarize this text.')); setAiError(error);
+    } finally { setSummaryBusy(false); }
+  }
+
+  // While a new note is open, the text selected in the reader is its source passage.
+  useEffect(() => {
+    if (tab !== 'Notes' || !noteComposer || editingNoteId || !inReader) return;
+    return followReaderSelection(page.url, setNoteSource);
+  }, [tab, noteComposer, editingNoteId, inReader, page.url]);
+
+  // Whether the tab is showing the Noetix reader or Chrome's viewer.
+  useEffect(() => {
+    const check = () => void getActiveTab().then((tab) => setInReader(Boolean(readerSource(tab?.url)))).catch(() => undefined);
+    check();
+    const onUpdated = (_id: number, change: { url?: string; status?: string }) => { if (change.url || change.status === 'complete') check(); };
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    return () => chrome.tabs.onUpdated.removeListener(onUpdated);
+  }, []);
+
+  function openReader() {
+    void getActiveTabId().then((tabId) => {
+      if (tabId !== undefined) void chrome.tabs.update(tabId, { url: readerUrl(page.url) });
+    });
+  }
+
+  async function deleteHighlight(id: string) {
+    const previous = highlights;
+    setHighlights(highlights.filter((item) => item.id !== id));
+    try { await highlightsApi.deleteHighlight(apiBase, id); }
+    catch (error) { setHighlights(previous); setStatus(errorMessage(error, 'Could not remove highlight.')); }
+  }
+
   async function grantAccess() {
     const granted = await requestPdfAccess(page.url).catch(() => false);
     if (!granted) { setStatus('Access was not granted.'); return; }
@@ -196,8 +318,11 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
   }
 
   const jumpToPage = useCallback((pageNumber: number) => {
-    void getActiveTabId().then((tabId) => {
-      if (tabId !== undefined) void chrome.tabs.update(tabId, { url: urlAtPage(viewerUrl, pageNumber) });
+    void getActiveTab().then((tab) => {
+      if (tab?.id === undefined) return;
+      // The reader scrolls in place; Chrome's viewer is reopened at the page.
+      if (readerSource(tab.url)) void chrome.runtime.sendMessage({ type: READER_GOTO_MESSAGE, src: page.url, page: pageNumber }).catch(() => undefined);
+      else void chrome.tabs.update(tab.id, { url: urlAtPage(viewerUrl, pageNumber) });
     });
   }, [viewerUrl]);
 
@@ -227,27 +352,34 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
     const question = body.trim();
     if (!local || !question || chatBusy || (session && !data?.id)) return;
     if (guestTooLarge) { setAiError(signInRequiredError('Sign in to chat with long PDFs; it’s free.')); return; }
-    setMessages((rows) => [...rows, { role: 'user', body: question }]); setChatPrompt(''); setChatBusy(true); setAiError(null);
+    const passage = selectedText;
+    const sent = passage ? `Selected passage:\n> ${passage}\n\nQuestion: ${question}` : question;
+    setMessages((rows) => [...rows, { role: 'user', body: passage ? `“${passage}”\n\n${question}` : question }]); setChatPrompt(''); setSelectedText(''); setChatBusy(true); setAiError(null);
     const appendDelta = (delta: string) => setMessages((rows) => rows[rows.length - 1]?.role === 'assistant'
       ? [...rows.slice(0, -1), { role: 'assistant', body: rows[rows.length - 1]!.body + delta }]
       : [...rows, { role: 'assistant', body: delta }]);
     try {
       if (session && data) {
-        const { conversationId: resolvedId } = await chatApi.sendChatMessage(apiBase, { contentId: data.id, conversationId, body: question, userId: session.user.id }, appendDelta);
+        const { conversationId: resolvedId } = await chatApi.sendChatMessage(apiBase, { contentId: data.id, conversationId, body: sent, userId: session.user.id }, appendDelta);
         if (resolvedId) loadedConversationId.current = resolvedId;
         setConversationId(resolvedId);
       } else {
-        await streamGuestChat(apiBase, { body: question, title, history: messages, pageText: pagedText(local.pages) }, appendDelta);
+        // The question goes first so a long passage cannot push it past the guest message limit.
+        await streamGuestChat(apiBase, { body: passage ? `${question}\n\nAbout this passage:\n> ${passage.slice(0, 2_500)}` : question, title, history: messages, pageText: pagedText(local.pages) }, appendDelta);
       }
     } catch (error) {
       setStatus(errorMessage(error, 'Chat is temporarily unavailable.')); setAiError(error);
     } finally { setChatBusy(false); }
   }
 
-  function closeNoteComposer() { setNoteComposer(false); setEditingNoteId(null); setNoteBody(''); setNoteInstruction(''); }
+  function closeNoteComposer() { setNoteComposer(false); setEditingNoteId(null); setNoteBody(''); setNoteInstruction(''); setNoteSource(''); setNoteDraftError(''); }
 
-  async function saveNote(bodyOverride?: string) {
-    const body = (bodyOverride ?? noteBody).trim();
+  function startNote() { closeNoteComposer(); setNoteComposer(true); }
+
+  async function saveNote(bodyOverride?: string, sourceOverride?: string) {
+    const source = sourceOverride ?? noteSource;
+    // A new note may be just its passage: the backend needs a body, so the passage is it.
+    const body = (bodyOverride ?? noteBody).trim() || (editingNoteId ? '' : source.trim());
     if (!data?.id || !body) return;
     setNoteBusy(true);
     try {
@@ -255,7 +387,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
         const updated = await notesApi.updateNote(apiBase, editingNoteId, body);
         setNotes((rows) => rows.map((note) => (note.id === editingNoteId ? { ...note, ...updated } : note)));
       } else {
-        const created = await notesApi.createNote(apiBase, data.id, { body, source_text: null });
+        const created = await notesApi.createNote(apiBase, data.id, { body, source_text: source || null });
         setNotes((rows) => [...rows, { created_at: new Date().toISOString(), ...created }]);
       }
       closeNoteComposer();
@@ -265,13 +397,14 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
 
   async function draftNote() {
     if (!data?.id) return;
-    setNoteBusy(true); setAiError(null);
+    setNoteDraftError(''); setNoteDrafting(true); setAiError(null);
     try {
-      const draft = await notesApi.draftWebpageNote(apiBase, { contentId: data.id, instruction: noteInstruction.trim() });
-      setNoteBusy(false);
-      await saveNote(draft.body);
-    } catch (error) { setStatus(errorMessage(error, 'Could not draft this note.')); setAiError(error); }
-    finally { setNoteBusy(false); }
+      const draft = await notesApi.draftWebpageNote(apiBase, { contentId: data.id, selectedText: noteSource, instruction: noteInstruction.trim() });
+      // The passage that was drafted from stays with the note, even if the selection moved on.
+      await saveNote(draft.body, noteSource);
+    } catch (error) {
+      setNoteDraftError(errorMessage(error, 'Could not draft this note.')); setAiError(error);
+    } finally { setNoteDrafting(false); }
   }
 
   async function deleteNote(noteId: string) {
@@ -281,6 +414,13 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
     catch (error) { setNotes(previous); setStatus(errorMessage(error, 'Could not delete note.')); }
   }
 
+  /** Everything this PDF can export; lands in Noetix/PDFs/<name>/. */
+  const exportData: ExportData | null = data ? {
+    source: 'pdf', url: data.url, title, summary, transcript: [], notes, highlights,
+    selectionSummaries: selectionSummaries.filter((item) => !item.id.startsWith('pending-')),
+  } : null;
+  const openExport = (scope: ExportScope) => { setExportNotice(null); setExportScope(scope); };
+
   const origin = isLocalFile ? 'PDF · this computer' : (() => { try { return `PDF · ${new URL(page.url).hostname.replace(/^www\./, '')}`; } catch { return 'PDF'; } })();
   const indexStatus = data && data.size_class === 'large' ? data.index_status : null;
   const statusLine = status
@@ -289,14 +429,17 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
 
   return <PageJumpContext.Provider value={jumpToPage}>
     <main className="shell webpage-shell pdf-shell">
-      <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save PDFs'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
+      <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save PDFs'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
       <SourceHeader origin={origin} title={title}>
         <p>{statusLine}</p>
         {indexStatus === 'indexing' && <span className="pdf-index-pill indexing"><i className="button-spinner"/>Indexing for deep Q&amp;A…</span>}
         {indexStatus === 'ready' && <span className="pdf-index-pill ready"><Check size={11}/>Ready for deep Q&amp;A</span>}
         {indexStatus === 'failed' && <span className="pdf-index-pill failed">Search index unavailable; chat uses keyword search</span>}
         <UpgradeNotice error={aiError} signedIn={Boolean(session)}/>
+        {access === 'granted' && !inReader && <button type="button" className="pdf-open-reader" onClick={openReader}><BookOpen size={13}/>Open in Noetix reader<small>Select, highlight and ask on the page</small></button>}
       </SourceHeader>
+
+      {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
 
       {access === 'needed' && <section className="content-view webpage-content"><StartState title={<>Let Noetix <mark>read</mark> this PDF</>} action={<button type="button" className="primary-action" onClick={() => void grantAccess()}><Check size={13}/>Allow access</button>}>
         Noetix reads the PDF’s text to summarize it and answer questions about it.
@@ -310,6 +453,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
         <nav className="tabs webpage-tabs" aria-label="PDF workspace">{TABS.map((item) => { const ItemIcon = ICON[item]; return <button key={item} className={tab === item ? 'tab active' : 'tab'} onClick={() => setTab(item)}><ItemIcon size={14}/>{item}</button>; })}</nav>
         <section className="content-view webpage-content">
           {tab === 'Summary' && <div className="webpage-workspace">
+            {exportData && !summaryBusy && Boolean(summary || selectionSummaries.some((item) => item.text)) && <div className="webpage-export-row"><button type="button" className="export-open-button" onClick={() => openExport('summary')}><Download size={13}/>Export</button></div>}
             {!local && !reading && status && <StartState title={<>We couldn’t <mark>read</mark> this PDF</>} action={<button type="button" className="primary-action" onClick={() => void load()}><RefreshCw size={13}/>Try again</button>}>{status}</StartState>}
             {local && !(summary || summaryDraft) && <StartState busy={summaryBusy} title={<>Get the <mark>point</mark> of this PDF</>} action={
               <button type="button" className="primary-action summary-empty-cta" onClick={() => void runSummary(false)} disabled={summaryBusy || !ready}>
@@ -319,26 +463,55 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
             </StartState>}
             {summary && !summaryBusy && <SummaryLanguageNotice summaryLanguage={summaryLanguage} language={outputLanguage} onSummarize={() => void runSummary(false)}/>}
             {summaryBusy && summaryStage && summary && <p className="summary-language-stage" role="status">{summaryStage}</p>}
-            {(summary || summaryDraft) && <SummaryResponseCard type="page" text={(summaryBusy && summaryDraft) || summary || summaryDraft} isStreaming={summaryBusy} onRegenerate={() => void runSummary(true)}/>}
+            {(summary || summaryDraft) && <SummaryResponseCard type="page" text={(summaryBusy && summaryDraft) || summary || summaryDraft} isStreaming={summaryBusy && !selectionSummaries.some((row) => row.id.startsWith('pending-'))} onRegenerate={() => void runSummary(true)}/>}
+            {selectionSummaries.map((item) => <SummaryResponseCard key={item.id} type="selection" selectedText={item.selected_text} text={item.text} isStreaming={item.id.startsWith('pending-')} onDelete={() => setSelectionSummaries((rows) => rows.filter((row) => row.id !== item.id))}/>)}
             {!summaryBusy && Boolean(summary) && <AskAnything language={outputLanguage} sample={summary} onOpen={() => setTab('Chat')}/>}
+          </div>}
+
+          {tab === 'Highlights' && <div className="webpage-workspace">
+            {!session ? <StartState title={<>Mark what’s <mark>worth keeping</mark></>} action={<button type="button" className="primary-action" onClick={() => void openSignIn()}><LockKeyhole size={13}/>Sign in</button>}>Highlights on PDFs are saved to your account.</StartState> : <>
+              <div className="summary-heading"><h2>Highlights <small>{highlights.length}</small></h2><button type="button" className="export-open-button" disabled={!highlights.length} onClick={() => openExport('highlights')}><Download size={13}/>Export</button></div>
+              {pendingHighlight && <p className="pdf-highlight-hint" role="status">Saving your highlight…</p>}
+              {highlights.length ? <>
+                {highlights.map((item) => {
+                  const pageNumber = local ? findPageOfText(local.pages, item.selected_text) : null;
+                  return <article className={`webpage-card highlight-card ${item.color}`} key={item.id}>
+                    <span className="webpage-highlight-quote" dir={containsArabic(item.selected_text) ? 'rtl' : 'ltr'}><mark>{item.selected_text}</mark></span>
+                    {pageNumber !== null && <PageCitation label={`(p. ${pageNumber})`} page={pageNumber}/>}
+                    <button title="Remove highlight" aria-label="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button>
+                  </article>;
+                })}
+                {!inReader && <p className="pdf-highlight-hint">To see these colored on the pages, open the PDF in the Noetix reader.</p>}
+              </> : <StartState title={<>Mark what’s <mark>worth keeping</mark></>}>{inReader ? <>Select text on the page, press <strong>Highlight</strong> and pick a color.</> : <>Open the PDF in the <strong>Noetix reader</strong> and select text. In Chrome’s viewer, right-click a selection and choose <strong>Noetix → Highlight</strong>.</>}</StartState>}
+            </>}
           </div>}
 
           {tab === 'Notes' && <div className="webpage-workspace webpage-notes-workspace">
             {!session ? <StartState title={<>Keep notes on your <mark>PDFs</mark></>} action={<button type="button" className="primary-action" onClick={() => void openSignIn()}><LockKeyhole size={13}/>Sign in</button>}>Notes on PDFs are saved to your account.</StartState> : <>
               <div className="summary-heading"><h2>Notes {notes.length > 0 && <small>{notes.length}</small>}</h2>
-                {!noteComposer && <button className="note-secondary-action" onClick={() => { closeNoteComposer(); setNoteComposer(true); }} disabled={!data?.id}><Plus size={13}/><span>New note</span></button>}
+                <div className="webpage-heading-actions">
+                  <button type="button" className="export-open-button" disabled={!notes.some((note) => note.body.trim())} onClick={() => openExport('notes')}><Download size={13}/>Export</button>
+                  {!noteComposer && <button type="button" className="note-secondary-action" onClick={startNote} disabled={!data?.id}><Plus size={13}/><span>New note</span></button>}
+                </div>
               </div>
-              {noteComposer && <section className="note-composer note-composer-compact">
-                <div className="note-composer-heading"><div><h2>{editingNoteId ? 'Edit note' : 'New note'}</h2></div><button type="button" className="note-icon-btn" onClick={closeNoteComposer} title="Close" aria-label="Close"><X size={13}/></button></div>
-                {!editingNoteId && <div className="note-ai-row">
-                  <input className="note-input" value={noteInstruction} onChange={(event) => setNoteInstruction(event.target.value)} placeholder="Optional: what should the note focus on?" maxLength={1000}/>
-                  <button type="button" className="note-ai-button" onClick={() => void draftNote()} disabled={noteBusy}>{noteBusy ? <><span className="button-spinner"/>Drafting…</> : <><WandSparkles size={14}/>Draft with AI</>}</button>
-                </div>}
-                <label className="note-body-field"><span>Your note</span><textarea className="note-input" dir="auto" rows={3} value={noteBody} onChange={(event) => setNoteBody(event.target.value)} placeholder="Write your own note, or draft one with AI…" autoFocus/></label>
-                <div className="note-save-row"><span>Press save when you’re done.</span><button type="button" className="primary-action" onClick={() => void saveNote()} disabled={!noteBody.trim() || noteBusy}><Check size={13}/>{editingNoteId ? 'Update note' : 'Save note'}</button></div>
-              </section>}
-              {notes.length > 0 ? <div className="notes-list">{[...notes].reverse().map((note, index) => <NoteCard key={note.id} note={note} quote={note.source_text} index={index} onEdit={() => { setEditingNoteId(note.id); setNoteBody(note.body); setNoteComposer(true); }} onDelete={() => void deleteNote(note.id)}/>)}</div>
-                : !noteComposer && <StartState title={<>Write it in <mark>your words</mark></>}>Start a note, or let Noetix draft one from the document.</StartState>}
+              {noteComposer && <NoteComposer
+                editing={Boolean(editingNoteId)}
+                source={noteSource}
+                onRemoveSource={() => setNoteSource('')}
+                body={noteBody}
+                onBodyChange={setNoteBody}
+                instruction={noteInstruction}
+                onInstructionChange={setNoteInstruction}
+                sourceNoun="document"
+                onDraft={() => void draftNote()}
+                drafting={noteDrafting}
+                draftError={noteDraftError}
+                onSave={() => void saveNote()}
+                saving={noteBusy}
+                onClose={closeNoteComposer}
+              />}
+              {notes.length > 0 ? <div className="notes-list">{[...notes].reverse().map((note, index) => <NoteCard key={note.id} note={note} quote={note.source_text} index={index} onEdit={() => { setEditingNoteId(note.id); setNoteBody(note.body); setNoteSource(note.source_text || ''); setNoteDraftError(''); setNoteComposer(true); }} onDelete={() => void deleteNote(note.id)}/>)}</div>
+                : !noteComposer && <StartState title={<>Write it in <mark>your words</mark></>} action={<button type="button" className="primary-action" onClick={startNote} disabled={!data?.id}><Plus size={13}/><span>New note</span></button>}>{inReader ? 'Select text on the page first to attach it, or start with a blank note.' : 'Open the PDF in the Noetix reader to attach selected text, or start with a blank note.'}</StartState>}
             </>}
           </div>}
 
@@ -346,13 +519,14 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
             <div className="chat-history-scroll">
               {!messages.length && <div className="chat-start">
                 <h2>Don’t just read it.<br/>Question it.</h2>
-                <ChatStarterList items={PAGE_STARTERS} disabled={chatBusy || !ready || guestTooLarge} onSelect={(prompt) => void sendChat(prompt)}/>
+                <ChatStarterList items={PAGE_STARTERS}/>
                 <p className="chat-start-tip">{guestTooLarge ? 'Sign in to chat with long PDFs; it’s free.' : 'Answers cite pages; click one to jump there.'}</p>
               </div>}
               {messages.map((message, index) => <ChatMessageRow key={`${index}-${message.role}`} message={message} session={session}/>)}
               {chatBusy && messages[messages.length - 1]?.role !== 'assistant' && <ChatThinkingRow/>}
               <div ref={chatBottomRef}/>
             </div>
+            {selectedText && <div className="chat-attached-context"><div className="chat-attached-label"><Quote size={10}/><span>CONTEXT</span></div><span className="chat-attached-text" title={selectedText}>“{selectedText}”</span><button type="button" className="chat-attached-clear" title="Remove context" onClick={() => setSelectedText('')}><X size={12}/></button></div>}
             <form className="webpage-chat-form" onSubmit={(event) => { event.preventDefault(); void sendChat(); }}>
               <span className="chat-input-sparkle"><Sparkles size={14}/></span>
               <input aria-label="Ask about this PDF" placeholder="Ask a question about this PDF…" value={chatPrompt} onChange={(event) => setChatPrompt(event.target.value)} disabled={chatBusy || !ready}/>
@@ -362,6 +536,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
         </section>
       </>}
       <UpgradeDialog error={aiError}/>
+      {exportScope && exportData && <ExportDialog data={exportData} initialScope={exportScope} apiBase={apiBase} contentId={data?.id || null} userId={session?.user.id ?? null} onClose={() => setExportScope(null)} onExported={setExportNotice} onSignInRequired={() => { setExportScope(null); void openSignIn(); }}/>}
       <ModelChip apiBase={apiBase} userId={session?.user.id}/>
       {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void getPdf(apiBase, data.pdf_id).then((fresh) => { if (fresh) { setSummary(fresh.summary?.text ?? ''); applySaved(fresh); } }); }}/>}
     </main>

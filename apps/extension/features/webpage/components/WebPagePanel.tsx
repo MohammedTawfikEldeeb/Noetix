@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Download, FileText, Highlighter, MessageCircle, RefreshCw, Send, StickyNote, WandSparkles, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Check, Plus, ChevronDown } from 'lucide-react';
+import { Download, FileText, Highlighter, MessageCircle, RefreshCw, Send, StickyNote, WandSparkles, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { openSignIn } from '../../auth/services/web-app';
@@ -18,6 +18,7 @@ import { isSameHighlightTarget } from '../../highlights/utils/highlight.utils';
 import * as notesApi from '../../notes/services/notes.api';
 import type { Note } from '../../notes/types/note.types';
 import { NoteCard } from '../../notes/components/NoteCard';
+import { NoteComposer } from '../../notes/components/NoteComposer';
 import { SummaryResponseCard } from '../../summaries/components/SummaryResponse';
 import { streamWebpageSummary } from '../../summaries/services/summary.api';
 import { latestConversation } from '../../content/cache/content-cache.selectors';
@@ -755,54 +756,22 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
           </div>
 
           {noteComposer && (
-            <section className="note-composer note-composer-compact">
-              <div className="note-composer-heading">
-                <div><h2>{editingNoteId ? 'Edit note' : 'New note'}</h2></div>
-                <button type="button" className="note-icon-btn" onClick={closeNoteComposer} title="Close" aria-label="Close"><X size={13} /></button>
-              </div>
-
-              {noteSource && (
-                <div className="note-source-quote-box">
-                  <div className="note-source-quote-header">
-                    <Quote size={10} className="quote-icon" />
-                    <span>Selected passage</span>
-                    {!editingNoteId && (
-                      <button type="button" className="note-icon-btn note-source-remove" title="Remove passage" aria-label="Remove passage" onClick={() => setNoteSource('')}><X size={11} /></button>
-                    )}
-                  </div>
-                  <p className="note-source-quote-text" dir="auto">“{noteSource}”</p>
-                </div>
-              )}
-
-              {!editingNoteId && (
-                <>
-                  <details className="note-instruction-disclosure">
-                    <summary><span><WandSparkles size={12} />AI instruction</span><span>Optional<ChevronDown size={12} /></span></summary>
-                    <textarea value={noteInstruction} onChange={(event) => setNoteInstruction(event.target.value)} placeholder="What should the note focus on?" rows={2} maxLength={1000} />
-                  </details>
-                  <div className="note-ai-row">
-                    <span>Draft from {noteSource ? 'the selected passage' : 'this page'}</span>
-                    <button type="button" className="note-ai-button" onClick={() => void draftNoteWithAi()} disabled={noteDraftBusy}>
-                      {noteDraftBusy ? <><span className="button-spinner" />Drafting…</> : <><WandSparkles size={14} />Draft with AI</>}
-                    </button>
-                  </div>
-                </>
-              )}
-
-              <label className="note-body-field">
-                <span>Your note</span>
-                <textarea className="note-input" dir="auto" rows={3} value={noteBody} onChange={(event) => setNoteBody(event.target.value)} placeholder={editingNoteId ? 'Edit your note…' : 'Write your own note, or draft one with AI…'} autoFocus />
-              </label>
-
-              {noteDraftError && <p className="note-draft-error" role="alert">{noteDraftError}</p>}
-
-              <div className="note-save-row">
-                <span>{noteSource && !noteBody.trim() && !editingNoteId ? 'Save now to keep just the passage.' : 'Press save when you’re done.'}</span>
-                <button type="button" className="primary-action" onClick={() => void saveNote()} disabled={!(noteBody.trim() || (!editingNoteId && noteSource.trim())) || busy}>
-                  {busy ? <><span className="button-spinner" />Saving…</> : <><Check size={13} />{editingNoteId ? 'Update note' : 'Save note'}</>}
-                </button>
-              </div>
-            </section>
+            <NoteComposer
+              editing={Boolean(editingNoteId)}
+              source={noteSource}
+              onRemoveSource={() => setNoteSource('')}
+              body={noteBody}
+              onBodyChange={setNoteBody}
+              instruction={noteInstruction}
+              onInstructionChange={setNoteInstruction}
+              sourceNoun="page"
+              onDraft={() => void draftNoteWithAi()}
+              drafting={noteDraftBusy}
+              draftError={noteDraftError}
+              onSave={() => void saveNote()}
+              saving={busy}
+              onClose={closeNoteComposer}
+            />
           )}
 
           {notes.length > 0 ? (
@@ -839,7 +808,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
             <h2>{selectedText ? 'Ask about your selection' : <>Don’t just read it.<br/>Question it.</>}</h2>
             {selectedText ? <blockquote dir="auto">{selectedText}</blockquote> : (
               <>
-                <ChatStarterList items={PAGE_STARTERS} disabled={chatBusy || !canChat} onSelect={(prompt) => void sendChat(prompt)} />
+                <ChatStarterList items={PAGE_STARTERS}/>
                 <p className="chat-start-tip">To ask about one passage, select it on the page and press <strong>Ask</strong>.</p>
               </>
             )}

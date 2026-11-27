@@ -203,7 +203,12 @@
 .shell .nx-note-body { font-size: 13px; line-height: 1.7; color: var(--nx-ink); overflow-wrap: anywhere; }
 .shell .nx-note-quote ~ .nx-note-body { margin-top: 11px; padding-top: 11px; border-top: 1px dashed #d8d1c2; }
 .shell .nx-note-body p { margin: 0; white-space: pre-line; }
-.shell .nx-note-body p + p { margin-top: 8px; }
+.shell .nx-note-body > * + * { margin-top: 8px; }
+.shell .nx-note-body .nx-note-takeaway { font-weight: 650; }
+.shell .nx-note-body ul { margin-bottom: 0; padding: 0; padding-inline-start: 17px; list-style: disc; }
+.shell .nx-note-body li { padding-inline-start: 2px; }
+.shell .nx-note-body li + li { margin-top: 3px; }
+.shell .nx-note-body li::marker { color: var(--nx-faint); }
 
 .shell .nx-note-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .shell .nx-note-foot > span { font: 500 10px var(--nx-mono); color: var(--nx-faint); }

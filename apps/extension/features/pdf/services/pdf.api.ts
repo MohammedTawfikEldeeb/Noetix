@@ -3,6 +3,8 @@ import { readSseStream } from '../../../infrastructure/api/sse';
 import { authenticatedFetch } from '../../auth/services/auth.service';
 import type { ConversationSummary } from '../../chat/types/chat.types';
 import type { SavedSummary } from '../../content/services/content.api';
+import type { Highlight } from '../../highlights/types/highlight.types';
+import { toHighlight } from '../../highlights/utils/highlight.utils';
 import { withSelectedModel } from '../../models/services/model-request';
 import type { Note } from '../../notes/types/note.types';
 import type { PdfOutlineEntry } from '../utils/pdf-text';
@@ -25,7 +27,9 @@ export type PdfContent = {
   index_status: PdfIndexStatus;
   outline: PdfOutlineEntry[];
   summary: SavedSummary | null;
+  selection_summaries: { id: string; text: string; selected_text: string }[];
   notes: Note[];
+  highlights: Highlight[];
   conversations: ConversationSummary[];
 };
 
@@ -34,6 +38,8 @@ const toPdf = (content: PdfContent): PdfContent => ({
   notes: content.notes ?? [],
   conversations: content.conversations ?? [],
   outline: content.outline ?? [],
+  selection_summaries: content.selection_summaries ?? [],
+  highlights: (content.highlights ?? []).map(toHighlight),
 });
 
 /** GET /content/pdf/{pdf_id}: the saved PDF, or null when it is not in the library yet. */

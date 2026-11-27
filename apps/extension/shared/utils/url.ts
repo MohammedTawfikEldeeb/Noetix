@@ -73,8 +73,33 @@ export function pdfFileName(rawUrl: string): string {
   }
 }
 
+/** A PDF address the Noetix reader is willing to open, or null. */
+export function readerSourceParam(value: string | null | undefined): string | null {
+  try {
+    const url = new URL(value || '');
+    return ['http:', 'https:', 'file:'].includes(url.protocol) ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The PDF shown by this tab when it is the Noetix reader, else null. */
+export function readerSource(rawUrl: string | undefined): string | null {
+  try {
+    const url = new URL(rawUrl || '');
+    const ownId = (globalThis as { chrome?: { runtime?: { id?: string } } }).chrome?.runtime?.id;
+    if (url.protocol !== 'chrome-extension:' || url.pathname !== '/reader.html' || (ownId && url.hostname !== ownId)) return null;
+    return readerSourceParam(url.searchParams.get('src'));
+  } catch {
+    return null;
+  }
+}
+
 /** Classifies a tab URL for the side panel: YouTube, PDF, readable webpage, or unsupported (browser pages). */
 export function classifyPage(url: string, title: string): { url: string; title: string; type: 'youtube' | 'webpage' | 'pdf' | 'unsupported' } {
+  // The Noetix reader stands for the PDF it shows.
+  const source = readerSource(url);
+  if (source) return { url: source, title: title || pdfFileName(source), type: 'pdf' };
   try {
     const parsed = new URL(url);
     const youtube = parsed.hostname === 'youtube.com' || parsed.hostname.endsWith('.youtube.com') || parsed.hostname === 'youtu.be';

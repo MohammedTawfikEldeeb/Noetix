@@ -2,13 +2,12 @@ import { useState, type CSSProperties } from 'react';
 import { Check, Copy, PenLine, Play, Trash2 } from 'lucide-react';
 import { renderInlineMarkdown } from '../../summaries/utils/summary-parser';
 import { containsArabic } from '../../../shared/utils/text';
+import { isTakeawayNote, looksDrafted, noteBlocks } from '../utils/note-shape';
 import type { Note } from '../types/note.types';
 
 /** Past this a quoted passage is folded. */
 const LONG_QUOTE_CHARS = 170;
 const LONG_PASSAGE_CHARS = 420;
-
-const looksDrafted = (body: string) => body.includes('**Main idea:**') || body.includes('**Useful detail:**') || /^\*\*.*?\*\*/.test(body);
 
 const savedOn = (iso: string | undefined): string | null => {
   const date = iso ? new Date(iso) : null;
@@ -73,8 +72,14 @@ export function NoteCard({ note, quote, moment, index = 0, onEdit, onDelete }: {
 
       {!isPassage && (
         <div className="nx-note-body" dir={direction}>
-          {note.body.split(/\n\s*\n/).filter((block) => block.trim()).map((block, position) => (
-            <p key={position}>{renderInlineMarkdown(block.trim(), `note-${note.id}-${position}`)}</p>
+          {noteBlocks(note.body).map((block, position) => block.type === 'list' ? (
+            <ul key={position}>
+              {block.items.map((item, row) => <li key={row}>{renderInlineMarkdown(item, `note-${note.id}-${position}-${row}`)}</li>)}
+            </ul>
+          ) : (
+            <p key={position} className={position === 0 && isTakeawayNote(note.body) ? 'nx-note-takeaway' : undefined}>
+              {renderInlineMarkdown(block.text, `note-${note.id}-${position}`)}
+            </p>
           ))}
         </div>
       )}

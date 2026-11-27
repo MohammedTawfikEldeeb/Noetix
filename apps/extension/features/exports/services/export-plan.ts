@@ -22,7 +22,7 @@ import {
  */
 
 export const EXPORT_ROOT = 'Noetix';
-export const SECTION_FOR: Record<ExportSourceType, string> = { youtube: 'YouTube', webpage: 'Web Pages' };
+export const SECTION_FOR: Record<ExportSourceType, string> = { youtube: 'YouTube', webpage: 'Web Pages', pdf: 'PDFs' };
 export const KIND_TITLE: Record<ExportKind, string> = { summary: 'Summary', transcript: 'Transcript', notes: 'Notes', highlights: 'Highlights' };
 const MAX_NAME_LENGTH = 120;
 
@@ -90,7 +90,7 @@ export function sanitizeExportName(name: string, fallback: string): string {
 /** Default item name: the video title (without " - YouTube") or the page title. */
 export function defaultExportName(data: Pick<ExportData, 'source' | 'title'>): string {
   const title = data.source === 'youtube' ? displayVideoTitle(data.title) : data.title;
-  return sanitizeExportName(title, data.source === 'youtube' ? 'YouTube video' : 'Web page');
+  return sanitizeExportName(title, { youtube: 'YouTube video', webpage: 'Web page', pdf: 'PDF document' }[data.source]);
 }
 
 export function exportFolder(source: ExportSourceType, name: string): string[] {

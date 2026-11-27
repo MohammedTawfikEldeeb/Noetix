@@ -10,11 +10,12 @@ import {
   writePreferencesSnapshot,
 } from '../features/preferences/services/preferences.storage';
 import type { NotionConnectionInfo } from '../features/preferences/types/preferences.types';
+import { registerPdfHighlightMenu } from '../features/pdf/services/pdf-menu';
 import { GuestPageStore } from '../features/webpage/guest/guest-page.store';
 import { createRuntimeRouter } from '../infrastructure/messaging/runtime-messaging';
 import { isRecord } from '../shared/utils/guards';
 import { sha256 } from '../shared/utils/text';
-import { canonicalUrl, isPdfUrl, isWebPage, youtubeVideoId } from '../shared/utils/url';
+import { canonicalUrl, isPdfUrl, isWebPage, readerSource, youtubeVideoId } from '../shared/utils/url';
 
 const USER_ID = /^[0-9a-f-]{36}$/i;
 const newActionId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -22,7 +23,8 @@ const newActionId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
 /** Identity of what the panel is showing: a YouTube video, or a canonical URL (no hash/tracking params). */
 const viewKey = (raw: string) => {
   const videoId = youtubeVideoId(raw);
-  return videoId ? `youtube:${videoId}` : canonicalUrl(raw);
+  // Switching a PDF between Chrome's viewer and the Noetix reader is the same view.
+  return videoId ? `youtube:${videoId}` : canonicalUrl(readerSource(raw) ?? raw);
 };
 const isSameView = (a?: string, b?: string) => Boolean(a && b) && viewKey(a!) === viewKey(b!);
 
@@ -184,6 +186,10 @@ export default defineBackground(() => {
     return true;
   });
 
+  registerPdfHighlightMenu((tab) => {
+    void chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: tab.url } satisfies OpenedFor });
+  });
+
   chrome.runtime.onInstalled.addListener(() => {
     void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
     // Migrates legacy caches and removes orphaned cache keys once per install/update.
@@ -198,7 +204,9 @@ export default defineBackground(() => {
       try {
         const url = new URL(tab.url);
         const youtube = url.hostname === 'youtube.com' || url.hostname.endsWith('.youtube.com') || url.hostname === 'youtu.be';
-        if (url.protocol === 'http:' || url.protocol === 'https:' || (url.protocol === 'file:' && isPdfUrl(url.href))) {
+        if (readerSource(url.href)) {
+          void chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: url.href } satisfies OpenedFor });
+        } else if (url.protocol === 'http:' || url.protocol === 'https:' || (url.protocol === 'file:' && isPdfUrl(url.href))) {
           void chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: url.href } satisfies OpenedFor });
           if (!youtube) {
             pageUrl = url;

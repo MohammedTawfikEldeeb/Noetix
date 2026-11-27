@@ -9,7 +9,7 @@ import { toHighlight } from '../utils/highlight.utils';
  * persist — there is no PATCH endpoint).
  *
  * The backend currently rejects highlights on YouTube content (400), so these
- * are used for webpages.
+ * are used for webpages and PDFs.
  */
 
 /** POST /content/{content_id}/highlights */

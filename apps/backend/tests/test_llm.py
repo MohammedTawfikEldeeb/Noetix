@@ -744,5 +744,7 @@ async def test_webpage_note_prompt_uses_page_language_and_plain_text():
     result = await draft_webpage_note("Line1\nLine2", "Body text", "", llm=CaptureLLM())
     assert result == "Plain note"
     assert "without Markdown markers" in seen[0][0]["content"]
+    assert "one takeaway sentence" in seen[0][0]["content"]
+    assert "main idea and one useful detail" not in seen[0][1]["content"]
     assert "page's dominant language" in seen[0][0]["content"]
     assert "Page: Line1 Line2" in seen[0][1]["content"]

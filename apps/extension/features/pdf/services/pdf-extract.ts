@@ -33,7 +33,8 @@ async function readLocalFile(url: string): Promise<ArrayBuffer> {
   });
 }
 
-async function downloadBytes(rawUrl: string): Promise<ArrayBuffer> {
+/** The PDF's bytes, from the web or from this computer. */
+export async function readPdfBytes(rawUrl: string): Promise<ArrayBuffer> {
   const url = new URL(rawUrl);
   url.hash = '';
   if (url.protocol === 'file:') {
@@ -75,7 +76,7 @@ async function resolveOutline(document: PdfDocument): Promise<PdfOutlineEntry[]>
 
 /** Downloads (or reads) the PDF and extracts its text page by page. */
 export async function extractPdf(rawUrl: string, onProgress?: (done: number, total: number) => void): Promise<ExtractedPdf> {
-  const bytes = await downloadBytes(rawUrl);
+  const bytes = await readPdfBytes(rawUrl);
   if (bytes.byteLength > MAX_PDF_BYTES) throw new PdfReadError('This PDF is larger than 150 MB.');
   const fileSha256 = await sha256Hex(bytes);
   // pdf.js takes ownership of the buffer it is given, so hashing happens first.

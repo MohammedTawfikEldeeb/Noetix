@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
-from app.db.models import ContentItem, Note, UserPreference
+from app.db.models import ContentItem, Note, Summary, UserPreference
 from app.db.session import get_user_session
 from app.schemas.library import NoteCreate, NoteDraftCreate, NoteUpdate, WebPageNoteDraftCreate
 from app.services.billing.metering import authorize_ai_call, requested_model_header
@@ -139,6 +139,13 @@ async def draft_webpage_note_route(
             raise HTTPException(status_code=409, detail="Reload this page before drafting a note.")
         selected_text = request.selected_text.strip() if request.selected_text else ""
         source_text = selected_text or plain_text(page.extracted_text)[:12_000]
+        if not selected_text and content.source_type == "pdf":
+            # The first 12k characters of a book are its front matter; its saved summary covers it all.
+            overview = await db.scalar(select(Summary.summary_text).where(
+                Summary.user_id == user.id, Summary.content_id == content.id, Summary.scope == "page",
+                Summary.source_hash == page.text_sha256,
+            ).order_by(Summary.created_at.desc()).limit(1))
+            source_text = overview[:12_000] if overview else source_text
         preference = await db.get(UserPreference, user.id)
         language = preference.language if preference else None
     llm = await authorize_ai_call(user.id, "note_draft", requested_model=requested_model)

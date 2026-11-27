@@ -177,7 +177,7 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
       <div className="export-dialog" role="dialog" aria-modal="true" aria-labelledby={`${nameId}-title`} ref={dialogRef}>
         <div className="export-dialog-header">
           <div>
-            <span className="export-dialog-kicker">{data.source === 'youtube' ? 'YOUTUBE' : 'WEB PAGE'}</span>
+            <span className="export-dialog-kicker">{{ youtube: 'YOUTUBE', webpage: 'WEB PAGE', pdf: 'PDF' }[data.source]}</span>
             <h2 id={`${nameId}-title`}>Export</h2>
           </div>
           <button type="button" className="settings-close-button" onClick={onClose} disabled={busy} aria-label="Close export">
@@ -244,7 +244,7 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
           </fieldset>
 
           <div className="export-field">
-            <label htmlFor={nameId}>{data.source === 'youtube' ? 'Video name' : 'Page name'}</label>
+            <label htmlFor={nameId}>{{ youtube: 'Video name', webpage: 'Page name', pdf: 'Document name' }[data.source]}</label>
             <input
               id={nameId}
               className="export-name-input"

@@ -4,6 +4,7 @@ import { parseResourceKey } from '../features/content/types/content.types';
 import {
   citationPage,
   estimateTokens,
+  findPageOfText,
   flattenOutline,
   isSmallPdf,
   pagedText,
@@ -78,5 +79,22 @@ describe('PDF text', () => {
   it('opens the viewer at a page, replacing any previous page', () => {
     expect(urlAtPage('https://example.com/a.pdf#page=2', 9)).toBe('https://example.com/a.pdf#page=9');
     expect(urlAtPage('file:///C:/b.pdf', 3)).toBe('file:///C:/b.pdf#page=3');
+  });
+});
+
+describe('PDF highlights', () => {
+  const pages = ['Introduction to the book.', 'Retrieval augmented gen-\neration combines a retriever\nwith a generator.', 'The final chapter closes the discussion with open questions.'];
+
+  it('finds the page of a selection despite line breaks and hyphenation', () => {
+    expect(findPageOfText(pages, 'augmented generation combines a retriever with a')).toBe(2);
+  });
+
+  it('finds a passage that runs onto the next page by its opening', () => {
+    expect(findPageOfText(pages, 'The final chapter closes the discussion with open questions. And then text from a following page')).toBe(3);
+  });
+
+  it('says nothing when the text is not found', () => {
+    expect(findPageOfText(pages, 'quantum chromodynamics')).toBeNull();
+    expect(findPageOfText(pages, '   ')).toBeNull();
   });
 });

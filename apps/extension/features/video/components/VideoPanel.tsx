@@ -1000,7 +1000,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
        : <div className="chat-stage">
           {!chatMessages.length && <div className="chat-history-scroll"><div className="chat-start">
             <h2>Don’t just watch it.<br/>Question it.</h2>
-            <ChatStarterList items={VIDEO_STARTERS} disabled={!canUseVideo || chatBusy} onSelect={(prompt) => void sendChatMessage(prompt)}/>
+            <ChatStarterList items={VIDEO_STARTERS}/>
           </div></div>}
           {!!chatMessages.length && <div className="chat-history chat-history-scroll" ref={chatHistoryRef}>{chatMessages.map((message, index) => <ChatMessageRow key={`${message.role}-${index}`} message={message} session={session} onTimestamp={(seconds) => void jumpToTimestamp(seconds)}/>)}{chatBusy && chatMessages[chatMessages.length - 1]?.role !== 'assistant' && <ChatThinkingRow />}</div>}
           {chatCause !== null && !!errorAction(chatCause, Boolean(session)) && <div className="chat-refusal"><UpgradeNotice error={chatCause} signedIn={Boolean(session)}/></div>}

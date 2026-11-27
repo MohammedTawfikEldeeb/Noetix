@@ -60,6 +60,25 @@ export function flattenOutline(nodes: readonly RawOutlineNode[], depth = 0, out:
   return out.slice(0, 2_000);
 }
 
+/** Compares text as the reader sees it: no spacing, hyphenation, ligature or case differences. */
+const searchable = (text: string) => text.normalize('NFKC').replace(/[\s\u00ad-]+/g, '').toLowerCase();
+
+/**
+ * The 1-based page a selected passage comes from, or null. The viewer gives the extension
+ * only the selected text, so the page is found by searching for it; a passage running onto
+ * the next page is found by its opening.
+ */
+export function findPageOfText(pages: readonly string[], selected: string): number | null {
+  const wanted = searchable(selected);
+  if (!wanted) return null;
+  const haystacks = pages.map(searchable);
+  for (const needle of [wanted, wanted.slice(0, 40)]) {
+    const index = haystacks.findIndex((page) => page.includes(needle));
+    if (index >= 0) return index + 1;
+  }
+  return null;
+}
+
 /** `(p. 12)`, `(pp. 12–14)`, `(p. 3, 7)`: the citation forms the backend prompts ask for. */
 export const PAGE_CITATION = /\((?:pp?|ص)\.?\s?\d{1,4}(?:\s?[–-]\s?\d{1,4})?(?:\s?[,،]\s?\d{1,4})*\)/;
 

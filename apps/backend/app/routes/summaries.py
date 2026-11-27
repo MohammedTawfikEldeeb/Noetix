@@ -85,13 +85,17 @@ async def create_webpage_summary_stream(
     user: AuthenticatedUser = Depends(get_current_user),
     requested_model: str | None = Depends(requested_model_header),
 ):
+    # A selected passage is summarised the same way wherever it was selected, so this route
+    # also takes selections from PDFs. Whole PDFs go through /summaries/pdf/stream.
+    source_types = ("webpage", "pdf") if request.selection_text else ("webpage",)
     async with get_user_session(user.id) as session:
         content = await session.scalar(select(ContentItem).where(
-            ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage",
+            ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type.in_(source_types),
         ))
         if content is None:
             raise HTTPException(status_code=404, detail="Webpage is not in your library.")
-        page_content = await session.scalar(select(WebPageContent).where(WebPageContent.content_id == content.id, WebPageContent.user_id == user.id))
+        body_model = PdfContent if content.source_type == "pdf" else WebPageContent
+        page_content = await session.scalar(select(body_model).where(body_model.content_id == content.id, body_model.user_id == user.id))
         if page_content is None:
             raise HTTPException(status_code=409, detail="Reload the webpage text before summarizing it.")
         preference = await session.get(UserPreference, user.id)
@@ -161,7 +165,7 @@ async def create_webpage_summary_stream(
                 # Row lock serialises concurrent saves (two selections summarised at once), so
                 # both cannot compute the same next version and collide on the unique key.
                 owned = await session.scalar(select(ContentItem.id).where(
-                    ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type == "webpage",
+                    ContentItem.id == request.content_id, ContentItem.user_id == user.id, ContentItem.source_type.in_(source_types),
                 ).with_for_update())
                 if owned is None:
                     yield sse_event({"type": "error", **error_payload("CONTENT_REMOVED", "Webpage is no longer in your library.", False)["error"]})

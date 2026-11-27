@@ -11,7 +11,7 @@ import type { Segment } from '../../transcripts/types/transcript.types';
 export type ExportDestination = 'notion' | 'obsidian' | 'markdown' | 'txt';
 export type ExportKind = 'summary' | 'transcript' | 'notes' | 'highlights';
 export type ExportScope = ExportKind | 'all';
-export type ExportSourceType = 'youtube' | 'webpage';
+export type ExportSourceType = 'youtube' | 'webpage' | 'pdf';
 
 export const EXPORT_DESTINATIONS: readonly ExportDestination[] = ['notion', 'obsidian', 'markdown', 'txt'];
 
@@ -123,8 +123,11 @@ export function highlightsBody(input: { highlights: readonly Highlight[] }): str
 
 /** YAML front matter + source link for Markdown/Obsidian files. */
 export function withFrontMatter(input: { source: ExportSourceType; url: string; title: string; contentType: ExportScope; body: string }): string {
-  const sourceTag = input.source === 'youtube' ? 'youtube' : 'webpage';
-  const sourceLabel = input.source === 'youtube' ? `[Watch on YouTube](${input.url})` : `[Open the page](${input.url})`;
+  const sourceTag = input.source;
+  // A PDF from this computer has no address anyone could open: only its name is kept.
+  const sourceLabel = input.source === 'youtube' ? `[Watch on YouTube](${input.url})`
+    : input.source === 'webpage' ? `[Open the page](${input.url})`
+      : input.url.startsWith('file:') ? 'PDF file on this computer' : `[Open the PDF](${input.url})`;
   return `---\ntitle: ${JSON.stringify(input.title)}\ntags:\n  - ${sourceTag}\n  - noetix\ncontent_type: ${input.contentType}\nsource_url: ${JSON.stringify(input.url)}\n---\n\n> [!info] Source\n> ${sourceLabel}\n\n${input.body}\n`;
 }
 

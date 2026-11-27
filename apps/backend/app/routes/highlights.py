@@ -33,8 +33,8 @@ async def create_highlight(
     content_item = await db.scalar(select(ContentItem).where(ContentItem.id == content_id, ContentItem.user_id == user.id))
     if content_item is None:
         raise HTTPException(status_code=404, detail="Content is not in your library.")
-    if content_item.source_type != "webpage":
-        raise HTTPException(status_code=400, detail="Highlights are only supported for web pages.")
+    if content_item.source_type not in ("webpage", "pdf"):
+        raise HTTPException(status_code=400, detail="Highlights are only supported for web pages and PDFs.")
     selected_text = request.selected_text
     if hasattr(db, "execute"):
         await db.execute(

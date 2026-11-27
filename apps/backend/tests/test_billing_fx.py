@@ -1,3 +1,4 @@
+import asyncio
 from decimal import Decimal
 
 import httpx
@@ -70,6 +71,8 @@ async def test_a_feed_outage_falls_back_to_the_last_stored_rate(monkeypatch):
     writes = stub_storage(monkeypatch, stored=Decimal("59.18"))
 
     assert await fx.egp_per_usd() == Decimal("59.18")
+    await fx._cache.refreshing
+    assert await fx.egp_per_usd() == Decimal("59.18")
     assert writes == []
 
 
@@ -88,8 +91,46 @@ async def test_a_failed_refresh_keeps_the_rate_already_in_memory(monkeypatch):
         httpx.Response(500),
     ])
     monkeypatch.setattr(fx, "shared_client", feed(lambda request: next(responses)))
-    stub_storage(monkeypatch, stored=Decimal("1"))
+    stub_storage(monkeypatch, stored=None)
 
     assert await fx.egp_per_usd() == Decimal("60")
     fx._cache.next_refresh = 0.0
     assert await fx.egp_per_usd() == Decimal("60")
+    await fx._cache.refreshing
+    assert await fx.egp_per_usd() == Decimal("60")
+
+
+@pytest.mark.asyncio
+async def test_a_slow_feed_never_delays_a_page_once_a_rate_is_stored(monkeypatch):
+    release = asyncio.Event()
+
+    async def slow_fetch():
+        await release.wait()
+        return Decimal("62.0000")
+
+    monkeypatch.setattr(fx, "_fetch_live_rate", slow_fetch)
+    writes = stub_storage(monkeypatch, stored=Decimal("59.18"))
+
+    # Answers at once with the stored rate while the feed is still hanging.
+    assert await asyncio.wait_for(fx.egp_per_usd(), 1) == Decimal("59.18")
+    release.set()
+    await fx._cache.refreshing
+    assert await fx.egp_per_usd() == Decimal("62.0000")
+    assert writes == [Decimal("62.0000")]
+
+
+@pytest.mark.asyncio
+async def test_with_no_rate_at_all_a_dead_feed_is_not_retried_on_every_request(monkeypatch):
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(503)
+
+    monkeypatch.setattr(fx, "shared_client", feed(handler))
+    stub_storage(monkeypatch, stored=None)
+
+    assert await fx.egp_per_usd() is None
+    assert await fx.egp_per_usd() is None
+    assert len(calls) == 1
+
