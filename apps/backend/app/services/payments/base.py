@@ -38,6 +38,12 @@ class CheckoutRequest:
     user_id: uuid.UUID
     plan_id: str
     success_url: str
+    currency: str = "USD"
+    plan_name: str | None = None
+    amount_minor: int | None = None
+    customer_email: str | None = None
+    customer_name: str | None = None
+    customer_phone: str | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +60,7 @@ class WebhookDelivery:
     id: str
     type: str
     payload: dict[str, Any]
+    object_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -66,10 +73,13 @@ class ResolvedEvent:
 
 class PaymentProvider(Protocol):
     name: str
+    supports_reconciliation: bool
 
     async def create_checkout(self, request: CheckoutRequest) -> CheckoutSession: ...
 
-    def verify_webhook(self, body: bytes, headers: Mapping[str, str]) -> WebhookDelivery:
+    def verify_webhook(
+        self, body: bytes, headers: Mapping[str, str], query_params: Mapping[str, str] = ...
+    ) -> WebhookDelivery:
         """Authenticate and parse. Raises InvalidWebhookError."""
         ...
 

@@ -1,3 +1,4 @@
+from decimal import Decimal
 import base64
 import json
 from contextlib import asynccontextmanager
@@ -12,11 +13,19 @@ from app.auth.security import AuthenticatedUser, get_current_user
 from app.db.models import Subscription
 from app.main import app
 from tests.billing_factories import catalog as make_catalog, plan
-from app.services.payments.base import PaymentError
+from app.services.billing.subscriptions import EventType, SubscriptionEvent
+from app.services.payments.base import PaymentError, ResolvedEvent
+from app.services.payments.paymob.provider import PaymobProvider
+from app.services.payments.paymob.webhook import compute_hmac
+from app.services.payments.webhooks import stale_reason, superseded_subscription
 from app.services.payments.whop.provider import WhopProvider
 from app.services.payments.whop.webhook import sign
 
-USER = AuthenticatedUser(id=uuid4(), claims={}, access_token="t")
+USER = AuthenticatedUser(
+    id=uuid4(),
+    claims={"email": "buyer@example.com", "user_metadata": {"full_name": "Sara Ali"}},
+    access_token="t",
+)
 SECRET_RAW = b"a-32-byte-long-signing-key-12345"
 SECRET = "ws_" + base64.b64encode(SECRET_RAW).decode()
 VARIANTS = {"starter": "plan_starter", "pro": "plan_pro"}
@@ -240,8 +249,10 @@ def test_the_webhook_route_answers_503_when_the_secret_is_missing_and_404_style_
     use(monkeypatch, Whop(webhook_secret=""))
     raw, headers = signed(EVENT)
     assert client.post("/api/v1/billing/webhooks/whop", content=raw, headers=headers).status_code == 503
+    use(monkeypatch, Paymob(hmac_secret=""))
+    assert client.post("/api/v1/billing/webhooks/paymob", content=raw).status_code == 503
     monkeypatch.undo()
-    assert TestClient(app).post("/api/v1/billing/webhooks/paymob", content=raw, headers=headers).status_code == 503
+    assert TestClient(app).post("/api/v1/billing/webhooks/nonesuch", content=raw, headers=headers).status_code == 503
 
 
 def test_the_provider_registry_refuses_names_it_does_not_know():
@@ -272,3 +283,246 @@ async def test_a_rejected_cancellation_is_an_error():
     provider = WhopProvider(api_key="k", transport=httpx.MockTransport(lambda _r: httpx.Response(409, json={})))
     with pytest.raises(PaymentError):
         await provider.cancel_subscription("mem_1")
+
+
+class Paymob:
+    """A PaymobProvider wired to a fake Paymob Intention API."""
+
+    def __init__(self, reply=None, status=201, **config):
+        self.requests: list[httpx.Request] = []
+        self.reply = reply if reply is not None else {"client_secret": "egy_csk_test_123"}
+        self.status = status
+        defaults = dict(
+            secret_key="egy_sk_test_secret",
+            public_key="egy_pk_test_public",
+            hmac_secret="paymob-hmac-secret",
+            integration_ids=[4851234, 4851235],
+            api_base="https://accept.paymob.com",
+            api_public_base_url="https://api.noetix.app",
+        )
+        self.provider = PaymobProvider(**{**defaults, **config}, transport=httpx.MockTransport(self.handle))
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        return httpx.Response(self.status, json=self.reply)
+
+
+def test_egp_checkout_creates_paymob_intention_and_returns_unified_checkout_url(client, monkeypatch):
+    paymob = use(monkeypatch, Paymob())
+
+    async def fake_rate():
+        return Decimal("50.0")
+
+    monkeypatch.setattr("app.routes.payments.egp_per_usd", fake_rate)
+    response = client.post("/api/v1/billing/checkout", json={"plan_id": "pro", "currency": "EGP"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider"] == "paymob" and body["plan_id"] == "pro"
+    assert body["checkout_url"] == "https://accept.paymob.com/unifiedcheckout/?publicKey=egy_pk_test_public&clientSecret=egy_csk_test_123"
+
+    request = paymob.requests[0]
+    assert request.url.path == "/v1/intention/"
+    assert request.headers["authorization"] == "Token egy_sk_test_secret"
+    sent = json.loads(request.content)
+    # $15 * 50.0 = 750 -> rounded up to pound ending in 9 = 759 EGP -> 75900 piasters
+    assert sent["amount"] == 75900 and sent["currency"] == "EGP"
+    assert sent["payment_methods"] == [4851234, 4851235]
+    assert sent["extras"] == {"noetix_user_id": str(USER.id), "noetix_plan_id": "pro", "expected_amount_cents": 75900}
+    assert sent["billing_data"]["email"] == "buyer@example.com"
+    assert sent["billing_data"]["first_name"] == "Sara" and sent["billing_data"]["last_name"] == "Ali"
+    assert sent["notification_url"] == "https://api.noetix.app/api/v1/billing/webhooks/paymob"
+    assert sent["redirection_url"].endswith("/account/billing?checkout=success&plan=pro")
+
+
+def test_egp_checkout_returns_503_when_fx_rate_is_unavailable(client, monkeypatch):
+    paymob = use(monkeypatch, Paymob())
+
+    async def no_rate():
+        return None
+
+    monkeypatch.setattr("app.routes.payments.egp_per_usd", no_rate)
+    response = client.post("/api/v1/billing/checkout", json={"plan_id": "pro", "currency": "EGP"})
+    assert (response.status_code, response.json()["error"]["code"]) == (503, "fx_rate_unavailable")
+    assert paymob.requests == []
+
+
+def test_egp_checkout_returns_503_when_paymob_is_not_configured(client, monkeypatch):
+    use(monkeypatch, Paymob(secret_key="", public_key="", integration_ids=[]))
+
+    async def fake_rate():
+        return Decimal("50.0")
+
+    monkeypatch.setattr("app.routes.payments.egp_per_usd", fake_rate)
+    response = client.post("/api/v1/billing/checkout", json={"plan_id": "pro", "currency": "EGP"})
+    assert (response.status_code, response.json()["error"]["code"]) == (503, "payments_not_configured")
+
+
+def test_paymob_pass_holder_can_switch_to_cheaper_plan_without_downgrade_conflict(client, monkeypatch):
+    paymob = use(monkeypatch, Paymob())
+    client.state.update(plan_id="pro", cancel_at_period_end=True)
+
+    async def fake_rate():
+        return Decimal("50.0")
+
+    monkeypatch.setattr("app.routes.payments.egp_per_usd", fake_rate)
+    response = client.post("/api/v1/billing/checkout", json={"plan_id": "starter", "currency": "EGP"})
+    assert response.status_code == 200
+    assert len(paymob.requests) == 1
+
+
+def test_paymob_webhook_route_verifies_hmac_and_rejects_bad_signatures(client, monkeypatch):
+    use(monkeypatch, Paymob())
+    seen = []
+
+    async def process(provider, delivery, now):
+        seen.append((provider.name, delivery.id, delivery.type, delivery.object_id))
+        return "applied"
+
+    monkeypatch.setattr("app.routes.payments.process_webhook", process)
+    payload = {
+        "type": "TRANSACTION",
+        "obj": {
+            "id": 778899,
+            "pending": False,
+            "amount_cents": 75900,
+            "success": True,
+            "is_auth": False,
+            "is_capture": False,
+            "is_standalone_payment": True,
+            "is_voided": False,
+            "is_refunded": False,
+            "is_3d_secure": True,
+            "integration_id": 4851234,
+            "has_parent_transaction": False,
+            "created_at": "2026-12-01T10:00:00Z",
+            "currency": "EGP",
+            "error_occured": False,
+            "owner": 1001,
+            "order": {"id": 9900},
+            "source_data": {"pan": "1234", "sub_type": "MasterCard", "type": "card"},
+        },
+    }
+    hmac_sig = compute_hmac(payload["obj"], "paymob-hmac-secret")
+    raw = json.dumps(payload).encode()
+
+    ok = client.post(f"/api/v1/billing/webhooks/paymob?hmac={hmac_sig}", content=raw)
+    assert (ok.status_code, ok.json()) == (200, {"status": "applied"})
+    assert seen == [("paymob", "txn:778899:paid", "transaction.paid", "778899")]
+
+    bad = client.post("/api/v1/billing/webhooks/paymob?hmac=deadbeef", content=raw)
+    assert bad.status_code == 401
+
+
+def test_cross_provider_superseding_cancels_whop_when_buying_paymob_and_protects_staleness():
+    now = datetime(2026, 12, 10, tzinfo=timezone.utc)
+    whop_sub = Subscription(
+        user_id=USER.id,
+        plan_id="starter",
+        status="active",
+        cancel_at_period_end=False,
+        provider="whop",
+        provider_subscription_id="mem_whop_1",
+        current_period_start=now - timedelta(days=5),
+        current_period_end=now + timedelta(days=25),
+    )
+    paymob_event = ResolvedEvent(
+        SubscriptionEvent(
+            EventType.CREATED,
+            plan_id="pro",
+            period_start=now,
+            period_end=now + timedelta(days=30),
+            provider="paymob",
+            provider_subscription_id="txn_999",
+            cancel_at_period_end=True,
+        ),
+        USER.id,
+    )
+    assert superseded_subscription(whop_sub, "paymob", paymob_event, now) == ("whop", "mem_whop_1")
+
+    # Non-renewing Paymob pass does not need cancellation when replaced later.
+    paymob_sub = Subscription(
+        user_id=USER.id,
+        plan_id="pro",
+        status="active",
+        cancel_at_period_end=True,
+        provider="paymob",
+        provider_subscription_id="txn_999",
+        current_period_start=now,
+        current_period_end=now + timedelta(days=30),
+    )
+    whop_event = ResolvedEvent(
+        SubscriptionEvent(
+            EventType.CREATED,
+            plan_id="ultimate",
+            period_start=now + timedelta(days=2),
+            period_end=now + timedelta(days=32),
+            provider="whop",
+            provider_subscription_id="mem_whop_2",
+        ),
+        USER.id,
+    )
+    assert superseded_subscription(paymob_sub, "whop", whop_event, now + timedelta(days=2)) is None
+
+    # A late expiry from old Whop membership cannot expire a newer Paymob pass.
+    late_whop_expiry = ResolvedEvent(
+        SubscriptionEvent(EventType.EXPIRED, provider="whop", provider_subscription_id="mem_whop_1"),
+        USER.id,
+    )
+    assert stale_reason(paymob_sub, late_whop_expiry) is not None
+
+
+def test_billing_me_exposes_auto_renew_false_for_paymob_pass_and_true_for_whop(monkeypatch):
+    @asynccontextmanager
+    async def session_ctx(_user_id):
+        yield db
+
+    class BillingFakeDb:
+        def __init__(self, sub):
+            self.sub = sub
+
+        async def get(self, model_class, key, **_):
+            return self.sub if model_class is Subscription else None
+
+    async def fake_catalog(_session):
+        return CATALOG
+
+    async def fake_rate():
+        return Decimal("50.0")
+
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr("app.routes.billing.get_user_session", session_ctx)
+    monkeypatch.setattr("app.routes.billing.catalog_cache.get", fake_catalog)
+    monkeypatch.setattr("app.routes.billing.egp_per_usd", fake_rate)
+    app.dependency_overrides[get_current_user] = lambda: USER
+    try:
+        db = BillingFakeDb(
+            Subscription(
+                user_id=USER.id,
+                plan_id="pro",
+                status="active",
+                cancel_at_period_end=True,
+                provider="paymob",
+                provider_subscription_id="txn_1",
+                current_period_start=now - timedelta(days=1),
+                current_period_end=now + timedelta(days=29),
+            )
+        )
+        res_paymob = TestClient(app).get("/api/v1/billing/me")
+        assert res_paymob.status_code == 200 and res_paymob.json()["auto_renew"] is False
+
+        db = BillingFakeDb(
+            Subscription(
+                user_id=USER.id,
+                plan_id="pro",
+                status="active",
+                cancel_at_period_end=False,
+                provider="whop",
+                provider_subscription_id="mem_1",
+                current_period_start=now - timedelta(days=1),
+                current_period_end=now + timedelta(days=29),
+            )
+        )
+        res_whop = TestClient(app).get("/api/v1/billing/me")
+        assert res_whop.status_code == 200 and res_whop.json()["auto_renew"] is True
+    finally:
+        app.dependency_overrides.clear()

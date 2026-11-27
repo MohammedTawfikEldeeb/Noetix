@@ -45,12 +45,21 @@ class Settings(BaseSettings):
     sovereigneg_embedding_model: str = "multilingual-e5-large"
     notion_api_version: str = "2026-03-11"
     payments_provider: str = "whop"
+    payments_provider_egp: str = "paymob"
+    payments_provider_usd: str = "whop"
+    api_public_base_url: str | None = None
     whop_api_base: str = "https://api.whop.com/api/v1"
     whop_api_version_date: str = "2026-11-20"
     whop_api_key: str | None = None
     whop_webhook_secret: str | None = None
     whop_account_id: str | None = None
     whop_plan_variants: dict[str, str] = {}
+    paymob_api_base: str = "https://accept.paymob.com"
+    paymob_secret_key: str | None = None
+    paymob_public_key: str | None = None
+    paymob_hmac_secret: str | None = None
+    paymob_integration_ids: list[int] = []
+    paymob_pass_days: int = Field(default=30, ge=1, le=366)
     web_app_base_url: str = "https://noetix.app"
     # How many reverse proxies (load balancer, CDN) sit in front of the API and append to
     # X-Forwarded-For. 0 trusts only the socket address; never set it higher than the real

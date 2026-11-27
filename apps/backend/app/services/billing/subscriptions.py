@@ -44,6 +44,7 @@ class SubscriptionEvent:
     period_end: datetime | None = None
     provider: str | None = None
     provider_subscription_id: str | None = None
+    cancel_at_period_end: bool = False
 
 
 _PLAN_CHANGING = {EventType.CREATED, EventType.UPGRADED, EventType.DOWNGRADED, EventType.RENEWED}
@@ -104,7 +105,7 @@ async def apply_event(
         sub.status = "active"
         sub.current_period_start = event.period_start
         sub.current_period_end = event.period_end
-        sub.cancel_at_period_end = False
+        sub.cancel_at_period_end = event.cancel_at_period_end
         sub.provider = event.provider or sub.provider
         sub.provider_subscription_id = event.provider_subscription_id or sub.provider_subscription_id
     elif sub is not None:

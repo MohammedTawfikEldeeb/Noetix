@@ -25,17 +25,28 @@ logger = logging.getLogger(__name__)
 _PLAN_CHANGING_VALUES = {"created", "upgraded", "downgraded", "renewed"}
 
 
+def _object_id(delivery: WebhookDelivery) -> str | None:
+    if delivery.object_id:
+        return str(delivery.object_id)[:128]
+    data = delivery.payload.get("data")
+    if isinstance(data, dict) and data.get("id") is not None:
+        return str(data["id"])[:128]
+    obj = delivery.payload.get("obj")
+    if isinstance(obj, dict) and obj.get("id") is not None:
+        return str(obj["id"])[:128]
+    return None
+
+
 async def claim_delivery(session: AsyncSession, provider: str, delivery: WebhookDelivery) -> bool:
     """Record the delivery. False when it was already handled (a duplicate retry)."""
-    data = delivery.payload.get("data")
-    object_id = data.get("id") if isinstance(data, dict) else None
+    object_id = _object_id(delivery)
     inserted = await session.execute(
         insert(ProviderEvent)
         .values(
             provider=provider,
             id=delivery.id,
             event_type=delivery.type[:64],
-            provider_object_id=str(object_id)[:128] if object_id else None,
+            provider_object_id=object_id,
             payload=delivery.payload,
             status="received",
         )
@@ -50,15 +61,14 @@ async def claim_delivery(session: AsyncSession, provider: str, delivery: Webhook
 
 async def _record_failure(session: AsyncSession, provider: str, delivery: WebhookDelivery, note: str) -> None:
     """The claim rolled back with the failed attempt, so write the row afresh (or mark the existing one)."""
-    data = delivery.payload.get("data")
-    object_id = data.get("id") if isinstance(data, dict) else None
+    object_id = _object_id(delivery)
     await session.execute(
         insert(ProviderEvent)
         .values(
             provider=provider,
             id=delivery.id,
             event_type=delivery.type[:64],
-            provider_object_id=str(object_id)[:128] if object_id else None,
+            provider_object_id=object_id,
             payload=delivery.payload,
             status="failed",
             error=note[:500],
@@ -115,8 +125,11 @@ def stale_reason(sub: Subscription | None, resolved: ResolvedEvent) -> str | Non
     if sub is None:
         return None
     event = resolved.event
+    same_provider = not (sub.provider and event.provider and sub.provider != event.provider)
     other_membership = bool(
-        sub.provider_subscription_id and event.provider_subscription_id and sub.provider_subscription_id != event.provider_subscription_id
+        sub.provider_subscription_id
+        and event.provider_subscription_id
+        and (not same_provider or sub.provider_subscription_id != event.provider_subscription_id)
     )
     if event.type.value in _PLAN_CHANGING_VALUES:
         if event.period_start and sub.current_period_start > event.period_start:
@@ -131,27 +144,42 @@ def stale_reason(sub: Subscription | None, resolved: ResolvedEvent) -> str | Non
     return None
 
 
-def superseded_membership(sub: Subscription | None, provider: str, resolved: ResolvedEvent, now: datetime) -> str | None:
-    """The stored membership this event replaces, if it is still live and must be cancelled.
+def superseded_subscription(
+    sub: Subscription | None, provider: str, resolved: ResolvedEvent, now: datetime
+) -> tuple[str, str] | None:
+    """The stored recurring membership this event replaces, if it is still live and must be cancelled.
 
-    A plan-changing event about a different membership of the same provider means the user
-    bought again (early renewal or upgrade) while the old one was still running.
+    A plan-changing event about a different purchase/membership (even from another provider)
+    means the user bought again while a recurring subscription was still running.
     """
     event = resolved.event
     if sub is None or event.type.value not in _PLAN_CHANGING_VALUES:
         return None
-    old = sub.provider_subscription_id
-    if not old or not event.provider_subscription_id or old == event.provider_subscription_id or sub.provider != provider:
+    old_provider = sub.provider
+    old_id = sub.provider_subscription_id
+    if not old_provider or not old_id or not event.provider_subscription_id:
         return None
-    if sub.status == "expired" or now >= sub.current_period_end:
+    if (old_provider, old_id) == (provider, event.provider_subscription_id):
         return None
-    return old
+    if sub.status in ("expired", "cancelled") or sub.cancel_at_period_end or now >= sub.current_period_end:
+        return None
+    return old_provider, old_id
+
+
+def superseded_membership(sub: Subscription | None, provider: str, resolved: ResolvedEvent, now: datetime) -> str | None:
+    """Same-provider compatibility wrapper returning only the superseded subscription id."""
+    superseded = superseded_subscription(sub, provider, resolved, now)
+    if superseded and superseded[0] == provider:
+        return superseded[1]
+    return None
 
 
 async def apply_delivery(
     session: AsyncSession, provider: PaymentProvider, delivery: WebhookDelivery, catalog: Catalog, now: datetime
 ) -> tuple[str, uuid.UUID | None, str | None]:
     """(status, user, note) after applying the delivery. Status is applied or ignored."""
+    from app.services.payments.registry import get_provider
+
     try:
         resolved = provider.to_event(delivery, catalog)
     except IgnoredEvent as reason:
@@ -168,20 +196,27 @@ async def apply_delivery(
     if reason:
         return "ignored", user_id, reason
 
-    superseded = superseded_membership(sub, provider.name, resolved, now)
+    superseded = superseded_subscription(sub, provider.name, resolved, now)
     await apply_event(session, catalog, user_id, resolved.event, now)
     if superseded:
-        # Early renewal or upgrade: the new membership now carries the account, so end the old
-        # one before it bills again. Inside the transaction on purpose: if the provider cannot
-        # be reached this raises, the change rolls back and the provider retries the delivery,
-        # so a user is never left paying for two memberships. Already-gone is fine.
-        await provider.cancel_subscription(superseded)
-        logger.info("payments.superseded_membership_cancelled", extra={"user_id": str(user_id), "membership": superseded})
+        old_provider, old_id = superseded
+        canceller = provider if old_provider == provider.name else get_provider(old_provider)
+        # Early renewal or upgrade: the new purchase now carries the account, so end the old
+        # recurring subscription before it bills again. Inside the transaction on purpose: if the
+        # provider cannot be reached this raises, the change rolls back and the webhook retries,
+        # so a user is never left paying for two subscriptions. Already-gone is fine.
+        await canceller.cancel_subscription(old_id)
+        logger.info(
+            "payments.superseded_membership_cancelled",
+            extra={"user_id": str(user_id), "provider": old_provider, "membership": old_id},
+        )
     sub = await session.get(Subscription, user_id)
     if sub is not None:
         if resolved.provider_customer_id:
             sub.provider_customer_id = resolved.provider_customer_id
-        if resolved.manage_url:
+        if resolved.event.type.value in _PLAN_CHANGING_VALUES:
+            sub.provider_manage_url = resolved.manage_url
+        elif resolved.manage_url:
             sub.provider_manage_url = resolved.manage_url
     return "applied", user_id, None
 

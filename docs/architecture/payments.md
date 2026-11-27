@@ -1,38 +1,47 @@
 # Payments
 
-Noetix sells five plans (Free, Starter $3, Pro $7, Max $15, Ultimate $20 per month). **Whop** is the
-first payment provider. Billing code (plans, credits, entitlements) does not know who is paying:
-a provider only starts checkouts and turns its webhooks into `SubscriptionEvent`s for
-`services/billing/subscriptions.apply_event`.
+Noetix sells five plans (Free, Starter $5, Pro $15, Ultimate $26 per month). Two payment providers
+serve buyers by region with a single experience per locale:
+
+- **International (`USD`, default outside Egypt): Whop** — monthly auto-renewing subscriptions
+  (cards, Apple Pay, Google Pay, PayPal).
+- **Egypt (`EGP`, auto-detected via `Africa/Cairo` timezone or `-EG` locale): Paymob Egypt** —
+  30-day non-renewing passes via **Intention API + Unified Checkout** (Visa, Mastercard, Meeza,
+  and mobile wallets such as Vodafone Cash, Orange Cash, Etisalat Cash, WE Pay).
+
+Billing code (plans, quotas, entitlements) does not know who is paying: each provider only starts
+checkouts and turns its webhooks into `SubscriptionEvent`s for `services/billing/subscriptions.apply_event`.
 
 ## Flow
 
-1. Web `/pricing` or `/account/billing`: the user clicks **Upgrade to X**.
-2. `POST /api/v1/billing/checkout` `{plan_id}` (signed in). The backend creates a Whop *checkout
-   configuration* server-side, with the buyer's id in `metadata`, and returns `checkout_url`.
-3. The browser goes to Whop's hosted checkout: card, Apple Pay, Google Pay, PayPal and any local
-   methods Whop offers for the buyer's location. whop.com is already approved for Apple Pay, so no
-   domain setup is needed.
-4. Whop returns the buyer to `/account/billing?checkout=success&plan=<id>`.
-5. Whop calls `POST /api/v1/billing/webhooks/whop`. The signature is verified, the delivery is
-   recorded in `provider_events` (its `webhook-id` is the key, so retries are no-ops), mapped, and
-   applied with `apply_event`. The billing page polls `/billing/me` until the plan changes.
+1. Web `/pricing` or `/account/billing`: the user clicks **Upgrade to X** (or **Renew now**).
+   Locale detection (`detectCurrency()`) picks `EGP` for Egypt and `USD` elsewhere, with no manual toggle
+   and no cross-currency or cross-provider copy exposed in the UI.
+2. `POST /api/v1/billing/checkout` `{plan_id, currency}` (signed in). The backend routes `EGP` to
+   `PaymobProvider` (converting USD to live EGP rounded up to a pound ending in 9 via
+   `app.services.billing.fx`) and `USD` to `WhopProvider`, and returns `checkout_url`.
+3. The browser goes to the provider's hosted checkout:
+   - **Whop:** card, Apple Pay, Google Pay, PayPal.
+   - **Paymob:** Unified Checkout (`https://accept.paymob.com/unifiedcheckout/?publicKey=...&clientSecret=...`)
+     with all configured `PAYMOB_INTEGRATION_IDS` (local Visa/Mastercard, Meeza, mobile wallets).
+4. The provider returns the buyer to `/account/billing?checkout=success&plan=<id>` (Paymob also
+   appends `success=true|false`, `pending=true|false`, `error_occured=true|false`).
+5. The provider calls `POST /api/v1/billing/webhooks/{provider}` (`whop` or `paymob`). The signature
+   is verified, the delivery is recorded in `provider_events`, mapped, and applied with `apply_event`.
+   The billing page polls `/billing/me` until the plan/period updates (unless `success=false`).
 
 ## Code map
 
 ```
 app/services/payments/
   base.py        PaymentProvider protocol, CheckoutRequest/Session, WebhookDelivery, ResolvedEvent
-  registry.py    PROVIDERS = {"whop": WhopProvider}; get_provider(name)
+  registry.py    PROVIDERS = {"whop": WhopProvider, "paymob": PaymobProvider}; currency routing
   webhooks.py    claim -> apply -> finish, in separate transactions; user resolution; staleness guard
-  reconcile.py   python -m app.services.payments.reconcile [--apply]
-  whop/          provider.py (HTTP), webhook.py (signature), mapper.py (event -> SubscriptionEvent)
+  reconcile.py   python -m app.services.payments.reconcile [--apply] [--provider whop]
+  whop/          provider.py (HTTP), webhook.py (Standard Webhooks), mapper.py
+  paymob/        provider.py (Intention API), webhook.py (HMAC-SHA512), mapper.py
 app/routes/payments.py   POST /billing/checkout, POST /billing/webhooks/{provider}
 ```
-
-Adding another provider (for example an Egyptian card/wallet processor) is one new package
-implementing `PaymentProvider` plus one line in `PROVIDERS`. `subscriptions.provider` already records
-which one a user pays through.
 
 ## Event mapping (Whop)
 
@@ -74,20 +83,55 @@ and go through the Whop subscription page (`/billing/me` -> `subscription.manage
 already paid for is kept. A user whose plan is cancelled or ending can buy any plan. Whether Whop's
 manage page offers an in-place plan switch has not been verified; upgrades no longer depend on it.
 
-## Egypt
+## Event mapping (Paymob)
 
-Whop has **no Egyptian local payment method** (no Fawry, Vodafone Cash, InstaPay, Meeza). Egyptian
-buyers pay with an international Visa/Mastercard enabled for online use, Apple Pay, Google Pay or
-PayPal, always charged in **USD**. The pricing page defaults to EGP for Egyptian visitors
-(`Africa/Cairo` time zone or an `-EG` browser language) with USD as the second line, and a manual
-toggle. EGP figures are display-only (`price_egp_monthly` in `catalog.json`, derived from
-`settings.egp_per_usd`) and labelled as estimates.
+| Paymob transaction (`obj`) | Condition | Noetix event |
+|---|---|---|
+| `TRANSACTION` | `is_refunded=true` or `is_voided=true` | `EXPIRED` (`provider_subscription_id=txn_<id>`) |
+| `TRANSACTION` | `success=true`, `pending=false`, `error_occured=false`, `currency=EGP`, valid amount & plan | `CREATED` (`cancel_at_period_end=true`, `period_end = created_at + PAYMOB_PASS_DAYS`) |
+| `TRANSACTION` | `pending=true`, `success=false`, `error_occured=true`, currency/amount mismatch | ignored and recorded |
+
+**Composite delivery id.** Paymob transaction callbacks use `txn:<tx_id>:<state>` (`paid`, `refunded`,
+`voided`, `pending`, `failed`) as the `provider_events` primary key so a subsequent refund webhook for
+an already-applied transaction is processed rather than treated as a duplicate.
+
+**HMAC-SHA512 verification.** `paymob/webhook.py` reads `hmac` from query parameters (`?hmac=...`) or
+JSON body and verifies the SHA-512 HMAC across the 20 ordered Transaction Processed fields.
+
+**Silent cross-provider superseding.** If a user previously held an auto-renewing Whop subscription and
+later purchases via Paymob (or vice versa), `superseded_subscription` cancels the old recurring
+subscription inside the webhook transaction so the buyer is never double-charged, and `provider_manage_url`
+is updated or cleared accordingly.
+
+## Egypt (Paymob)
+
+Egyptian buyers (`Africa/Cairo` timezone or `-EG` browser language) see **EGP only** and pay through
+Paymob Unified Checkout using local Visa/Mastercard, Meeza, and mobile wallets (Vodafone Cash, Orange
+Cash, Etisalat Cash, WE Pay). EGP prices are computed per request from the live USD/EGP rate
+(`app.services.billing.fx`) rounded up to a pound ending in 9, and converted to piasters (`amount_minor`).
+Purchases activate the plan for `PAYMOB_PASS_DAYS` (default 30) with `cancel_at_period_end=true`
+(non-renewing pass).
+
+### Paymob dashboard checklist (do in Test Mode first)
+
+1. Sign in to [Paymob Egypt Dashboard](https://accept.paymob.com/) and toggle **Test Mode**.
+2. Copy **Secret Key** (`egy_sk_test_...`), **Public Key** (`egy_pk_test_...`), and **HMAC Secret**
+   from **Settings → Account Info**.
+3. Open **Developers → Payment Integrations** and note each integer **Integration ID** (Online Card /
+   Meeza, Mobile Wallet). Put them in `PAYMOB_INTEGRATION_IDS=[...]`.
+4. Set callbacks on each integration:
+   - **Transaction Processed Callback (Webhook):** `https://<api host>/api/v1/billing/webhooks/paymob`
+   - **Transaction Response Callback (Redirect):** `https://<web host>/account/billing`
+5. Local development: Paymob cannot reach `localhost`; use a tunnel (ngrok, Cloudflare Tunnel) and set
+   `API_PUBLIC_BASE_URL` to the tunnel origin.
 
 ## Configuration
 
-Backend env (`apps/backend/.env.example`): `PAYMENTS_PROVIDER`, `WHOP_API_BASE`, `WHOP_API_KEY`,
-`WHOP_ACCOUNT_ID`, `WHOP_WEBHOOK_SECRET`, `WHOP_PLAN_VARIANTS` (JSON, Noetix plan id to Whop `plan_…`),
-`WEB_APP_BASE_URL`. Whop sandbox and production share no keys, products or webhooks; never mix them.
+Backend env (`apps/backend/.env.example`): `PAYMENTS_PROVIDER`, `PAYMENTS_PROVIDER_USD`,
+`PAYMENTS_PROVIDER_EGP`, `API_PUBLIC_BASE_URL`, `WHOP_API_BASE`, `WHOP_API_KEY`, `WHOP_ACCOUNT_ID`,
+`WHOP_WEBHOOK_SECRET`, `WHOP_PLAN_VARIANTS`, `PAYMOB_API_BASE`, `PAYMOB_SECRET_KEY`,
+`PAYMOB_PUBLIC_KEY`, `PAYMOB_HMAC_SECRET`, `PAYMOB_INTEGRATION_IDS`, `PAYMOB_PASS_DAYS`,
+`WEB_APP_BASE_URL`. Never mix sandbox/test and live keys.
 
 ### Whop dashboard checklist (do in sandbox first)
 

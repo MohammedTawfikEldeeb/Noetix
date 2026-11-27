@@ -26,6 +26,7 @@ TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
 class WhopProvider:
     name = "whop"
+    supports_reconciliation = True
 
     def __init__(
         self,
@@ -95,7 +96,12 @@ class WhopProvider:
             raise PaymentError("payment_provider_error", "The payment provider returned no checkout link.", 502)
         return CheckoutSession(provider=self.name, checkout_url=url, plan_id=request.plan_id)
 
-    def verify_webhook(self, body: bytes, headers: Mapping[str, str]) -> WebhookDelivery:
+    def is_configured(self) -> bool:
+        return bool(self.api_key and self.account_id)
+
+    def verify_webhook(
+        self, body: bytes, headers: Mapping[str, str], query_params: Mapping[str, str] | None = None
+    ) -> WebhookDelivery:
         if not self.webhook_secret:
             raise PaymentError("payments_not_configured", "Payments are not configured.", 503)
         return verify_delivery(body, headers, self.webhook_secret)

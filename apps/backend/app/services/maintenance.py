@@ -49,17 +49,20 @@ async def purge_expired_rate_limits(now: datetime | None = None) -> int:
 
 
 async def reconcile_subscriptions() -> int:
-    """Apply the payment provider's current state to every stored subscription that drifted."""
+    """Apply each recurring payment provider's current state to every stored subscription that drifted."""
     from app.services.payments.reconcile import reconcile
-    from app.services.payments.registry import get_provider
+    from app.services.payments.registry import recurring_providers
 
-    drifts = await reconcile(get_provider(), apply=True)
-    for drift in drifts:
-        logger.warning(
-            "maintenance.subscription_drift_fixed",
-            extra={"user_id": str(drift.user_id), "stored": drift.stored, "provider": drift.provider_says},
-        )
-    return len(drifts)
+    total = 0
+    for provider in recurring_providers():
+        drifts = await reconcile(provider, apply=True)
+        for drift in drifts:
+            logger.warning(
+                "maintenance.subscription_drift_fixed",
+                extra={"user_id": str(drift.user_id), "stored": drift.stored, "provider": drift.provider_says},
+            )
+        total += len(drifts)
+    return total
 
 
 def lease_window(seconds: float) -> timedelta:

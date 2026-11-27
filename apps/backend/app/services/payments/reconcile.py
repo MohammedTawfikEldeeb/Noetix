@@ -22,7 +22,7 @@ from app.db.session import get_system_session
 from app.services.billing.registry import load_catalog
 from app.services.billing.subscriptions import EventType, apply_event, lock_user
 from app.services.payments.base import IgnoredEvent, PaymentError, PaymentProvider, ResolvedEvent
-from app.services.payments.registry import get_provider
+from app.services.payments.registry import get_provider, recurring_providers
 
 
 @dataclass(frozen=True)
@@ -96,7 +96,15 @@ async def reconcile(provider: PaymentProvider, apply: bool) -> list[Drift]:
 
 def main() -> None:
     apply = "--apply" in sys.argv
-    drifts = asyncio.run(reconcile(get_provider(), apply))
+    provider_name = None
+    if "--provider" in sys.argv:
+        idx = sys.argv.index("--provider")
+        if idx + 1 < len(sys.argv):
+            provider_name = sys.argv[idx + 1]
+    targets = [get_provider(provider_name)] if provider_name else recurring_providers()
+    drifts: list[Drift] = []
+    for provider in targets:
+        drifts.extend(asyncio.run(reconcile(provider, apply)))
     for item in drifts:
         print(f"{item.user_id} {item.provider_subscription_id}: stored {item.stored} -> provider {item.provider_says}")
     print(f"{len(drifts)} subscription(s) {'updated' if apply else 'differ (dry run, nothing changed)'}.")

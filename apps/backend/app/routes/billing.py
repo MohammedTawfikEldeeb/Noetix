@@ -12,7 +12,7 @@ from app.services.billing.fx import egp_per_usd, egp_price
 from app.services.billing.presentation import FEATURE_COPY, QUOTA_COPY, build_plan_cards, quota_text
 from app.services.billing.quotas import QUOTA_KEYS, quotas_for
 from app.services.billing.registry import Catalog, ModelSpec, catalog_cache
-from app.services.billing.subscriptions import current_period, effective_plan_id, get_subscription
+from app.services.billing.subscriptions import current_period, effective_plan_id, get_subscription, has_paid_access
 
 router = APIRouter(tags=["billing"])
 
@@ -102,6 +102,12 @@ async def billing_overview(user: AuthenticatedUser = Depends(get_current_user)) 
         else {"provider": subscription.provider, "manage_url": subscription.provider_manage_url},
         "status": subscription.status if subscription else "active",
         "cancel_at_period_end": bool(subscription and subscription.cancel_at_period_end),
+        "auto_renew": bool(
+            subscription
+            and has_paid_access(subscription, now)
+            and subscription.status != "cancelled"
+            and not subscription.cancel_at_period_end
+        ),
         "period_start": period.start.isoformat(),
         "period_end": period.end.isoformat(),
     }

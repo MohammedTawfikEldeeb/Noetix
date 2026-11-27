@@ -7,8 +7,9 @@ import { Brand, SiteFooter, sendSessionToExtension, storeUrl } from './shared';
 import { HomePage } from './landing/HomePage';
 import { useReveal } from './landing/motion';
 import { PreferencesPage, getApiBase } from './PreferencesPage';
-import { PlanComparison, PlanGrid, PlansProvider } from './Pricing';
+import { PlanComparison, PlanGrid, PlansProvider, usePlans } from './Pricing';
 import { useCheckout } from './checkout';
+import { priceText, useCurrency } from './currency';
 import { watchForRemoteSignOut } from './session-watch';
 
 
@@ -110,6 +111,7 @@ interface BillingOverview {
   period_end: string;
   status?: string;
   cancel_at_period_end?: boolean;
+  auto_renew?: boolean;
   subscription?: { provider: string | null; manage_url: string | null } | null;
 }
 
@@ -203,10 +205,14 @@ function useBilling(session: Session | null, awaitPlan: string | null = null, si
 
 /** Someone on a renewing paid plan renews early or upgrades by checkout; cheaper plans go through their subscription. */
 const renewsOnPaidPlan = (billing: BillingOverview | null) =>
-  Boolean(billing && billing.plan.id !== 'free' && billing.status !== 'cancelled' && !billing.cancel_at_period_end);
+  Boolean(
+    billing &&
+    (billing.auto_renew ?? (billing.plan.id !== 'free' && billing.status !== 'cancelled' && !billing.cancel_at_period_end)),
+  );
 
 function Plans({ session, billing, assumeFree = false, chosenPlanId }: { session: Session | null; billing: BillingOverview | null; assumeFree?: boolean; chosenPlanId?: string | null }) {
-  const checkout = useCheckout(session);
+  const currency = useCurrency();
+  const checkout = useCheckout(session, currency);
   const manageUrl = billing?.subscription?.manage_url ?? null;
   return (
     <PlanGrid
@@ -283,12 +289,15 @@ function UsageMeters({ session, planId, periodStart }: { session: Session; planI
 }
 
 function BillingPage({ session }: { session: Session | null }) {
-  const returned = new URLSearchParams(window.location.search).get('checkout') === 'success' ? new URLSearchParams(window.location.search).get('plan') : null;
+  const searchParams = new URLSearchParams(window.location.search);
+  const paymentFailed = searchParams.get('success') === 'false' || searchParams.get('error_occured') === 'true';
+  const paymentPending = !paymentFailed && searchParams.get('pending') === 'true';
+  const returned = !paymentFailed && searchParams.get('checkout') === 'success' ? searchParams.get('plan') : null;
   const awaitPlan = returned && /^[a-z0-9_-]{1,32}$/.test(returned) ? returned : null;
-  const sinceParam = awaitPlan ? new URLSearchParams(window.location.search).get('since') : null;
+  const sinceParam = awaitPlan ? searchParams.get('since') : null;
   const since = sinceParam && !Number.isNaN(Date.parse(sinceParam)) ? sinceParam : null;
   const { billing, timedOut } = useBilling(session, awaitPlan, since);
-  const chosen = new URLSearchParams(window.location.search).get('plan');
+  const chosen = searchParams.get('plan');
   const chosenPlanId = !awaitPlan && chosen && /^[a-z0-9_-]{1,32}$/.test(chosen) ? chosen : null;
   const plansRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -297,29 +306,59 @@ function BillingPage({ session }: { session: Session | null }) {
   if (!session) return <LoginPage handoff={false} session={null} authError="Sign in to view your account." nextPath={`/account/billing${window.location.search}`}/>;
   const paid = Boolean(billing && billing.plan.id !== 'free');
   const endsOn = billing ? new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-  const cancelling = Boolean(billing?.cancel_at_period_end || billing?.status === 'cancelled');
+  const autoRenew = renewsOnPaidPlan(billing);
+  const cancelled = billing?.status === 'cancelled';
+  const oneTimePass = Boolean(paid && !cancelled && !autoRenew);
   const manageUrl = billing?.subscription?.manage_url ?? null;
   const confirming = Boolean(awaitPlan) && !checkoutLanded(billing, awaitPlan, since);
   // `since` with the same plan id means they renewed the plan they were already on.
   const renewedSamePlan = Boolean(since && billing && billing.plan.id === awaitPlan);
-  const notice = awaitPlan
-    ? confirming
-      ? (timedOut ? 'Payment received. Your plan will update in a moment; refresh this page shortly.' : 'Confirming your payment…')
-      : renewedSamePlan
-        ? `You’re all set. Your ${billing?.plan.name} plan has renewed and every allowance is reset.`
-        : `You’re all set. Welcome to the ${billing?.plan.name} plan.`
-    : null;
+  const notice = paymentFailed
+    ? 'Payment was not completed. You were not charged — you can try again.'
+    : awaitPlan
+      ? confirming
+        ? (timedOut
+          ? 'Payment received. Your plan will update in a moment; refresh this page shortly.'
+          : paymentPending
+            ? 'Your payment is pending confirmation…'
+            : 'Confirming your payment…')
+        : renewedSamePlan
+          ? `You’re all set. Your ${billing?.plan.name} plan has renewed and every allowance is reset.`
+          : `You’re all set. Welcome to the ${billing?.plan.name} plan.`
+      : null;
   const planBlurb = !billing ? 'Loading your plan…'
     : !paid ? 'You’re on the Free plan. Upgrade any time for more summaries, more chat, the advanced models and unlimited highlights.'
-    : cancelling ? `Your subscription is cancelled and stays active until ${endsOn}.`
+    : cancelled ? `Your subscription is cancelled and stays active until ${endsOn}.`
     : billing.status === 'past_due' ? 'Your last payment did not go through. Update your payment method to keep your plan.'
+    : oneTimePass ? `Your 30-day pass is active until ${endsOn}. It does not auto-renew — renew or switch plans any time.`
     : `Your subscription renews on ${endsOn}.`;
-  return <main className="account-page wrap"><div className="account-links"><a href="/account/preferences"><Settings2 size={14}/> Preferences</a><a href="/pricing"><FileText size={14}/> Compare plans</a></div><div className="section-kicker">YOUR ACCOUNT</div><h1>Billing &amp; plans</h1><p className="account-email">Signed in as <strong>{session.user.email}</strong></p><section className="billing-current"><div><span className="section-kicker">CURRENT PLAN</span><h2>{billing ? `${billing.plan.name} plan` : 'Free account'}</h2>{notice && <p className={`billing-notice${confirming ? '' : ' is-done'}`} role="status">{notice}</p>}<p>{planBlurb}</p>{paid && manageUrl && <p><a className="billing-manage" href={manageUrl} target="_blank" rel="noreferrer">Manage subscription</a></p>}{billing && <div className="billing-meter"><p className="billing-usage-head">What you have used · resets {new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p><UsageMeters session={session} planId={billing.plan.id} periodStart={billing.period_start}/></div>}</div><span className="account-status"><i/>{paid ? (cancelling ? `Ends ${endsOn}` : 'Active subscription') : 'No active subscription'}</span></section><div className="account-plans" ref={plansRef}><div className="section-kicker">PLANS</div><h2>More room to learn.</h2><Plans session={session} billing={billing} assumeFree chosenPlanId={chosenPlanId}/></div><button className="button button-outline signout-button" onClick={async () => { await supabase.auth.signOut(); window.location.assign('/'); }}>Sign out</button></main>;
+  const statusLabel = !paid
+    ? 'No active subscription'
+    : cancelled
+      ? `Ends ${endsOn}`
+      : oneTimePass
+        ? `Active until ${endsOn}`
+        : 'Active subscription';
+  return <main className="account-page wrap"><div className="account-links"><a href="/account/preferences"><Settings2 size={14}/> Preferences</a><a href="/pricing"><FileText size={14}/> Compare plans</a></div><div className="section-kicker">YOUR ACCOUNT</div><h1>Billing &amp; plans</h1><p className="account-email">Signed in as <strong>{session.user.email}</strong></p><section className="billing-current"><div><span className="section-kicker">CURRENT PLAN</span><h2>{billing ? `${billing.plan.name} plan` : 'Free account'}</h2>{notice && <p className={`billing-notice${paymentFailed ? ' is-error' : confirming ? '' : ' is-done'}`} role={paymentFailed ? 'alert' : 'status'}>{notice}</p>}<p>{planBlurb}</p>{paid && manageUrl && <p><a className="billing-manage" href={manageUrl} target="_blank" rel="noreferrer">Manage subscription</a></p>}{billing && <div className="billing-meter"><p className="billing-usage-head">What you have used · resets {new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p><UsageMeters session={session} planId={billing.plan.id} periodStart={billing.period_start}/></div>}</div><span className="account-status"><i/>{statusLabel}</span></section><div className="account-plans" ref={plansRef}><div className="section-kicker">PLANS</div><h2>More room to learn.</h2><Plans session={session} billing={billing} assumeFree chosenPlanId={chosenPlanId}/></div><button className="button button-outline signout-button" onClick={async () => { await supabase.auth.signOut(); window.location.assign('/'); }}>Sign out</button></main>;
 }
 
 function PricingPage({ session, currentPath }: { session: Session | null; currentPath?: string }) {
   const root = useRef<HTMLElement | null>(null);
+  const currency = useCurrency();
+  const { plans } = usePlans();
   useReveal(root);
+  const isEgp = currency === 'EGP';
+  const paidPricesEgp = (plans ?? [])
+    .filter((plan) => (plan.price_usd_monthly ?? 0) > 0 && plan.price_egp_monthly != null)
+    .map((plan) => `${plan.name} is ${priceText(plan, 'EGP')}`);
+  const costAnswer = isEgp
+    ? (paidPricesEgp.length
+      ? `${paidPricesEgp.join(', ')} for 30 days. Free is free forever. All payments are in Egyptian pounds (EGP).`
+      : 'Paid plans are priced in Egyptian pounds (EGP) for 30 days of access. Free is free forever.')
+    : 'Starter is $5 a month, Pro is $15 and Ultimate is $26. Free is free forever. All payments are in US dollars (USD).';
+  const subscribeAnswer = isEgp
+    ? 'Yes. Sign in, choose a plan and pay on a secure checkout page with Visa, Mastercard, Meeza, or a mobile wallet (Vodafone Cash, Orange Cash, Etisalat Cash, WE Pay). Your plan activates within moments for 30 days with no auto-renewal.'
+    : 'Yes. Sign in, choose a plan and pay on a secure checkout page with a Visa or Mastercard, Apple Pay or Google Pay. Your plan activates within moments, and you can cancel any time.';
   return <><Navigation session={session} currentPath={currentPath || '/pricing'}/><main className="pricing-route" ref={root}>
     <div className="pricing-deco" aria-hidden="true"><div className="lp-blobs"><i/><i/></div><div className="lp-grid-bg"/></div>
     <section className="wrap pricing-route-heading lp-rise"><div className="section-kicker"><i/> PRICING PLANS</div><h1>Predictable pricing for curious minds</h1><p>Start free, then pick the plan that fits how much you learn. Every plan counts what you actually do — summaries, chat messages, transcripts — with no credits to budget. Higher plans add more of each and open up the advanced and deep models.</p></section>
@@ -330,7 +369,7 @@ function PricingPage({ session, currentPath }: { session: Session | null; curren
       <div className="mk-obs integration-obs" aria-hidden="true"><div className="mk-tree"><b>Noetix</b><div>▾ Web Pages</div><div className="in">▾ How AI agents remember</div><div className="in2 sel">Combined note</div><div>▸ YouTube</div></div>
         <div className="mk-note-doc"><h5>How AI agents remember long conversations</h5><dl className="mk-props"><dt>title</dt><dd>How AI agents remember…</dd><dt>tags</dt><dd><i>webpage</i><i>noetix</i></dd><dt>content_type</dt><dd>all</dd><dt>source_url</dt><dd className="lnk">learn.example.com/how-agents-remember</dd></dl>
           <h6>Summary</h6><p>Agents shrink a growing conversation so it fits the model’s token limit…</p><h6>Highlights</h6><p>“Most tools compact the history once it reaches about 75% of the limit.”</p><h6>Notes</h6><p>Compaction starts near 75% of the window.</p></div></div></section>
-    <section className="wrap pricing-faq" data-reveal><div className="section-kicker">QUESTIONS</div><h2>Pricing, plans, and your content</h2><div className="faq-list"><details><summary>How much do the paid plans cost?<ChevronDown/></summary><p>Starter is $5 a month, Pro is $15 and Ultimate is $26. Free is free forever. Cards are charged in US dollars; the Egyptian pound amounts shown are estimates. If you pay from Egypt, use a card enabled for online payments, Apple Pay or Google Pay.</p></details><details><summary>Can I subscribe today?<ChevronDown/></summary><p>Yes. Sign in, choose a plan and pay on a secure checkout page with a Visa or Mastercard, Apple Pay or Google Pay. Your plan activates within moments, and you can cancel any time.</p></details><details><summary>How are the limits counted?<ChevronDown/></summary><p>There are no credits. Each plan gives you a number of summaries, chat messages, transcripts and note drafts, and you spend one of each when you use it. Monthly allowances reset when your billing period renews; weekly and daily ones reset on a rolling basis.</p></details><details><summary>What are the advanced and deep models?<ChevronDown/></summary><p>Everyday work runs on the standard models and counts against your summaries or chat messages. The advanced models (Claude Sonnet 5.5, Gemini 4 Carbon, GPT-5.4 and others) and the deep ones (Claude Opus 5.5, Claude Fable 5.2, GPT-6.2 Astra) cost far more to run, so each has its own smaller allowance. Pick one from the model menu and it draws on that allowance instead.</p></details><details><summary>How do exports work?<ChevronDown/></summary><p>Download Markdown or TXT, export to a connected Notion workspace, or create an Obsidian-compatible Markdown file.</p></details><details><summary>Does Noetix store my YouTube history?<ChevronDown/></summary><p>No. Noetix processes only the specific video you choose and does not scan your browsing history.</p></details></div></section>
+    <section className="wrap pricing-faq" data-reveal><div className="section-kicker">QUESTIONS</div><h2>Pricing, plans, and your content</h2><div className="faq-list"><details><summary>How much do the paid plans cost?<ChevronDown/></summary><p>{costAnswer}</p></details><details><summary>Can I subscribe today?<ChevronDown/></summary><p>{subscribeAnswer}</p></details><details><summary>How are the limits counted?<ChevronDown/></summary><p>There are no credits. Each plan gives you a number of summaries, chat messages, transcripts and note drafts, and you spend one of each when you use it. Monthly allowances reset with your billing period; weekly and daily ones reset on a rolling basis.</p></details><details><summary>What are the advanced and deep models?<ChevronDown/></summary><p>Everyday work runs on the standard models and counts against your summaries or chat messages. The advanced models (Claude Sonnet 5.5, Gemini 4 Carbon, GPT-5.4 and others) and the deep ones (Claude Opus 5.5, Claude Fable 5.2, GPT-6.2 Astra) cost far more to run, so each has its own smaller allowance. Pick one from the model menu and it draws on that allowance instead.</p></details><details><summary>How do exports work?<ChevronDown/></summary><p>Download Markdown or TXT, export to a connected Notion workspace, or create an Obsidian-compatible Markdown file.</p></details><details><summary>Does Noetix store my YouTube history?<ChevronDown/></summary><p>No. Noetix processes only the specific video you choose and does not scan your browsing history.</p></details></div></section>
     <section className="wrap"><div className="lp-cta" data-reveal><div className="lp-blobs" aria-hidden="true"><i/><i/></div><span className="section-kicker">GET STARTED</span><h2>Keep the ideas that matter.</h2><p>Start free, then upgrade when you need more summaries and the stronger models.</p><div className="hero-actions"><a className="button button-primary hero-btn-primary" href={storeUrl || (session ? '/account/billing' : '/login')}><span>Get started free</span><ArrowRight size={15}/></a><a className="button button-light hero-btn-secondary" href="/#how-it-works"><span>See how it works</span></a></div></div></section>
   </main><SiteFooter/></>;
 }

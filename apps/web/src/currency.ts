@@ -2,10 +2,9 @@ export type Currency = 'USD' | 'EGP';
 
 /** Egypt first by time zone, then by browser language; everyone else sees dollars.
  *
- * This is the only thing that decides what a visitor sees: no toggle, no stored override.
- * What actually gets charged is separate and unaffected by this — card payments (Whop) always
- * charge price_usd_monthly regardless of the displayed currency; a future EGP-native payment
- * method would charge price_egp_monthly to the same Egypt-detected visitors this selects. */
+ * This is the only thing that decides what a visitor sees and pays with: no toggle, no stored
+ * override. Egypt-detected visitors see EGP and pay via Paymob (30-day passes); everyone else
+ * sees USD and pays via Whop (monthly recurring subscriptions). */
 export function detectCurrency(): Currency {
   try {
     if (Intl.DateTimeFormat().resolvedOptions().timeZone === 'Africa/Cairo') return 'EGP';
@@ -31,10 +30,8 @@ export function priceParts(plan: Priced, currency: Currency): { symbol: string; 
   return { symbol: '$', amount: String(plan.price_usd_monthly ?? 0), code: 'USD' };
 }
 
-/** The other currency, as a quiet second line. Null when there is nothing meaningful to add. */
-export function alternatePrice(plan: Priced, shown: Currency): string | null {
-  if (shown === 'EGP' && plan.price_usd_monthly != null) return `≈ $${plan.price_usd_monthly} USD`;
-  if (shown === 'USD' && plan.price_egp_monthly != null) return `≈ ${group(plan.price_egp_monthly)} EGP`;
+/** Kept for compatibility; visitors only ever see their own regional currency. */
+export function alternatePrice(_plan: Priced, _shown: Currency): string | null {
   return null;
 }
 

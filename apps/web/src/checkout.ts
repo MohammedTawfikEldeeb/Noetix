@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { getApiBase } from './PreferencesPage';
+import type { Currency } from './currency';
 
 export interface CheckoutState {
   start: (planId: string) => void;
@@ -11,7 +12,7 @@ export interface CheckoutState {
 const FALLBACK = 'We couldn’t start checkout. Please try again in a moment.';
 
 /** Asks the backend for a hosted checkout and sends the browser there. The page never sees keys. */
-export function useCheckout(session: Session | null): CheckoutState {
+export function useCheckout(session: Session | null, currency: Currency): CheckoutState {
   const [pendingPlanId, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const token = session?.access_token;
@@ -33,7 +34,7 @@ export function useCheckout(session: Session | null): CheckoutState {
         const response = await fetch(`${getApiBase()}/billing/checkout`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ plan_id: planId }),
+          body: JSON.stringify({ plan_id: planId, currency }),
         });
         const body = (await response.json().catch(() => null)) as { checkout_url?: unknown; error?: { message?: string } } | null;
         if (response.ok && typeof body?.checkout_url === 'string') {
@@ -45,7 +46,7 @@ export function useCheckout(session: Session | null): CheckoutState {
       setError(message);
       setPending(null);
     })();
-  }, [token, pendingPlanId]);
+  }, [token, pendingPlanId, currency]);
 
   return { start, pendingPlanId, error };
 }
