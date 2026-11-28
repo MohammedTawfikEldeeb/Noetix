@@ -121,8 +121,9 @@ SIGN_IN_MESSAGE = "You've used your free try. Sign in to keep using Noetix; it's
 USER_QUESTIONS_LIMIT = 60
 USER_QUESTIONS_WINDOW = timedelta(hours=1)
 
-# Each connect creates a Supabase session; normal use needs one per browser, rarely more.
-EXTENSION_CONNECT_LIMIT = 10
+# Each connect creates a Supabase session; normal use needs one per browser. Attempts the
+# extension then fails to complete are counted too, so leave room to retry while fixing it.
+EXTENSION_CONNECT_LIMIT = 30
 EXTENSION_CONNECT_WINDOW = timedelta(hours=1)
 
 

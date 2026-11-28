@@ -1,4 +1,6 @@
 import json
+from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import desc, func, or_, select, text
@@ -123,27 +125,96 @@ async def import_guest_content(
 
 @router.get("/library")
 async def list_library(
-    limit: int = 50,
+    limit: int = 30,
+    offset: int = 0,
+    source_type: Literal["youtube", "webpage", "pdf"] | None = None,
+    q: str | None = None,
     user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_authenticated_db),
 ) -> dict[str, object]:
+    page_limit = min(max(limit, 1), 100)
+    page_offset = max(offset, 0)
+    filters = [ContentItem.user_id == user.id]
+    if source_type is not None:
+        filters.append(ContentItem.source_type == source_type)
+    query = (q or "").strip()
+    if query:
+        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        filters.append(or_(ContentItem.title.ilike(pattern, escape="\\"), ContentItem.source_url.ilike(pattern, escape="\\")))
+
     items = list((await db.scalars(
-        select(ContentItem).where(ContentItem.user_id == user.id)
-        .order_by(desc(ContentItem.updated_at)).limit(min(max(limit, 1), 100))
+        select(ContentItem).where(*filters)
+        .order_by(desc(ContentItem.updated_at)).offset(page_offset).limit(page_limit)
     )).all())
-    return {"items": [{
-        "id": str(item.id),
-        "source_type": item.source_type,
-        "source_id": item.source_id,
-        "video_id": item.source_id if item.source_type == "youtube" else None,
-        "page_id": item.source_id if item.source_type == "webpage" else None,
-        "pdf_id": item.source_id if item.source_type == "pdf" else None,
-        "url": item.source_url,
-        "title": item.title,
-        "author": item.author,
-        "processing_status": item.processing_status,
-        "updated_at": item.updated_at.isoformat(),
-    } for item in items]}
+    total = int((await db.scalar(select(func.count(ContentItem.id)).where(*filters))) or 0) if hasattr(db, "scalar") else len(items)
+
+    summary_ids: set[UUID] = set()
+    notes_counts: dict[UUID, int] = {}
+    highlights_counts: dict[UUID, int] = {}
+    conversations_counts: dict[UUID, int] = {}
+    if items and hasattr(db, "execute"):
+        content_ids = [item.id for item in items]
+        summary_ids = set((await db.scalars(
+            select(Summary.content_id).where(
+                Summary.user_id == user.id, Summary.scope == "page", Summary.content_id.in_(content_ids),
+            ).distinct()
+        )).all())
+        notes_counts = {
+            cid: int(count) for cid, count in (await db.execute(
+                select(Note.content_id, func.count(Note.id))
+                .where(Note.user_id == user.id, Note.content_id.in_(content_ids))
+                .group_by(Note.content_id)
+            )).all()
+        }
+        highlights_counts = {
+            cid: int(count) for cid, count in (await db.execute(
+                select(Highlight.content_id, func.count(Highlight.id))
+                .where(Highlight.user_id == user.id, Highlight.content_id.in_(content_ids))
+                .group_by(Highlight.content_id)
+            )).all()
+        }
+        conversations_counts = {
+            cid: int(count) for cid, count in (await db.execute(
+                select(Conversation.content_id, func.count(Conversation.id))
+                .where(Conversation.user_id == user.id, Conversation.content_id.in_(content_ids))
+                .group_by(Conversation.content_id)
+            )).all()
+        }
+
+    return {
+        "items": [{
+            "id": str(item.id),
+            "source_type": item.source_type,
+            "source_id": item.source_id,
+            "video_id": item.source_id if item.source_type == "youtube" else None,
+            "page_id": item.source_id if item.source_type == "webpage" else None,
+            "pdf_id": item.source_id if item.source_type == "pdf" else None,
+            "url": item.source_url,
+            "title": item.title,
+            "author": item.author,
+            "processing_status": item.processing_status,
+            "updated_at": item.updated_at.isoformat(),
+            "has_summary": item.id in summary_ids,
+            "notes_count": notes_counts.get(item.id, 0),
+            "highlights_count": highlights_counts.get(item.id, 0),
+            "conversations_count": conversations_counts.get(item.id, 0),
+        } for item in items],
+        "total": total,
+        "has_more": page_offset + len(items) < total,
+    }
+
+
+@router.delete("/{content_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_content(
+    content_id: UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> None:
+    item = await db.scalar(select(ContentItem).where(ContentItem.id == content_id, ContentItem.user_id == user.id))
+    if item is None:
+        raise HTTPException(status_code=404, detail="Item is not in your library.")
+    await db.delete(item)
 
 
 async def _webpage_payload(session: AsyncSession, user: AuthenticatedUser, content: ContentItem, page_id: str) -> dict[str, object]:

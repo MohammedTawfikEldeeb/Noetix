@@ -12,6 +12,27 @@ import { PlanComparison, PlanGrid, PlansProvider, usePlans } from './Pricing';
 import { useCheckout } from './checkout';
 import { priceText, useCurrency } from './currency';
 import { watchForRemoteSignOut } from './session-watch';
+import { LibraryPage } from './library/LibraryPage';
+import type { SourceType } from './library/library.types';
+
+
+function parseLibraryRoute(pathname: string): {
+  isLibrary: boolean;
+  selected: { sourceType: SourceType; sourceId: string } | null;
+} {
+  if (pathname === '/library' || pathname === '/library/') {
+    return { isLibrary: true, selected: null };
+  }
+  const match = pathname.match(/^\/library\/(youtube|webpage|pdf)\/([^/]+)\/?$/);
+  if (!match) return { isLibrary: false, selected: null };
+  let sourceId = match[2]!;
+  try {
+    sourceId = decodeURIComponent(sourceId);
+  } catch {
+    /* Leave raw segment if malformed percent-encoding. */
+  }
+  return { isLibrary: true, selected: { sourceType: match[1] as SourceType, sourceId } };
+}
 
 
 function isHandoff() {
@@ -60,7 +81,7 @@ function Navigation({ session, currentPath }: { session: Session | null; current
   return <header className={`site-header${open ? ' nav-open' : ''}`}><div className="nav wrap"><Brand/>
     <button className="nav-toggle" type="button" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? <X size={20}/> : <Menu size={20}/>}</button>
     <div className="nav-panel">
-      <nav aria-label="Main navigation" onClick={close}><a href="/#how-it-works">How it works</a><a href="/#youtube">YouTube</a><a href="/#web-pages">Web pages</a><a href="/#export">Export</a><a href="/pricing" className={currentPath === '/pricing' ? 'active' : ''} aria-current={currentPath === '/pricing' ? 'page' : undefined}>Pricing</a></nav>
+      <nav aria-label="Main navigation" onClick={close}>{session && <a href="/library" className={currentPath === '/library' || currentPath?.startsWith('/library/') ? 'active' : ''} aria-current={currentPath?.startsWith('/library') ? 'page' : undefined}>Library</a>}<a href="/#how-it-works">How it works</a><a href="/#youtube">YouTube</a><a href="/#web-pages">Web pages</a><a href="/#export">Export</a><a href="/pricing" className={currentPath === '/pricing' ? 'active' : ''} aria-current={currentPath === '/pricing' ? 'page' : undefined}>Pricing</a></nav>
       <div className="nav-actions" onClick={close}>
         {session && <a className={`nav-preferences${currentPath === '/account/preferences' ? ' active' : ''}`} href="/account/preferences" title="Preferences" aria-current={currentPath === '/account/preferences' ? 'page' : undefined}><Settings2 size={16}/><span className="nav-preferences-label">Preferences</span></a>}
         <a className={`nav-signin${session ? ' nav-account' : ''}${currentPath === '/account/billing' || currentPath === '/login' ? ' active' : ''}`} href={session ? '/account/billing' : '/login'}>{session ? <span className="nav-user-badge"><UserNavAvatar avatarUrl={avatarUrl} userInitial={userInitial}/><span>My account</span></span> : 'Sign In'}</a>
@@ -485,18 +506,41 @@ export function App() {
   }, []);
 
   useEffect(() => watchForRemoteSignOut(), []);
-  useExtensionSync(session, !(handoff && path === '/login'));
+  useExtensionSync(session, path !== '/login');
 
-  if (!authReady && (path === '/login' || path.startsWith('/account/'))) {
+  const libraryRoute = parseLibraryRoute(path);
+
+  if (!authReady && (path === '/login' || path.startsWith('/account/') || libraryRoute.isLibrary)) {
     return <main className="auth-loading-screen" role="status"><Brand compact/><span>Loading your account…</span></main>;
   }
 
   let page;
   if (path === '/login') page = <LoginPage handoff={handoff} session={session} authError={authError}/>;
   else if (path === '/pricing') page = <PricingPage session={session} currentPath={path}/>;
+  else if (libraryRoute.isLibrary) {
+    page = session ? (
+      <>
+        <Navigation session={session} currentPath={path}/>
+        <LibraryPage
+          session={session}
+          selected={libraryRoute.selected}
+          onSelect={(next) => {
+            const target = next ? `/library/${next.sourceType}/${encodeURIComponent(next.sourceId)}` : '/library';
+            if (window.location.pathname !== target) {
+              window.history.pushState({}, '', target);
+              setPath(target);
+            }
+          }}
+        />
+      </>
+    ) : (
+      <LoginPage handoff={false} session={null} authError="Sign in to open your library." nextPath={`${path}${window.location.search}`}/>
+    );
+  }
   else if (path === '/account/preferences') page = session ? <><Navigation session={session} currentPath={path}/><PreferencesPage session={session}/></> : <LoginPage handoff={false} session={null} authError="Sign in to manage your preferences." nextPath={`/account/preferences${window.location.hash}`}/>;
   else if (path === '/account/billing') page = <><Navigation session={session} currentPath={path}/><BillingPage session={session}/><SiteFooter/></>;
   else page = <><Navigation session={session} currentPath={path}/><HomePage session={session}/><SiteFooter/></>;
 
-  return <PlansProvider><div className="route-transition" key={path}>{page}</div></PlansProvider>;
+  const routeKey = libraryRoute.isLibrary ? '/library' : path;
+  return <PlansProvider><div className="route-transition" key={routeKey}>{page}</div></PlansProvider>;
 }

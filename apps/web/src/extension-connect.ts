@@ -53,24 +53,39 @@ async function connectOnce(session: Session): Promise<void> {
 }
 
 const RETRY_AFTER_MS = 60_000;
+/** Kept in the tab's storage so that reloading does not retry at once and use up the server's limit. */
+const FAILED_AT_KEY = 'noetix.extensionConnectFailedAt';
 let syncing = false;
-let lastFailureAt = 0;
 
-/** Connects an installed, signed-out extension without being asked. Quiet when there is nothing to do. */
+const failedRecently = () => Date.now() - Number(sessionStorage.getItem(FAILED_AT_KEY) || 0) < RETRY_AFTER_MS;
+
+/**
+ * Connects an installed, signed-out extension without being asked. The page shows nothing
+ * either way, so every outcome is logged: otherwise a failure cannot be told from "not needed".
+ */
 async function syncExtension(session: Session): Promise<void> {
-  if (syncing || !extensionId || !window.chrome?.runtime?.sendMessage || Date.now() - lastFailureAt < RETRY_AFTER_MS) return;
+  if (syncing || !extensionId || !window.chrome?.runtime?.sendMessage || failedRecently()) return;
   syncing = true;
   try {
     const signedInAt = Date.parse(session.user.last_sign_in_at || '') || 0;
     let reply: Reply;
     try {
       reply = (await window.chrome.runtime.sendMessage(extensionId, { type: 'NOETIX_AUTH_STATUS', signedInAt })) as Reply;
-    } catch {
-      return; // Not installed, or this origin may not message it.
+    } catch (cause) {
+      console.warn(`[Noetix] No extension answered at ${extensionId}:`, cause instanceof Error ? cause.message : cause);
+      return;
     }
-    if (reply?.needsSession) await connectExtension(session);
+    if (reply?.ok !== true) {
+      console.warn('[Noetix] The extension did not understand the sign-in check. It is running old code: reload it in chrome://extensions, then reload this page.');
+    } else if (!reply.needsSession) {
+      console.info('[Noetix] The extension needs no sign-in: it is already signed in, or you signed out of it after signing in here.');
+    } else {
+      await connectExtension(session);
+      sessionStorage.removeItem(FAILED_AT_KEY);
+      console.info('[Noetix] Signed the extension in.');
+    }
   } catch (error) {
-    lastFailureAt = Date.now();
+    sessionStorage.setItem(FAILED_AT_KEY, String(Date.now()));
     console.warn('[Noetix] Could not sign the extension in:', error instanceof Error ? error.message : error);
   } finally {
     syncing = false;
@@ -79,8 +94,8 @@ async function syncExtension(session: Session): Promise<void> {
 
 /**
  * Keeps "signed in here" true for the extension too: checked when the account loads and
- * whenever the tab comes back into view. `enabled` is off during an explicit hand-off, where
- * the sign-in page connects the extension itself.
+ * whenever the tab comes back into view. `enabled` is off on the sign-in page, which either
+ * connects the extension itself (hand-off) or redirects at once, abandoning a request midway.
  */
 export function useExtensionSync(session: Session | null, enabled: boolean): void {
   useEffect(() => {
