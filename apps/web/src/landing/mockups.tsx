@@ -31,19 +31,14 @@ export function Panel({ tabs, tab, onTab, children, chip, height = 470 }: { tabs
   </div>;
 }
 
-function Takeaways({ items }: { items: string[] }) {
-  return <div className="mk-card mk-take"><div className="mk-take-head"><strong>Key Takeaways</strong><span>{items.length} points</span></div>
-    <ol>{items.map((t, i) => { const [a, ...b] = t.split(' – '); return <li key={t}><span className="mk-num">{i + 1}</span><p><b>{a}</b>{b.length ? ` – ${b.join(' – ')}` : ''}</p></li>; })}</ol></div>;
-}
-
+/** A summary the way the side panel shows it: a brief line, marked headings, one slip per point. */
 function SummaryBlock({ badge, minutes, overview, takeaways, extra }: { badge: string; minutes: number; overview: string; takeaways: string[]; extra?: ReactNode }) {
-  return <div className="mk-stack">
+  return <div className="mk-brief">
+    <div className="mk-brief-bar"><span className="mk-kicker">{badge}</span><small>{minutes} min read</small></div>
     {extra}
-    <div className="mk-card">
-      <div className="mk-row between"><span className="mk-badge"><Sparkles size={11}/> {badge}</span><span className="mk-faint">{minutes} min read</span></div>
-      <h4 className="mk-h">Short Overview</h4><p className="mk-p">{overview}</p>
-    </div>
-    <Takeaways items={takeaways}/>
+    <h4 className="mk-mark">Overview</h4><p className="mk-lead">{overview}</p>
+    <h4 className="mk-mark tone-1">Key takeaways</h4>
+    {takeaways.map((t) => { const [a, ...b] = t.split(' – '); return <div key={t} className="mk-slip"><i/><p><b>{a}</b>{b.length ? ` – ${b.join(' – ')}` : ''}</p></div>; })}
   </div>;
 }
 
@@ -103,18 +98,18 @@ export function WebDemo() {
     </div>
 
     <Panel tab={tab} onTab={setTab} tabs={[{ id: 'summary', label: 'Summary' }, { id: 'highlights', label: 'Highlights' }, { id: 'notes', label: 'Notes' }, { id: 'chat', label: 'Chat' }]}>
-      {tab === 'summary' && <SummaryBlock badge="Page Summary" minutes={2}
+      {tab === 'summary' && <SummaryBlock badge="Page brief" minutes={2}
         extra={quick && <div className="mk-card mk-quote"><span className="mk-eyebrow">SELECTION SUMMARY</span><p className="mk-p">Tools usually compact history when it hits roughly three quarters of the model’s limit.</p></div>}
         overview="The article explains how agents shrink a growing conversation so it fits the model’s token limit: when it triggers, common strategies, and how to limit information loss."
         takeaways={['Compaction is inevitable – long chats must be reduced to fit the window.', 'Triggers vary – often a threshold such as 75% of the limit.', 'Summarising is the default – the model writes a shorter version of the session.']}/>}
-      {tab === 'highlights' && <div className="mk-stack"><div className="mk-section-head"><div><span className="mk-eyebrow">SAVED PASSAGES</span><h4 className="mk-h2">Highlights <em>{hlList.length}</em></h4></div></div>
+      {tab === 'highlights' && <div className="mk-stack"><h4 className="mk-mark">Highlights {hlList.length}</h4>
         {hlList.length === 0 ? <Empty icon={<BookOpen size={20}/>} text="Select a passage on the webpage and choose a highlight color."/> :
-          hlList.map((h) => <div key={h.id} className={`mk-saved ${h.color}`}><p>“{h.text}”</p><button type="button" aria-label="Remove highlight" onClick={() => setMarked(null)}><Trash2 size={13}/></button></div>)}</div>}
-      {tab === 'notes' && <div className="mk-stack"><div className="mk-section-head"><div><span className="mk-eyebrow">YOUR THOUGHTS</span><h4 className="mk-h2">Notes <em>{notes.length}</em></h4></div></div>
+          hlList.map((h) => <div key={h.id} className={`mk-saved ${h.color}`}><p><mark>{h.text}</mark></p><button type="button" aria-label="Remove highlight" onClick={() => setMarked(null)}><Trash2 size={13}/></button></div>)}</div>}
+      {tab === 'notes' && <div className="mk-stack"><h4 className="mk-mark">Notes {notes.length}</h4>
         {notes.length === 0 ? <Empty icon={<FileText size={20}/>} text="Select text on the webpage to draft an AI note, or write one manually."/> :
           notes.map((n) => <div key={n.id} className="mk-note"><span className="mk-saved-tag"><Check size={11}/> Saved automatically</span><p>{n.text}</p><div className="mk-row between"><button className="mk-ghost" type="button"><Pencil size={12}/> Edit</button><Trash2 size={13} className="mk-faint"/></div></div>)}</div>}
       {tab === 'chat' && <div className="mk-stack"><span className="mk-eyebrow">ASK ABOUT THIS PAGE</span>
-        {asked && <><div className="mk-card mk-quote"><span className="mk-eyebrow">QUOTED PASSAGE</span><p className="mk-p">“{SENTENCE}”</p></div><Bubble who="you">Why 75% and not 100%?</Bubble><Bubble who="ai">Output tokens also count against the window, so tools keep a buffer. Compacting at about 75% leaves room for the next reply.</Bubble></>}
+        {asked && <div className="mk-thread"><div className="mk-card mk-quote"><span className="mk-eyebrow">QUOTED PASSAGE</span><p className="mk-p">“{SENTENCE}”</p></div><Bubble who="you">Why 75% and not 100%?</Bubble><Bubble who="ai">Output tokens also count against the window, so tools keep a buffer. Compacting at about 75% leaves room for the next reply.</Bubble></div>}
         {!asked && <Empty icon={<MessageCircle size={20}/>} text="Select a passage and press Ask, or type a question below."/>}
         <div className="mk-input"><span>Ask a question about this page…</span><Send size={14}/></div></div>}
     </Panel>
@@ -199,7 +194,7 @@ export function YouTubeDemo() {
     </div>
 
     <Panel tab={tab} onTab={setTab} tabs={[{ id: 'summary', label: 'Summary' }, { id: 'transcript', label: 'Transcript' }, { id: 'notes', label: 'Notes' }, { id: 'chat', label: 'Chat' }]}>
-      {tab === 'summary' && <SummaryBlock badge="Video Summary" minutes={4}
+      {tab === 'summary' && <SummaryBlock badge="Video brief" minutes={4}
         overview="The talk explains how attention lets a model weigh every token against every other token, how transformer blocks stack, and why inference tricks like a KV cache matter."
         takeaways={['Attention builds context – each token is compared with all others.', 'Blocks add memory – feed-forward layers act like associative memory.', 'Caching speeds inference – a KV cache avoids recomputing history.', 'Trade-offs are real – latency, memory and quality pull against each other.']}/>}
       {tab === 'transcript' && <div className="mk-stack">
@@ -207,11 +202,11 @@ export function YouTubeDemo() {
         <div className="mk-row between"><span className="mk-select">All chapters ⌄</span><span className="mk-faint">{shown.length} of {SEGMENTS.length} sections</span></div>
         {shown.length === 0 && <Empty icon={<Search size={20}/>} text="No section matches your search."/>}
         {shown.map((s) => <button type="button" key={s.t} className={`mk-seg${time >= s.t && time < s.t + 400 ? ' now' : ''}`} onClick={() => jump(s.t)}><span className="mk-time"><Play size={9} fill="currentColor"/> {s.label}</span><p>{s.text}</p></button>)}</div>}
-      {tab === 'notes' && <div className="mk-stack"><div className="mk-section-head"><div><span className="mk-eyebrow">CAPTURE A MOMENT</span><h4 className="mk-h2">Notes <em>{notes.length}</em></h4></div></div>
+      {tab === 'notes' && <div className="mk-stack"><h4 className="mk-mark">Notes {notes.length}</h4>
         {notes.map((n) => <div key={n.id} className="mk-note"><div className="mk-row between"><button type="button" className="mk-time" onClick={() => n.time && jump(Number(n.time.split(':')[0]) * 60 + Number(n.time.split(':')[1]))}><Play size={9} fill="currentColor"/> {n.time}</button><span className="mk-saved-tag"><Check size={11}/> Saved</span></div><p>{n.text}</p><div className="mk-row between"><button className="mk-ghost" type="button"><Pencil size={12}/> Edit</button><Trash2 size={13} className="mk-faint"/></div></div>)}</div>}
       {tab === 'chat' && <div className="mk-stack"><span className="mk-eyebrow">QUESTIONS FROM THIS VIDEO</span>
         {answers.length === 0 && QUESTIONS.map((q, i) => <button key={q.q} type="button" className="mk-prompt" onClick={() => setAnswers((a) => [...a, i])}><span className="mk-prompt-i"><Sparkles size={14}/></span><span><b>{q.q}</b><small>Based on this video</small></span><ArrowUpRight size={14}/></button>)}
-        {answers.map((i) => <div key={i} className="mk-stack"><Bubble who="you">{QUESTIONS[i].q}</Bubble><Bubble who="ai">{QUESTIONS[i].a} {QUESTIONS[i].cites.map((c) => <Cite key={c} time={c} onClick={() => jump(Number(c.split(':')[0]) * 60 + Number(c.split(':')[1]))}/>)}</Bubble></div>)}
+        {answers.map((i) => <div key={i} className="mk-thread"><Bubble who="you">{QUESTIONS[i].q}</Bubble><Bubble who="ai">{QUESTIONS[i].a} {QUESTIONS[i].cites.map((c) => <Cite key={c} time={c} onClick={() => jump(Number(c.split(':')[0]) * 60 + Number(c.split(':')[1]))}/>)}</Bubble></div>)}
         <div className="mk-input"><span>Ask a question about the video…</span><Send size={14}/></div></div>}
     </Panel>
   </div>;

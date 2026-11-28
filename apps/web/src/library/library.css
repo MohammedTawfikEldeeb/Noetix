@@ -528,8 +528,50 @@
 .lib-page.is-reading { padding: 0; }
 .lib-reading {
   display: grid;
-  grid-template-columns: minmax(270px, 320px) minmax(0, 1fr);
+  grid-template-columns: var(--rail-width, 300px) 10px minmax(0, 1fr);
   min-height: calc(100vh - 68px);
+}
+.lib-reading.is-rail-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.lib-resizer {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+.lib-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: transparent;
+  transition: background 0.14s ease, width 0.14s ease;
+}
+.lib-resizer:hover::after,
+.lib-resizer.is-dragging::after {
+  width: 3px;
+  background: var(--ink);
+  opacity: 0.35;
+}
+.lib-resizer.is-pdf-resizer {
+  position: sticky;
+  top: 82px;
+  height: calc(100vh - 102px);
+}
+.lib-resizer.is-pdf-resizer::after {
+  top: 12px;
+  bottom: 12px;
+  background: var(--rule);
+}
+.lib-resizer.is-pdf-resizer:hover::after,
+.lib-resizer.is-pdf-resizer.is-dragging::after {
+  background: var(--ink);
+  opacity: 0.45;
 }
 .lib-rail {
   position: sticky;
@@ -1096,7 +1138,9 @@ a.lib-ts-pill:hover { translate: 0 -1px; background: var(--ink); color: #fff; }
 
 @media (max-width: 960px) {
   .lib-reading { grid-template-columns: minmax(0, 1fr); }
-  .lib-rail { display: none; }
+  .lib-rail,
+  .lib-resizer,
+  .lib-rail-show-btn { display: none; }
   .lib-back { display: inline-flex; }
   /* The site header grows with its menu on small screens, so tabs scroll with the page. */
   .lib-tabs { position: static; }
@@ -1135,3 +1179,310 @@ a.lib-ts-pill:hover { translate: 0 -1px; background: var(--ink); color: #fff; }
 @media (prefers-reduced-motion: reduce) {
   .lib-page * { animation: none !important; transition: none !important; }
 }
+
+/* ---- Web PDF Reader Split Workspace, Upload Controls & Quota UX ------------------------- */
+.lib-masthead-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.lib-upload-btn {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+}
+
+.lib-rail-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lib-rail-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lib-rail-close-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--soft);
+  cursor: pointer;
+}
+.lib-rail-close-btn:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.lib-detail-top-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lib-upload-rail-btn {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+}
+
+.lib-usage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--sheet);
+  font: 550 11px var(--mono);
+  color: var(--soft);
+}
+.lib-usage-chip:hover { border-color: var(--ink); color: var(--ink); }
+.lib-usage-chip i { font-style: normal; opacity: 0.5; }
+
+.lib-upload-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 9px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: #fffdf5;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.lib-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(252 249 244 / 0.88);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+
+.lib-drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 30px 40px;
+  border: 2px dashed var(--ink);
+  border-radius: 16px;
+  background: #fff8dc;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.lib-detail:has(.lib-pdf-split) {
+  width: 100%;
+  max-width: none;
+  padding: 0 24px 36px;
+}
+
+.lib-pdf-split {
+  display: grid;
+  grid-template-columns: minmax(280px, var(--pdf-split, 52%)) 14px minmax(300px, 1fr);
+  gap: 0;
+  align-items: start;
+}
+
+.lib-pdf-reader-pane {
+  position: sticky;
+  top: 82px;
+  height: calc(100vh - 102px);
+  min-width: 0;
+}
+
+.lib-pdf-work-pane {
+  min-width: 0;
+  padding-left: 6px;
+}
+
+@media (max-width: 960px) {
+  .lib-pdf-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .lib-pdf-reader-pane {
+    position: static;
+    height: 70vh;
+  }
+  .lib-pdf-work-pane {
+    padding-left: 0;
+  }
+}
+
+.lib-pdf-work-pane .lib-tabs {
+  top: 68px;
+}
+
+.lib-pdf-local-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: #fffdf7;
+}
+.lib-pdf-local-banner p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--soft);
+}
+.lib-pdf-local-banner strong { color: var(--ink); }
+
+.lib-pdf-index-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #1e40af;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.lib-pdf-index-pill.ready { background: #edf8f2; color: #0f6d4c; }
+
+.lib-page-pill.is-clickable {
+  border: 0;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.lib-page-pill.is-clickable:hover {
+  background: #1953bd;
+  color: #fff;
+}
+
+.lib-summary-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.lib-stage-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: #fff6d1;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.lib-attached-quote {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-inline-start: 3px solid var(--yellow);
+  border-radius: 6px;
+  background: #f7f4ec;
+  font-size: 12.5px;
+  color: #4a4943;
+}
+.lib-attached-quote p {
+  margin: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.lib-attached-quote button {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.lib-note-ai-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.lib-note-ai-row input {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12.5px;
+}
+
+.lib-chat-context-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: #fffdf6;
+  font-size: 12px;
+  color: #4a4943;
+}
+.lib-chat-context-chip span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lib-chat-context-chip button {
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  color: var(--faint);
+}
+
+@media (max-width: 1200px) {
+  .lib-pdf-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lib-pdf-reader-pane {
+    position: static;
+    height: 62vh;
+    min-height: 380px;
+  }
+}
+
+.spin { animation: spin-spinner 0.8s linear infinite; }
+
+/* Same colour jobs as the site (theme.css): the logo's blue dot for labels, neutral shadows.
+   Brief labels keep the highlighter dab, as in the extension. */
+.lib-page .lib-lead-eyebrow::before { width: 9px; height: 9px; border-radius: 50%; background: #1f5ff3; }
+.lib-page { --link: #1a4fcc; }
+.lib-page .lib-chat-form:focus-within { border-color: #1f5ff3; box-shadow: 3px 3px 0 #1c1c191f; }

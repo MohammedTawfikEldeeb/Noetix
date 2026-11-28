@@ -33,6 +33,7 @@ PAGE_BREAK = "\f"
 # Up to this many tokens a PDF is "small": the whole text goes into every prompt, exactly like
 # a webpage (about 4–6 normal pages). Anything longer is indexed and chat retrieves from it.
 PDF_SMALL_TOKENS = 6_000
+FREE_MAX_PDF_PAGES = 50
 MAX_PAGES = 2_000
 MAX_TOTAL_CHARS = 3_000_000
 MAX_PAGE_CHARS = 60_000

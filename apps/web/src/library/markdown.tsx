@@ -11,16 +11,26 @@ function parseTimestampSeconds(token: string): number | null {
   return null;
 }
 
+function parseCitationPage(token: string): number | null {
+  if (!/^\((?:pp?|ص)\.?\s?\d{1,4}(?:\s?[–-]\s?\d{1,4})?(?:\s?[,،]\s?\d{1,4})*\)$/.test(token)) return null;
+  const page = Number(token.match(/\d{1,4}/)?.[0]);
+  return Number.isFinite(page) && page >= 1 ? page : null;
+}
+
 export function containsArabic(text: string): boolean {
   return /[؀-ۿݐ-ݿࢠ-ࣿ]/.test(text);
 }
 
-export function renderInline(text: string, youtubeVideoId?: string | null): ReactNode[] {
+export function renderInline(
+  text: string,
+  youtubeVideoId?: string | null,
+  onPageJump?: (page: number) => void,
+): ReactNode[] {
   const parts = text.split(INLINE_TOKEN);
   return parts.map((part, index) => {
     if (!part) return null;
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return <strong key={index}>{renderInline(part.slice(2, -2), youtubeVideoId)}</strong>;
+      return <strong key={index}>{renderInline(part.slice(2, -2), youtubeVideoId, onPageJump)}</strong>;
     }
     if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
       return <em key={index}>{part.slice(1, -1)}</em>;
@@ -57,6 +67,14 @@ export function renderInline(text: string, youtubeVideoId?: string | null): Reac
       return <span key={index} className="lib-ts-pill static">{label}</span>;
     }
     if (/^\((?:pp?|ص)\.?\s?\d/.test(part)) {
+      const page = onPageJump ? parseCitationPage(part) : null;
+      if (page !== null && onPageJump) {
+        return (
+          <button type="button" key={index} className="lib-page-pill is-clickable" onClick={() => onPageJump(page)}>
+            {part}
+          </button>
+        );
+      }
       return <span key={index} className="lib-page-pill">{part}</span>;
     }
     return part;
@@ -80,7 +98,15 @@ export function splitTableRow(line: string): string[] {
  * Renders Markdown safely into React elements (zero raw HTML) with automatic RTL direction,
  * clickable YouTube timestamp badges, and styled PDF page citation pills.
  */
-export function MarkdownView({ text, youtubeVideoId }: { text: string; youtubeVideoId?: string | null }) {
+export function MarkdownView({
+  text,
+  youtubeVideoId,
+  onPageJump,
+}: {
+  text: string;
+  youtubeVideoId?: string | null;
+  onPageJump?: (page: number) => void;
+}) {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   const blocks: ReactNode[] = [];
   let index = 0;
@@ -111,7 +137,7 @@ export function MarkdownView({ text, youtubeVideoId }: { text: string; youtubeVi
     const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
     if (headingMatch) {
       const level = headingMatch[1]!.length;
-      const content = renderInline(headingMatch[2]!.trim(), youtubeVideoId);
+      const content = renderInline(headingMatch[2]!.trim(), youtubeVideoId, onPageJump);
       const Tag = level === 1 ? 'h2' : level === 2 ? 'h3' : 'h4';
       blocks.push(<Tag key={`h-${index}`} dir="auto">{content}</Tag>);
       index += 1;
@@ -130,13 +156,13 @@ export function MarkdownView({ text, youtubeVideoId }: { text: string; youtubeVi
         <div key={`tbl-${index}`} className="lib-table-wrap">
           <table className="lib-table">
             <thead>
-              <tr>{headers.map((cell, cellIdx) => <th key={cellIdx} dir="auto">{renderInline(cell, youtubeVideoId)}</th>)}</tr>
+              <tr>{headers.map((cell, cellIdx) => <th key={cellIdx} dir="auto">{renderInline(cell, youtubeVideoId, onPageJump)}</th>)}</tr>
             </thead>
             <tbody>
               {rows.map((row, rowIdx) => (
                 <tr key={rowIdx}>
                   {headers.map((_, cellIdx) => (
-                    <td key={cellIdx} dir="auto">{renderInline(row[cellIdx] ?? '', youtubeVideoId)}</td>
+                    <td key={cellIdx} dir="auto">{renderInline(row[cellIdx] ?? '', youtubeVideoId, onPageJump)}</td>
                   ))}
                 </tr>
               ))}
@@ -155,7 +181,7 @@ export function MarkdownView({ text, youtubeVideoId }: { text: string; youtubeVi
       }
       blocks.push(
         <blockquote key={`q-${index}`} dir="auto">
-          {renderInline(quoteLines.join(' '), youtubeVideoId)}
+          {renderInline(quoteLines.join(' '), youtubeVideoId, onPageJump)}
         </blockquote>,
       );
       continue;
@@ -169,7 +195,7 @@ export function MarkdownView({ text, youtubeVideoId }: { text: string; youtubeVi
       }
       blocks.push(
         <ul key={`ul-${index}`}>
-          {items.map((item, idx) => <li key={idx} dir="auto">{renderInline(item, youtubeVideoId)}</li>)}
+          {items.map((item, idx) => <li key={idx} dir="auto">{renderInline(item, youtubeVideoId, onPageJump)}</li>)}
         </ul>,
       );
       continue;
@@ -183,7 +209,7 @@ export function MarkdownView({ text, youtubeVideoId }: { text: string; youtubeVi
       }
       blocks.push(
         <ol key={`ol-${index}`}>
-          {items.map((item, idx) => <li key={idx} dir="auto">{renderInline(item, youtubeVideoId)}</li>)}
+          {items.map((item, idx) => <li key={idx} dir="auto">{renderInline(item, youtubeVideoId, onPageJump)}</li>)}
         </ol>,
       );
       continue;
@@ -210,7 +236,7 @@ export function MarkdownView({ text, youtubeVideoId }: { text: string; youtubeVi
     }
     blocks.push(
       <p key={`p-${index}`} dir="auto">
-        {renderInline(paraLines.join(' '), youtubeVideoId)}
+        {renderInline(paraLines.join(' '), youtubeVideoId, onPageJump)}
       </p>,
     );
   }

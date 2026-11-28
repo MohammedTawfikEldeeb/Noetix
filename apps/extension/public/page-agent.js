@@ -1,4 +1,8 @@
 (() => {
+  if (document.documentElement?.hasAttribute('data-noetix-web-app')) {
+    document.getElementById('noetix-selection-ui')?.remove();
+    return;
+  }
   if (window.__noetixPageAgent) return;
   window.__noetixPageAgent = true;
   // A toolbar already in the page was left by the agent from before an extension reload. It can no

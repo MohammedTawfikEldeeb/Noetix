@@ -7,6 +7,7 @@ import {
 import { ChromeIcon, YouTubeIcon, storeUrl } from '../shared';
 import { connectExtension } from '../extension-connect';
 import { ExportDemo, ModelDemo, WebDemo, YouTubeDemo } from './mockups';
+import { PdfDemo } from './PdfDemo';
 import { CountUp, useAutoStep, useReveal, useSpotlight } from './motion';
 import appIcon from '../../../../assets/n_icon_withoutbackground.png';
 import '../landing.css';
@@ -26,10 +27,10 @@ function SectionHead({ kicker, title, lead, center }: { kicker: string; title: R
 
 /* ---- animated illustrations inside cards: real content, looping entrance ---- */
 const ArtSummary = () => <div className="art-card art-sum">
-  <div className="art-row"><span className="art-badge"><Sparkles size={10}/> Page Summary</span><span className="art-faint">2 min read</span><span className="art-btns"><i>Regenerate</i><i>Copy</i></span></div>
-  <b className="art-h">Short Overview</b>
+  <div className="art-row"><span className="art-badge">Page brief</span><span className="art-faint">2 min read</span><span className="art-btns"><i>Regenerate</i><i>Copy</i></span></div>
+  <b className="art-h mk-mark">Overview</b>
   <p className="art-in" style={stagger(0)}>Agents shrink a growing chat so it fits the model’s window: when it triggers, the common strategies, and how to lose less.</p>
-  <ol>{['Compaction is inevitable', 'Triggers vary, often at 75%', 'Summarising is the default'].map((t, n) => <li key={t} className="art-in" style={stagger(n + 1)}><em>{n + 1}</em>{t}</li>)}</ol>
+  <ol>{['Compaction is inevitable', 'Triggers vary, often at 75%', 'Summarising is the default'].map((t, n) => <li key={t} className="art-in" style={stagger(n + 1)}><em/>{t}</li>)}</ol>
 </div>;
 const ArtHighlight = () => <div className="art-hl"><p><mark>Highlight the line</mark> that matters, keep the rest.</p><div className="art-hl-dots"><i className="blue"/><i className="yellow"/><i className="green"/><i className="pink"/><i className="purple"/><i className="orange"/><i className="red"/></div><span className="art-pill art-in" style={stagger(3)}><Check size={11}/> Saved to Highlights</span></div>;
 const ArtNote = () => <div className="art-card art-note2">
@@ -47,10 +48,10 @@ const ArtChat = () => <div className="art-chat2">
 </div>;
 
 const SCENES = [
-  { icon: <Download size={18}/>, title: 'Add Noetix to Chrome', text: 'Pin it to the toolbar and click it on any page. The side panel opens next to what you are reading.' },
-  { icon: <Sparkles size={18}/>, title: 'Get the summary', text: 'Noetix reads the article or the video transcript and streams an overview with numbered takeaways.' },
+  { icon: <Download size={18}/>, title: 'Add Noetix to Chrome', text: 'Pin it to the toolbar and click it on any page or PDF. The side panel opens next to what you are reading.' },
+  { icon: <Sparkles size={18}/>, title: 'Get the summary', text: 'Noetix reads the article, the PDF or the video transcript and streams an overview with key takeaways.' },
   { icon: <Highlighter size={18}/>, title: 'Highlight and take notes', text: 'Select text for the toolbar, or use the menu on the YouTube player. Highlights and notes land in their tabs.' },
-  { icon: <MessageCircle size={18}/>, title: 'Ask questions', text: 'Chat about the page or video. Answers quote the passage and cite timestamps you can click.' },
+  { icon: <MessageCircle size={18}/>, title: 'Ask questions', text: 'Chat about the page, video or PDF. Answers cite timestamps or page numbers you can click.' },
   { icon: <FileText size={18}/>, title: 'Export it anywhere', text: 'One click sends summaries, transcripts and notes to Notion, Obsidian, Markdown or plain text.' },
 ];
 const SCENE_TAB = ['Summary', 'Summary', 'Highlights', 'Chat', 'Summary'];
@@ -75,11 +76,11 @@ function Scene({ step }: { step: number }) {
         <div className="sc-tabs">{['Summary', 'Highlights', 'Notes', 'Chat'].map((t) => <span key={t} className={SCENE_TAB[step] === t ? 'on' : ''}>{t}</span>)}</div>
         {step === 0 && <div className="sc-empty"><img src={appIcon} alt=""/><b>Ready on this page</b><small>Create an AI summary of this page when you’re ready.</small><span>Summarize page</span></div>}
         {step === 1 && <div className="sc-card">
-          <div className="sc-row"><em className="sc-badge"><Sparkles size={9}/> Page Summary</em><small>2 min read</small></div>
-          <b className="sc-h">Short Overview</b>
-          <p className="sc-in" style={stagger(0)}>Agents shrink a growing conversation so it fits the model’s token limit, and try to lose as little as possible.</p>
-          <b className="sc-h">Key Takeaways</b>
-          {['Compaction is inevitable', 'Triggers vary – often 75%', 'Summarising is the default'].map((t, n) => <div key={t} className="sc-take sc-in" style={stagger(n + 1)}><b>{n + 1}</b><span>{t}</span></div>)}
+          <div className="sc-row"><em className="sc-kicker">Page brief</em><small>2 min read</small></div>
+          <b className="sc-mark-title">Overview</b>
+          <p className="sc-lead sc-in" style={stagger(0)}>Agents shrink a growing conversation so it fits the model’s token limit, and try to lose as little as possible.</p>
+          <b className="sc-mark-title tone-1">Key takeaways</b>
+          {['Compaction is inevitable', 'Triggers vary – often 75%', 'Summarising is the default'].map((t, n) => <div key={t} className="sc-take sc-in" style={stagger(n + 1)}><b/><span>{t}</span></div>)}
         </div>}
         {step === 2 && <>
           <div className="sc-head"><small>SAVED PASSAGES</small><b>Highlights <em>1</em></b></div>
@@ -106,7 +107,7 @@ function Scene({ step }: { step: number }) {
 }
 
 const MARQUEE = [
-  [<Sparkles size={14}/>, 'Page and video summaries'], [<Highlighter size={14}/>, 'Highlights in 4 colours'], [<FileText size={14}/>, 'Timestamped notes'],
+  [<Sparkles size={14}/>, 'Page, video and PDF summaries'], [<Highlighter size={14}/>, 'Highlights in 7 colours'], [<FileText size={14}/>, 'PDF answers with page numbers'],
   [<MessageCircle size={14}/>, 'Chat with citations'], [<Search size={14}/>, 'Searchable transcripts'], [<Download size={14}/>, 'Notion · Obsidian · Markdown'],
   [<Languages size={14}/>, 'Arabic and 10+ languages'], [<Zap size={14}/>, '30+ AI models'],
 ] as const;
@@ -130,11 +131,13 @@ const STYLES = [
 const LANGS = ['English', 'العربية', 'Español', 'Français', 'Deutsch', 'Português', 'हिन्दी', '日本語', '한국어', '中文'];
 
 const FAQ = [
-  ['Does it work on every website?', 'Noetix works on web pages with readable text, and on YouTube videos that have a transcript. Some browser pages, like the Chrome Web Store, can’t be opened by extensions.'],
-  ['Where does my saved content go?', 'Highlights, notes and summaries are saved to your Noetix account after you sign in. Exports go where you choose; Notion and Obsidian need to be connected first.'],
+  ['Does it work on every website?', 'Noetix works on web pages with readable text, on YouTube videos that have a transcript, and on PDFs with selectable text. Some browser pages, like the Chrome Web Store, can’t be opened by extensions.'],
+  ['Which PDFs can it read?', 'PDFs with selectable text, up to 150 MB. The Free plan covers documents of up to 50 pages; paid plans read up to 2,000. Scanned pages without a text layer can’t be read yet.'],
+  ['Can I use a PDF from my computer?', 'Yes. Upload it straight into Noetix Reader without changing any browser setting. To open local files in Chrome’s own viewer instead, turn on “Allow access to file URLs” for Noetix.'],
+  ['Where does my saved content go?', 'Highlights, notes and summaries are saved to your Noetix account after you sign in, and show up in your Library on this site. Exports go where you choose; Notion and Obsidian need to be connected first.'],
   ['What happens if I export twice?', 'Exporting again with the same name replaces the previous export, so you never end up with duplicates.'],
   ['How are the limits counted?', 'There are no credits to budget. Each plan gives you a number of summaries, chat messages, transcripts and note drafts, and you spend one each time you use it. See the pricing page for the figures on each plan.'],
-  ['Do you store my browsing or YouTube history?', 'No. Noetix only processes the page or video you open it on. It does not scan your browsing or YouTube history.'],
+  ['Do you store my browsing or YouTube history?', 'No. Noetix only processes the page, video or PDF you open it on. It does not scan your browsing or YouTube history.'],
 ];
 
 export function HomePage({ session }: { session: Session | null }) {
@@ -165,9 +168,9 @@ export function HomePage({ session }: { session: Session | null }) {
       <div className="lp-blobs" aria-hidden="true"><i/><i/><i/></div>
       <div className="lp-grid-bg" aria-hidden="true"/>
       <div className="wrap lp-hero-inner">
-        <div className="announcement lp-rise" style={stagger(0)}><Sparkles size={14}/> Your reading and video companion</div>
+        <div className="announcement lp-rise" style={stagger(0)}><Sparkles size={14}/> Articles, videos and PDFs, one companion</div>
         <h1 className="lp-rise" style={stagger(1)}>Read it. Watch it.<br/><span className="lp-shine">Actually keep it.</span></h1>
-        <p className="lp-rise" style={stagger(2)}>Noetix lives in Chrome’s side panel. It summarises any article or YouTube video, lets you highlight, take notes and ask questions, then sends it all to Notion, Obsidian or Markdown.</p>
+        <p className="lp-rise" style={stagger(2)}>Noetix lives in Chrome’s side panel. It summarises articles, YouTube videos and PDFs, lets you highlight, take notes and ask questions, then sends it all to Notion, Obsidian or Markdown.</p>
         <div className="hero-actions lp-rise" style={stagger(3)}>{installButton}<a className="button button-light hero-btn-secondary" href="#how-it-works"><span>See how it works</span><ArrowRight size={16}/></a></div>
         {connectionMessage && <div className={`connection-message ${ok ? 'success' : 'error'}`} role="status">{ok && <CheckCircle2 size={15}/>}<span>{connectionMessage}</span></div>}
         <div className="lp-stage lp-stage-hero lp-rise" style={stagger(4)}>
@@ -220,13 +223,26 @@ export function HomePage({ session }: { session: Session | null }) {
     <section className="lp-section wrap" id="web-pages">
       <SectionHead kicker="ON ANY WEB PAGE" title={<>Summarise the page, then <span className="lp-u">keep what matters.</span></>} lead="Four tabs keep everything about a page in one place. Select any text and a small toolbar appears, the same way it does on a video."/>
       <div className="lp-bento">
-        <Tile i={0} wide icon={<Sparkles size={20}/>} title="Page summary" art={<ArtSummary/>}>A short overview and numbered key takeaways with an estimated reading time. Regenerate it, copy it, and choose how detailed it should be.</Tile>
+        <Tile i={0} wide icon={<Sparkles size={20}/>} title="Page summary" art={<ArtSummary/>}>A short overview and the key takeaways, with an estimated reading time. Regenerate it, copy it, and choose how detailed it should be.</Tile>
         <Tile i={1} icon={<Highlighter size={20}/>} title="Highlights in seven colours" art={<ArtHighlight/>}>Blue, yellow, green, pink, purple, orange or red. Every passage is saved in the Highlights tab with its colour.</Tile>
         <Tile i={2} icon={<FileText size={20}/>} title="Notes from a selection" art={<ArtNote/>}>Draft a note with AI or write it yourself. Notes save automatically and stay editable.</Tile>
         <Tile i={3} icon={<Search size={20}/>} title="Summarize a selection" art={<ArtShrink/>}>Not the whole page? Summarise just the paragraph you selected.</Tile>
         <Tile i={4} icon={<MessageCircle size={20}/>} title="Ask about this page" art={<ArtChat/>}>Press Ask and the passage is quoted into chat, so answers stay tied to what you read.</Tile>
       </div>
     </section>
+
+    {/* ---------------- PDF ---------------- */}
+    <section className="lp-section lp-alt" id="pdf"><div className="wrap">
+      <SectionHead center kicker="NEW · PDF READER" title={<>Question a PDF, then jump to <span className="lp-u">the page that answers.</span></>} lead="The same four tabs work on a PDF. In Noetix Reader you highlight straight on the page, and every page number in a summary or an answer takes you there."/>
+      <div className="lp-stage" data-reveal><div className="lp-stage-label">Live demo · highlight a line, then press a page number</div><PdfDemo/></div>
+      <div className="lp-bento lp-bento-4">
+        <Tile i={0} icon={<FileText size={20}/>} title="Open or upload">Open a PDF from the web, or drop a file from your computer into Noetix Reader.</Tile>
+        <Tile i={1} icon={<Highlighter size={20}/>} title="Highlight on the page">Seven colours, painted on the document itself and kept in the Highlights tab.</Tile>
+        <Tile i={2} icon={<MessageCircle size={20}/>} title="Answers cite pages">Click a page reference to check the source. Select a passage to ask about exactly that.</Tile>
+        <Tile i={3} icon={<BookOpen size={20}/>} title="Long documents">Read section by section, with deep Q&amp;A across as many as 2,000 pages on paid plans.</Tile>
+      </div>
+      <p className="lp-pdf-note">PDFs need selectable text, so scanned pages can’t be read yet. The Free plan covers PDFs of up to 50 pages.</p>
+    </div></section>
 
     {/* ---------------- STATS ---------------- */}
     <section className="wrap"><div className="lp-stats" data-reveal>
@@ -250,7 +266,7 @@ export function HomePage({ session }: { session: Session | null }) {
       </div>
       <div className="lp-stage" data-reveal><div className="lp-stage-label">Live demo · switch destination and contents</div><ExportDemo/></div>
       <ul className="lp-checks">
-        {['Notion, Obsidian, Markdown (.md) and plain text (.txt)', 'Summary, Transcript, Notes, or Everything at once', 'Organised as Noetix › YouTube › video, or Noetix › Web Pages › page', 'Obsidian notes get properties: title, tags, content_type, source_url', 'Notion gets a page per item with Highlights, Notes and Summary sub-pages', 'Exporting again with the same name replaces the previous export'].map((t, n) => <li key={t} data-reveal style={stagger(n)}><Check size={15}/>{t}</li>)}
+        {['Notion, Obsidian, Markdown (.md) and plain text (.txt)', 'Summary, Transcript, Notes, or Everything at once', 'Organised under Noetix › YouTube, Web Pages or PDFs', 'Obsidian notes get properties: title, tags, content_type, source_url', 'Notion gets a page per item with Highlights, Notes and Summary sub-pages', 'Exporting again with the same name replaces the previous export'].map((t, n) => <li key={t} data-reveal style={stagger(n)}><Check size={15}/>{t}</li>)}
       </ul>
     </div></section>
 
@@ -302,9 +318,9 @@ export function HomePage({ session }: { session: Session | null }) {
       <div className="lp-blobs" aria-hidden="true"><i/><i/></div>
       <span className="section-kicker">UNDERSTAND MORE. REMEMBER BETTER.</span>
       <h2>Keep the ideas that matter.</h2>
-      <p>Open any article or video and see what you can take away.</p>
+      <p>Open any article, video or PDF and see what you can take away.</p>
       <div className="hero-actions">{installButton}<a className="button button-light hero-btn-secondary" href="/pricing"><span>See pricing</span><ArrowRight size={16}/></a></div>
-      <div className="lp-cta-pills"><span><Globe size={13}/> Any web page</span><span><Play size={13}/> YouTube</span><span><Download size={13}/> Notion · Obsidian · Markdown</span></div>
+      <div className="lp-cta-pills"><span><Globe size={13}/> Any web page</span><span><Play size={13}/> YouTube</span><span><FileText size={13}/> PDFs</span><span><Download size={13}/> Notion · Obsidian · Markdown</span></div>
     </div></section>
   </main>;
 }

@@ -93,13 +93,24 @@ def _quota_message(label: str, limit: int, period: str, required_plan_name: str 
 
 
 class PlanFeatureError(BillingError):
-    """The plan does not include a capability (e.g. Notion export)."""
+    """The plan does not include a capability (e.g. Long PDFs, Notion export)."""
 
-    def __init__(self, feature: str, label: str, required_plan: str | None):
-        super().__init__(
-            "feature_not_in_plan",
-            f"{label} is not included in your plan.",
-            403,
-            feature=feature,
-            required_plan=required_plan,
-        )
+    def __init__(
+        self,
+        feature: str,
+        label: str,
+        required_plan: str | None,
+        required_plan_name: str | None = None,
+        plan_id: str | None = None,
+        plan_name: str | None = None,
+    ):
+        base = f"{label} is not included in your plan."
+        message = f"{base} Upgrade to {required_plan_name} for access." if required_plan_name else base
+        extra: dict[str, object] = {"feature": feature, "required_plan": required_plan}
+        if required_plan_name is not None:
+            extra["required_plan_name"] = required_plan_name
+        if plan_id is not None:
+            extra["plan_id"] = plan_id
+        if plan_name is not None:
+            extra["plan_name"] = plan_name
+        super().__init__("feature_not_in_plan", message, 403, **extra)

@@ -9,8 +9,10 @@ from app.auth.security import AuthenticatedUser, get_current_user
 from app.db.models import ContentItem, PdfContent
 from app.main import app
 from app.routes import chat as chat_routes
+from app.routes import content as content_routes
 from app.routes import summaries as summary_routes
 from app.services.billing import metering
+from app.services.billing.errors import PlanFeatureError
 from app.services.retrieval import PassageSelection
 from tests.billing_factories import model
 
@@ -203,6 +205,116 @@ def test_scanned_pdf_upload_is_rejected(client):
     })
     assert response.status_code == 422
     assert "scanned" in response.json()["detail"]
+
+
+def test_long_pdf_upload_requires_starter_when_new_on_free_plan(monkeypatch, client):
+    long_pages = [f"Page {n} body text for testing length gating." * 2 for n in range(1, 52)]
+
+    class UploadDb:
+        async def scalar(self, _statement):
+            return None
+
+    @asynccontextmanager
+    async def user_session(_user_id):
+        yield UploadDb()
+
+    class FreeQuotas:
+        def require_feature(self, feature, label):
+            raise PlanFeatureError(feature, label, "starter", required_plan_name="Starter", plan_id="free", plan_name="Free")
+
+    async def fake_quotas(_db, _user_id):
+        return FreeQuotas()
+
+    monkeypatch.setattr(content_routes, "get_user_session", user_session)
+    monkeypatch.setattr(content_routes, "quotas_for", fake_quotas)
+
+    response = client.post("/api/v1/content/pdf", json={
+        "title": "Long Book", "file_sha256": "d" * 64, "pages": long_pages,
+    })
+    assert response.status_code == 403
+    err = response.json()["error"]
+    assert err["code"] == "feature_not_in_plan"
+    assert err["feature"] == "long_pdfs"
+    assert err["required_plan"] == "starter"
+    assert err["required_plan_name"] == "Starter"
+
+
+def test_fifty_page_pdf_and_starter_long_pdf_uploads_succeed(monkeypatch, client):
+    fifty_pages = [f"Page {n} body text for testing free limit." * 2 for n in range(1, 51)]
+    sixty_pages = [f"Page {n} body text for starter limit." * 2 for n in range(1, 61)]
+
+    class UploadDb:
+        async def scalar(self, _statement):
+            return None
+
+    @asynccontextmanager
+    async def user_session(_user_id):
+        yield UploadDb()
+
+    class StarterQuotas:
+        def require_feature(self, _feature, _label):
+            return None
+
+    async def fake_quotas(_db, _user_id):
+        return StarterQuotas()
+
+    async def fake_upsert(*_args, **_kwargs):
+        return _content(), _pdf_body("large", sixty_pages), False
+
+    async def fake_payload(*_args, **_kwargs):
+        return {
+            "id": str(CONTENT_ID), "content_id": str(CONTENT_ID), "pdf_id": "a" * 64,
+            "url": "file:///Book.pdf", "title": "Book", "text_sha256": "b" * 64,
+            "page_count": 50, "size_class": "large", "index_status": "none",
+            "outline": [], "summary": None, "selection_summaries": [], "notes": [], "highlights": [], "conversations": [],
+        }
+
+    monkeypatch.setattr(content_routes, "get_user_session", user_session)
+    monkeypatch.setattr(content_routes, "quotas_for", fake_quotas)
+    monkeypatch.setattr(content_routes, "upsert_pdf_content", fake_upsert)
+    monkeypatch.setattr(content_routes, "_pdf_payload", fake_payload)
+
+    free_ok = client.post("/api/v1/content/pdf", json={
+        "title": "50 Pages", "file_sha256": "e" * 64, "pages": fifty_pages,
+    })
+    assert free_ok.status_code == 200
+
+    starter_ok = client.post("/api/v1/content/pdf", json={
+        "title": "60 Pages", "file_sha256": "f" * 64, "pages": sixty_pages,
+    })
+    assert starter_ok.status_code == 200
+
+
+def test_existing_long_pdf_still_opens_when_downgraded_to_free(monkeypatch, client):
+    sixty_pages = [f"Page {n} body text." * 2 for n in range(1, 61)]
+
+    class ExistingDb:
+        async def scalar(self, _statement):
+            return CONTENT_ID
+
+    @asynccontextmanager
+    async def user_session(_user_id):
+        yield ExistingDb()
+
+    async def fake_upsert(*_args, **_kwargs):
+        return _content(), _pdf_body("large", sixty_pages), False
+
+    async def fake_payload(*_args, **_kwargs):
+        return {
+            "id": str(CONTENT_ID), "content_id": str(CONTENT_ID), "pdf_id": "a" * 64,
+            "url": "file:///Book.pdf", "title": "Book", "text_sha256": "b" * 64,
+            "page_count": 60, "size_class": "large", "index_status": "ready",
+            "outline": [], "summary": None, "selection_summaries": [], "notes": [], "highlights": [], "conversations": [],
+        }
+
+    monkeypatch.setattr(content_routes, "get_user_session", user_session)
+    monkeypatch.setattr(content_routes, "upsert_pdf_content", fake_upsert)
+    monkeypatch.setattr(content_routes, "_pdf_payload", fake_payload)
+
+    res = client.post("/api/v1/content/pdf", json={
+        "title": "Saved Book", "file_sha256": "a" * 64, "pages": sixty_pages,
+    })
+    assert res.status_code == 200
 
 
 @pytest.mark.asyncio

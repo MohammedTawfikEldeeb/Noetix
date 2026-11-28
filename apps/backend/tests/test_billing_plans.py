@@ -168,7 +168,12 @@ def test_cards_report_which_features_each_plan_includes():
     free, pro, _ = build_plan_cards(CATALOG)
     assert {f["key"]: f["included"] for f in free["features"]}["priority_support"] is False
     assert {f["key"]: f["included"] for f in pro["features"]}["priority_support"] is True
-    assert {f["label"] for f in pro["features"]} >= {"Markdown & TXT export", "Priority support"}
+    assert {f["label"] for f in pro["features"]} >= {
+        "Web Library & PDF Reader",
+        "Long PDFs (up to 2,000 pages) & deep Q&A",
+        "Markdown & TXT export",
+        "Priority support",
+    }
 
 
 def test_cards_group_the_models_a_plan_reaches_by_tier():

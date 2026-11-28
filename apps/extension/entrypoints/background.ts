@@ -51,6 +51,15 @@ export default defineBackground(() => {
       .split(',').map((value) => value.trim()).filter(Boolean).map((value) => new URL(value).origin),
   );
 
+  const isNoetixWebApp = (rawUrl?: string): boolean => {
+    try {
+      const url = new URL(rawUrl || '');
+      return allowedOrigins.has(url.origin) || url.hostname === 'noetix.app' || url.hostname === 'www.noetix.app';
+    } catch {
+      return false;
+    }
+  };
+
   /** Highlights to repaint on page load: this device's guest highlights first, then the signed-in mirror. */
   const getHighlightsForUrl = async (rawUrl: string): Promise<PageHighlightsResponse> => {
     const pageId = await sha256(canonicalUrl(rawUrl));
@@ -151,6 +160,8 @@ export default defineBackground(() => {
       let tabUrl: URL;
       try { pageUrl = new URL(sender.url || sender.tab.url || ''); tabUrl = new URL(sender.tab.url || ''); } catch { return false; }
       if (!['http:', 'https:'].includes(pageUrl.protocol) || pageUrl.origin !== tabUrl.origin) return false;
+      // The Noetix web app has its own built-in PDF reader and selection toolbar.
+      if (isNoetixWebApp(pageUrl.href)) return false;
       const action = message.action;
       if (typeof action !== 'string' || !['highlight', 'summary', 'note', 'chat'].includes(action)) return false;
       const pendingWebSelection = {
@@ -223,7 +234,7 @@ export default defineBackground(() => {
           void chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: url.href } satisfies OpenedFor });
         } else if (url.protocol === 'http:' || url.protocol === 'https:' || (url.protocol === 'file:' && isPdfUrl(url.href))) {
           void chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: url.href } satisfies OpenedFor });
-          if (!youtube) {
+          if (!youtube && !isNoetixWebApp(url.href)) {
             pageUrl = url;
             // A local PDF is read through file:///*; Chrome's "Allow access to file URLs" switch gates it too.
             pagePermission = chrome.permissions.request({ origins: [url.protocol === 'file:' ? 'file:///*' : `${url.origin}/*`] });
@@ -260,6 +271,7 @@ export default defineBackground(() => {
   });
 
   const injectPageAgentIfAllowed = async (tabId: number, rawUrl: string) => {
+    if (isNoetixWebApp(rawUrl)) return;
     try {
       const url = new URL(rawUrl);
       if (await chrome.permissions.contains({ origins: [`${url.origin}/*`] })) {

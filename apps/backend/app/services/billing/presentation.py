@@ -24,7 +24,7 @@ TIER_LABELS = {"basic": "Standard models", "advanced": "Advanced models", "deep"
 # already cased to read as "800 / month page & video summaries". `tier` names the models an
 # allowance buys — only the scarce tiers, since listing every standard model is a wall of names.
 QUOTA_COPY: dict[str, dict[str, str]] = {
-    "basic_summaries": {"label": "Page & video summaries", "noun": "page & video summaries"},
+    "basic_summaries": {"label": "Page, video & PDF summaries", "noun": "page, video & PDF summaries"},
     "advanced_actions": {"label": "Advanced models", "noun": "advanced-model actions", "tier": "advanced"},
     "deep_actions": {"label": "Deep models", "noun": "deep-model actions", "tier": "deep"},
     "chat_messages": {"label": "AI chat messages", "noun": "AI chat messages"},
@@ -36,6 +36,8 @@ QUOTA_COPY: dict[str, dict[str, str]] = {
 }
 
 FEATURE_COPY = {
+    "web_pdf_reader": "Web Library & PDF Reader",
+    "long_pdfs": "Long PDFs (up to 2,000 pages) & deep Q&A",
     "export_markdown": "Markdown & TXT export",
     "priority_support": "Priority support",
 }

@@ -159,6 +159,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
       setReading(null);
       if (error instanceof PdfAccessError) setAccess(error.kind === 'file' ? 'file-setting' : 'needed');
       setStatus(errorMessage(error, 'Could not read this PDF.'));
+      setAiError(error);
     } finally {
       loadingRef.current = false;
     }

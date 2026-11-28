@@ -1,29 +1,44 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   Copy,
   Download,
   ExternalLink,
+  FileUp,
+  Loader2,
+  PanelLeftOpen,
   Pencil,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Send,
+  Sparkles,
   Trash2,
+  WandSparkles,
+  X,
 } from 'lucide-react';
+import { isBillingError } from '../billing/billing-errors';
+import { QuotaAlert, UpgradeModal } from '../billing/QuotaAlert';
 import {
   buildExportDocuments,
+  createHighlight,
   createNote,
   deleteHighlight,
   deleteLibraryItem,
   deleteNote,
   downloadLibraryExport,
+  draftWebpageNote,
   exportToNotion,
   formatSeconds,
   getConversation,
   getLibraryItem,
+  savePdf,
   streamChatMessage,
+  streamPdfSummary,
+  streamSelectionSummary,
   updateNote,
 } from './library.api';
 import type {
@@ -35,7 +50,13 @@ import type {
 } from './library.types';
 import { MarkdownView, containsArabic } from './markdown';
 import { SummaryBrief } from './SummaryBrief';
+import type { ReaderAction } from './pdf/WebPdfReader';
+import { deleteWebPdf, readWebPdfBytes, saveWebPdf } from './pdf/web-pdf.store';
 import brandMark from '../../../../assets/n_icon_withoutbackground.png';
+
+const LazyWebPdfReader = lazy(() =>
+  import('./pdf/WebPdfReader').then((module) => ({ default: module.WebPdfReader })),
+);
 
 type DetailTab = 'Summary' | 'Highlights' | 'Transcript' | 'Notes' | 'Chat';
 
@@ -72,7 +93,6 @@ function formatOrigin(detail: LibraryItemDetail): string {
   }
 }
 
-/** An AI draft is a takeaway line with "- " points under it, or one of the older labelled shapes. */
 function noteKind(note: LibraryNote): 'passage' | 'ai' | 'own' {
   if (note.source_text?.trim() && note.body.trim() === note.source_text.trim()) return 'passage';
   const drafted = Boolean(note.instruction)
@@ -103,13 +123,30 @@ function formatShortDate(iso: string | null | undefined): string {
   return new Date(time).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+const PDF_SPLIT_KEY = 'noetix.library.pdfSplitRatio';
+const DEFAULT_PDF_SPLIT = 0.52;
+const MIN_PDF_SPLIT = 0.28;
+const MAX_PDF_SPLIT = 0.76;
+
+function readStoredPdfSplit(): number {
+  try {
+    const parsed = Number(localStorage.getItem(PDF_SPLIT_KEY));
+    if (Number.isFinite(parsed) && parsed >= MIN_PDF_SPLIT && parsed <= MAX_PDF_SPLIT) return parsed;
+  } catch { /* ignore */ }
+  return DEFAULT_PDF_SPLIT;
+}
+
 export function ItemDetailView({
   token,
   sourceType,
   sourceId,
+  railOpen = true,
+  onToggleRail,
   onBack,
   onDeleted,
   onCountsChanged,
+  onUsageChanged,
+  onSelectPdf,
   userInitial,
   userAvatarUrl,
 }: {
@@ -118,17 +155,38 @@ export function ItemDetailView({
   userAvatarUrl?: string;
   sourceType: SourceType;
   sourceId: string;
+  railOpen?: boolean;
+  onToggleRail?: () => void;
   onBack: () => void;
   onDeleted: (contentId: string) => void;
   onCountsChanged: (
     contentId: string,
     patch: Partial<Pick<LibraryItemSummary, 'notes_count' | 'highlights_count' | 'conversations_count'>>,
   ) => void;
+  onUsageChanged?: () => void;
+  onSelectPdf?: (sha256: string) => void;
 }) {
   const [detail, setDetail] = useState<LibraryItemDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [billingError, setBillingError] = useState<unknown>(null);
   const [tab, setTab] = useState<DetailTab>('Summary');
+
+  const [pdfBytes, setPdfBytes] = useState<ArrayBuffer | null>(null);
+  const [readerOpen, setReaderOpen] = useState(true);
+  const [pdfSplitRatio, setPdfSplitRatio] = useState<number>(readStoredPdfSplit);
+  const [resizingPdf, setResizingPdf] = useState(false);
+  const pdfSplitRef = useRef<HTMLDivElement>(null);
+  const [targetPage, setTargetPage] = useState<{ page: number; seq: number } | null>(null);
+  const [pdfAttachBusy, setPdfAttachBusy] = useState('');
+  const [pdfAttachError, setPdfAttachError] = useState('');
+  const localPdfInputRef = useRef<HTMLInputElement>(null);
+
+  const [summaryBusy, setSummaryBusy] = useState(false);
+  const [summaryStage, setSummaryStage] = useState('');
+  const [summaryDraft, setSummaryDraft] = useState('');
+  const [summaryError, setSummaryError] = useState('');
+  const [pendingSelection, setPendingSelection] = useState<{ selectedText: string; text: string } | null>(null);
 
   const [copiedHighlightId, setCopiedHighlightId] = useState<string | null>(null);
 
@@ -142,6 +200,9 @@ export function ItemDetailView({
 
   const [noteComposerOpen, setNoteComposerOpen] = useState(false);
   const [newNoteBody, setNewNoteBody] = useState('');
+  const [noteSource, setNoteSource] = useState('');
+  const [noteInstruction, setNoteInstruction] = useState('');
+  const [noteDrafting, setNoteDrafting] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingNoteBody, setEditingNoteBody] = useState('');
   const [noteBusy, setNoteBusy] = useState(false);
@@ -153,31 +214,59 @@ export function ItemDetailView({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
   const [chatPrompt, setChatPrompt] = useState('');
+  const [chatContext, setChatContext] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
   const [chatError, setChatError] = useState('');
   const loadedConversationRef = useRef<string | null>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
 
+  function captureError(cause: unknown, setInline: (msg: string) => void, fallback: string) {
+    if (isBillingError(cause)) {
+      setBillingError(cause);
+      setInline('');
+    } else {
+      setInline(cause instanceof Error ? cause.message : fallback);
+    }
+  }
+
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError('');
+    setBillingError(null);
     setDetail(null);
     setTab('Summary');
+    setPdfBytes(null);
+    setReaderOpen(true);
+    setTargetPage(null);
+    setPdfAttachBusy('');
+    setPdfAttachError('');
+    setSummaryBusy(false);
+    setSummaryStage('');
+    setSummaryDraft('');
+    setSummaryError('');
+    setPendingSelection(null);
     setConfirmDelete(false);
     setExportOpen(false);
     setExportFeedback(null);
     setNoteComposerOpen(false);
+    setNoteSource('');
+    setNoteInstruction('');
     setEditingNoteId(null);
     setTranscriptQuery('');
     setMessages([]);
+    setChatContext('');
     setChatError('');
     loadedConversationRef.current = null;
 
-    void getLibraryItem(token, sourceType, sourceId)
-      .then((loaded) => {
+    void Promise.all([
+      getLibraryItem(token, sourceType, sourceId),
+      sourceType === 'pdf' ? readWebPdfBytes(sourceId) : Promise.resolve(null),
+    ])
+      .then(([loaded, localBytes]) => {
         if (!active) return;
         setDetail(loaded);
+        setPdfBytes(localBytes);
         setActiveConversationId(loaded.conversations[0]?.id ?? null);
       })
       .catch((cause) => {
@@ -192,6 +281,20 @@ export function ItemDetailView({
       active = false;
     };
   }, [token, sourceType, sourceId]);
+
+  useEffect(() => {
+    if (!detail || detail.source_type !== 'pdf' || detail.index_status !== 'indexing') return;
+    const timer = window.setInterval(() => {
+      void getLibraryItem(token, 'pdf', detail.source_id)
+        .then((fresh) => {
+          setDetail((current) =>
+            current && current.id === fresh.id ? { ...current, index_status: fresh.index_status } : current,
+          );
+        })
+        .catch(() => undefined);
+    }, 3_000);
+    return () => window.clearInterval(timer);
+  }, [token, detail?.id, detail?.source_type, detail?.source_id, detail?.index_status]);
 
   useEffect(() => {
     if (!exportOpen) return;
@@ -254,7 +357,7 @@ export function ItemDetailView({
   if (error || !detail) {
     return (
       <div className="lib-detail-state">
-        <button type="button" className="lib-back-mobile" onClick={onBack}>
+        <button type="button" className="lib-back" onClick={onBack}>
           <ArrowLeft size={15} />
           <span>Back to Library</span>
         </button>
@@ -278,19 +381,196 @@ export function ItemDetailView({
     ? <img src={userAvatarUrl} alt="" referrerPolicy="no-referrer" />
     : userInitial;
 
+  const showSplitReader = detail.source_type === 'pdf' && Boolean(pdfBytes) && readerOpen;
+  const handlePageJump = (page: number) => {
+    if (!pdfBytes) return;
+    setReaderOpen(true);
+    setTargetPage({ page, seq: Date.now() });
+  };
+  const pageJumpHandler = detail.source_type === 'pdf' && pdfBytes ? handlePageJump : undefined;
+
+  async function handleAttachLocalPdf(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !detail) return;
+    setPdfAttachError('');
+    setPdfAttachBusy('Loading PDF…');
+    try {
+      const saved = await saveWebPdf(file);
+      if (saved.id === detail.source_id) {
+        setPdfBytes(saved.bytes);
+        setReaderOpen(true);
+        return;
+      }
+      setPdfAttachBusy('Reading pages…');
+      const { extractWebPdf } = await import('./pdf/web-pdf.extract');
+      const extracted = await extractWebPdf(saved.bytes, (done, totalPages) => {
+        setPdfAttachBusy(`Reading page ${done} of ${totalPages}…`);
+      });
+      await savePdf(token, {
+        url: null,
+        fileName: saved.fileName,
+        title: extracted.title || saved.fileName.replace(/\.pdf$/i, '') || saved.fileName,
+        fileSha256: saved.id,
+        pages: extracted.pages,
+        outline: extracted.outline,
+      });
+      onUsageChanged?.();
+      onSelectPdf?.(saved.id);
+    } catch (cause) {
+      captureError(cause, setPdfAttachError, 'Could not load this PDF.');
+    } finally {
+      setPdfAttachBusy('');
+    }
+  }
+
+  async function handleSummarizePdf(force = false) {
+    if (!detail || detail.source_type !== 'pdf' || summaryBusy) return;
+    setSummaryBusy(true);
+    setSummaryStage('');
+    setSummaryDraft('');
+    setSummaryError('');
+    setBillingError(null);
+    try {
+      const result = await streamPdfSummary(
+        token,
+        { contentId: detail.id, forceRegenerate: force },
+        {
+          onDelta: (delta) => {
+            setSummaryStage('');
+            setSummaryDraft((curr) => curr + delta);
+          },
+          onStage: setSummaryStage,
+        },
+      );
+      setDetail((curr) =>
+        curr
+          ? {
+              ...curr,
+              summary: {
+                id: curr.summary?.id ?? `saved-${Date.now()}`,
+                type: curr.summary?.type ?? 'detailed',
+                text: result,
+                output_language: curr.summary?.output_language ?? null,
+              },
+            }
+          : curr,
+      );
+      onUsageChanged?.();
+    } catch (cause) {
+      captureError(cause, setSummaryError, 'Could not summarize this PDF.');
+    } finally {
+      setSummaryBusy(false);
+      setSummaryStage('');
+      setSummaryDraft('');
+    }
+  }
+
+  async function handleReaderAction(action: ReaderAction) {
+    if (!detail) return;
+    if (action.kind === 'highlight' && action.color) {
+      const tempId = `pending-${Date.now()}`;
+      const optimistic = {
+        id: tempId,
+        selected_text: action.text,
+        color: action.color,
+        anchor_data: action.anchor,
+        created_at: new Date().toISOString(),
+      };
+      const prev = detail.highlights;
+      const next = [...prev, optimistic];
+      setDetail({ ...detail, highlights: next });
+      onCountsChanged(detail.id, { highlights_count: next.length });
+      try {
+        const saved = await createHighlight(token, detail.id, {
+          selected_text: action.text,
+          color: action.color,
+          anchor_data: action.anchor,
+        });
+        setDetail((curr) => {
+          if (!curr) return curr;
+          const withoutTemp = curr.highlights.filter((row) => row.id !== tempId && row.id !== saved.id);
+          const merged = [...withoutTemp, saved];
+          onCountsChanged(curr.id, { highlights_count: merged.length });
+          return { ...curr, highlights: merged };
+        });
+        onUsageChanged?.();
+      } catch (cause) {
+        setDetail((curr) => (curr ? { ...curr, highlights: prev } : curr));
+        onCountsChanged(detail.id, { highlights_count: prev.length });
+        captureError(cause, setSummaryError, 'Could not save highlight.');
+      }
+      return;
+    }
+
+    if (action.kind === 'summary') {
+      setTab('Summary');
+      setSummaryError('');
+      setBillingError(null);
+      setPendingSelection({ selectedText: action.text, text: '' });
+      try {
+        const text = await streamSelectionSummary(
+          token,
+          { contentId: detail.id, selectionText: action.text },
+          (delta) => setPendingSelection((curr) => (curr ? { ...curr, text: curr.text + delta } : curr)),
+        );
+        setPendingSelection(null);
+        setDetail((curr) =>
+          curr
+            ? {
+                ...curr,
+                selection_summaries: [
+                  { id: `saved-${Date.now()}`, selected_text: action.text, text },
+                  ...curr.selection_summaries.filter((row) => row.selected_text !== action.text),
+                ],
+              }
+            : curr,
+        );
+        onUsageChanged?.();
+      } catch (cause) {
+        setPendingSelection(null);
+        captureError(cause, setSummaryError, 'Could not summarize this passage.');
+      }
+      return;
+    }
+
+    if (action.kind === 'note') {
+      setTab('Notes');
+      setEditingNoteId(null);
+      setNoteSource(action.text);
+      setNewNoteBody('');
+      setNoteInstruction('');
+      setNoteError('');
+      setNoteComposerOpen(true);
+      return;
+    }
+
+    if (action.kind === 'chat') {
+      setTab('Chat');
+      setChatContext(action.text);
+      setChatError('');
+    }
+  }
+
   async function handleNotionExport() {
     if (!detail || exportBusy) return;
     setExportBusy(true);
     setExportFeedback(null);
+    setBillingError(null);
     setExportOpen(false);
     try {
       const result = await exportToNotion(token, detail);
       setExportFeedback({ kind: 'success', message: 'Exported to Notion.', url: result.page_url });
+      onUsageChanged?.();
     } catch (cause) {
-      setExportFeedback({
-        kind: 'error',
-        message: cause instanceof Error ? cause.message : 'Could not export to Notion.',
-      });
+      if (isBillingError(cause)) {
+        setBillingError(cause);
+      } else {
+        setExportFeedback({
+          kind: 'error',
+          message: cause instanceof Error ? cause.message : 'Could not export to Notion.',
+        });
+      }
     } finally {
       setExportBusy(false);
     }
@@ -301,7 +581,9 @@ export function ItemDetailView({
     setDeleteBusy(true);
     try {
       await deleteLibraryItem(token, detail.id);
+      if (detail.source_type === 'pdf') await deleteWebPdf(detail.source_id);
       onDeleted(detail.id);
+      onUsageChanged?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not delete item.');
       setDeleteBusy(false);
@@ -311,20 +593,52 @@ export function ItemDetailView({
 
   async function handleCreateNote(event: FormEvent) {
     event.preventDefault();
-    if (!detail || !newNoteBody.trim() || noteBusy) return;
+    const body = newNoteBody.trim() || noteSource.trim();
+    if (!detail || !body || noteBusy) return;
     setNoteBusy(true);
     setNoteError('');
+    setBillingError(null);
     try {
-      const created = await createNote(token, detail.id, newNoteBody.trim());
+      const created = await createNote(token, detail.id, body, noteSource || null);
       const nextNotes = [...detail.notes, created];
       setDetail({ ...detail, notes: nextNotes });
       onCountsChanged(detail.id, { notes_count: nextNotes.length });
+      onUsageChanged?.();
       setNewNoteBody('');
+      setNoteSource('');
+      setNoteInstruction('');
       setNoteComposerOpen(false);
     } catch (cause) {
-      setNoteError(cause instanceof Error ? cause.message : 'Could not save note.');
+      captureError(cause, setNoteError, 'Could not save note.');
     } finally {
       setNoteBusy(false);
+    }
+  }
+
+  async function handleDraftNote() {
+    if (!detail || noteDrafting || noteBusy) return;
+    setNoteDrafting(true);
+    setNoteError('');
+    setBillingError(null);
+    try {
+      const draft = await draftWebpageNote(token, {
+        contentId: detail.id,
+        selectedText: noteSource,
+        instruction: noteInstruction.trim(),
+      });
+      const created = await createNote(token, detail.id, draft.body, noteSource || null);
+      const nextNotes = [...detail.notes, created];
+      setDetail({ ...detail, notes: nextNotes });
+      onCountsChanged(detail.id, { notes_count: nextNotes.length });
+      onUsageChanged?.();
+      setNewNoteBody('');
+      setNoteSource('');
+      setNoteInstruction('');
+      setNoteComposerOpen(false);
+    } catch (cause) {
+      captureError(cause, setNoteError, 'Could not draft note.');
+    } finally {
+      setNoteDrafting(false);
     }
   }
 
@@ -341,7 +655,7 @@ export function ItemDetailView({
       setEditingNoteId(null);
       setEditingNoteBody('');
     } catch (cause) {
-      setNoteError(cause instanceof Error ? cause.message : 'Could not update note.');
+      captureError(cause, setNoteError, 'Could not update note.');
     } finally {
       setNoteBusy(false);
     }
@@ -355,10 +669,11 @@ export function ItemDetailView({
     onCountsChanged(detail.id, { notes_count: nextNotes.length });
     try {
       await deleteNote(token, noteId);
+      onUsageChanged?.();
     } catch (cause) {
       setDetail({ ...detail, notes: prev });
       onCountsChanged(detail.id, { notes_count: prev.length });
-      setNoteError(cause instanceof Error ? cause.message : 'Could not delete note.');
+      captureError(cause, setNoteError, 'Could not delete note.');
     }
   }
 
@@ -370,6 +685,7 @@ export function ItemDetailView({
     onCountsChanged(detail.id, { highlights_count: next.length });
     try {
       await deleteHighlight(token, highlightId);
+      onUsageChanged?.();
     } catch {
       setDetail({ ...detail, highlights: prev });
       onCountsChanged(detail.id, { highlights_count: prev.length });
@@ -380,10 +696,16 @@ export function ItemDetailView({
     event.preventDefault();
     const prompt = chatPrompt.trim();
     if (!detail || !prompt || chatBusy) return;
+    const passage = chatContext.trim();
+    const sentBody = passage ? `Selected passage:\n> ${passage}\n\nQuestion: ${prompt}` : prompt;
+    const visibleBody = passage ? `“${passage}”\n\n${prompt}` : prompt;
+
     setChatError('');
+    setBillingError(null);
     setChatPrompt('');
+    setChatContext('');
     setChatBusy(true);
-    setMessages((rows) => [...rows, { role: 'user', body: prompt }]);
+    setMessages((rows) => [...rows, { role: 'user', body: visibleBody }]);
 
     const appendDelta = (delta: string) => {
       setMessages((rows) => {
@@ -398,7 +720,7 @@ export function ItemDetailView({
     try {
       const { conversationId: resolvedId } = await streamChatMessage(
         token,
-        { contentId: detail.id, conversationId: activeConversationId, body: prompt },
+        { contentId: detail.id, conversationId: activeConversationId, body: sentBody },
         appendDelta,
       );
       if (resolvedId) {
@@ -413,22 +735,71 @@ export function ItemDetailView({
           onCountsChanged(detail.id, { conversations_count: updatedConvs.length });
         }
       }
+      onUsageChanged?.();
     } catch (cause) {
-      setChatError(cause instanceof Error ? cause.message : 'Chat is temporarily unavailable.');
+      captureError(cause, setChatError, 'Chat is temporarily unavailable.');
     } finally {
       setChatBusy(false);
     }
   }
 
-  return (
-    <div className="lib-detail">
+  function startPdfResize(event: ReactPointerEvent<HTMLDivElement>) {
+    const container = pdfSplitRef.current;
+    if (!container) return;
+    event.preventDefault();
+    const rect = container.getBoundingClientRect();
+    let latestRatio = pdfSplitRatio;
+    setResizingPdf(true);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const next = (moveEvent.clientX - rect.left) / rect.width;
+      latestRatio = Math.max(MIN_PDF_SPLIT, Math.min(MAX_PDF_SPLIT, next));
+      setPdfSplitRatio(latestRatio);
+    };
+    const onUp = () => {
+      setResizingPdf(false);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      try {
+        localStorage.setItem(PDF_SPLIT_KEY, latestRatio.toFixed(4));
+      } catch { /* ignore */ }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+  const workspaceBody = (
+    <>
       <div className="lib-detail-top">
-        <button type="button" className="lib-back" onClick={onBack}>
-          <ArrowLeft size={15} />
-          <span>Library</span>
-        </button>
+        <div className="lib-detail-top-left">
+          {!railOpen && onToggleRail && (
+            <button
+              type="button"
+              className="lib-action lib-rail-show-btn"
+              title="Show library sidebar"
+              onClick={onToggleRail}
+            >
+              <PanelLeftOpen size={14} />
+              <span>Library</span>
+            </button>
+          )}
+          <button type="button" className="lib-back" onClick={onBack}>
+            <ArrowLeft size={15} />
+            <span>Library</span>
+          </button>
+        </div>
 
         <div className="lib-detail-actions">
+          {detail.source_type === 'pdf' && pdfBytes && !readerOpen && (
+            <button type="button" className="lib-action" onClick={() => setReaderOpen(true)}>
+              <BookOpen size={14} />
+              <span>Show PDF</span>
+            </button>
+          )}
           {isHttpUrl(detail.url) && (
             <a className="lib-action" href={detail.url} target="_blank" rel="noreferrer">
               <ExternalLink size={14} />
@@ -521,6 +892,31 @@ export function ItemDetailView({
         </div>
       )}
 
+      {billingError !== null && (
+        <div style={{ marginTop: 14 }}>
+          <QuotaAlert error={billingError} onDismiss={() => setBillingError(null)} />
+        </div>
+      )}
+
+      {detail.source_type === 'pdf' && !pdfBytes && (
+        <div className="lib-pdf-local-banner">
+          <input ref={localPdfInputRef} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => void handleAttachLocalPdf(e)} />
+          <p>
+            <strong>Open the PDF pages side-by-side:</strong> choose this PDF file from your device to highlight and jump to citations.
+          </p>
+          <button
+            type="button"
+            className="button button-light lib-btn-sm"
+            disabled={Boolean(pdfAttachBusy)}
+            onClick={() => localPdfInputRef.current?.click()}
+          >
+            {pdfAttachBusy ? <Loader2 size={13} className="spin" /> : <FileUp size={13} />}
+            <span>{pdfAttachBusy || 'Load local PDF'}</span>
+          </button>
+          {pdfAttachError && <div className="inline-error" role="alert" style={{ width: '100%' }}>{pdfAttachError}</div>}
+        </div>
+      )}
+
       <header className={`lib-detail-header ${detail.source_type}`}>
         {youtubeVideoId && (
           <a
@@ -542,6 +938,12 @@ export function ItemDetailView({
             <b>{sourceLabel(detail.source_type)}</b>
             <span aria-hidden="true">·</span>
             <span dir="auto">{formatOrigin(detail)}</span>
+            {detail.source_type === 'pdf' && detail.size_class === 'large' && detail.index_status === 'indexing' && (
+              <span className="lib-pdf-index-pill"><Loader2 size={11} className="spin" />Indexing for deep Q&amp;A…</span>
+            )}
+            {detail.source_type === 'pdf' && detail.size_class === 'large' && detail.index_status === 'ready' && (
+              <span className="lib-pdf-index-pill ready"><Check size={11} />Deep Q&amp;A ready</span>
+            )}
           </p>
           <h2 dir="auto">{detail.title}</h2>
         </div>
@@ -576,19 +978,68 @@ export function ItemDetailView({
       <div className="lib-tab-body">
         {tab === 'Summary' && (
           <div className="lib-summary-pane">
-            {detail.summary?.text ? (
+            {summaryError && <div className="inline-error" role="alert">{summaryError}</div>}
+            {summaryBusy && summaryStage && (
+              <div className="lib-stage-banner" role="status">
+                <Loader2 size={13} className="spin" />
+                <span>{summaryStage}</span>
+              </div>
+            )}
+
+            {detail.source_type === 'pdf' && (detail.summary?.text || summaryDraft) && (
+              <div className="lib-summary-actions">
+                <button
+                  type="button"
+                  className="button button-light lib-btn-sm"
+                  disabled={summaryBusy}
+                  onClick={() => void handleSummarizePdf(true)}
+                >
+                  <RefreshCw size={13} className={summaryBusy ? 'spin' : undefined} />
+                  <span>{summaryBusy ? 'Summarizing…' : 'Regenerate summary'}</span>
+                </button>
+              </div>
+            )}
+
+            {summaryDraft || detail.summary?.text ? (
               <SummaryBrief
-                key={detail.id}
+                key={`${detail.id}-${summaryBusy ? 'draft' : 'saved'}`}
                 kind="source"
                 label={`${detail.source_type === 'youtube' ? 'Video' : detail.source_type === 'pdf' ? 'PDF' : 'Page'} brief`}
-                text={detail.summary.text}
+                text={summaryDraft || detail.summary!.text}
                 youtubeVideoId={youtubeVideoId}
+                onPageJump={pageJumpHandler}
               />
             ) : (
               <div className="lib-empty-section">
                 <h3>No <mark>summary</mark> yet</h3>
-                <p>Open this source in the Noetix Chrome extension to generate a summary.</p>
+                {detail.source_type === 'pdf' ? (
+                  <>
+                    <p>Generate an overview and key takeaways grounded in this PDF with clickable page citations.</p>
+                    <button
+                      type="button"
+                      className="button button-primary lib-btn-sm"
+                      disabled={summaryBusy}
+                      onClick={() => void handleSummarizePdf(false)}
+                    >
+                      {summaryBusy ? <Loader2 size={14} className="spin" /> : <WandSparkles size={14} />}
+                      <span>{summaryBusy ? (summaryStage || 'Summarizing…') : 'Summarize PDF'}</span>
+                    </button>
+                  </>
+                ) : (
+                  <p>Open this source in the Noetix Chrome extension to generate a summary.</p>
+                )}
               </div>
+            )}
+
+            {pendingSelection && (
+              <SummaryBrief
+                kind="passage"
+                label="Summarizing passage…"
+                passage={pendingSelection.selectedText}
+                text={pendingSelection.text || 'Reading passage…'}
+                youtubeVideoId={youtubeVideoId}
+                onPageJump={pageJumpHandler}
+              />
             )}
 
             {detail.selection_summaries.map((item) => (
@@ -599,6 +1050,7 @@ export function ItemDetailView({
                 passage={item.selected_text}
                 text={item.text}
                 youtubeVideoId={youtubeVideoId}
+                onPageJump={pageJumpHandler}
               />
             ))}
           </div>
@@ -609,7 +1061,11 @@ export function ItemDetailView({
             {detail.highlights.length === 0 ? (
               <div className="lib-empty-section">
                 <h3>No <mark>highlights</mark> yet</h3>
-                <p>Highlight passages in Chrome or the Noetix PDF Reader to collect them here.</p>
+                <p>
+                  {showSplitReader
+                    ? 'Select any text on the PDF pages to highlight it in 7 colors.'
+                    : 'Highlight passages in the Web PDF Reader or Chrome extension to collect them here.'}
+                </p>
               </div>
             ) : (
               <div className="lib-highlight-list">
@@ -676,14 +1132,40 @@ export function ItemDetailView({
 
             {noteComposerOpen && (
               <form className="lib-note-composer" onSubmit={(e) => void handleCreateNote(e)}>
+                {noteSource && (
+                  <div className="lib-attached-quote">
+                    <p dir="auto">“{noteSource}”</p>
+                    <button type="button" title="Remove passage" onClick={() => setNoteSource('')}>×</button>
+                  </div>
+                )}
                 <textarea
                   dir="auto"
                   rows={4}
                   placeholder="Write a note about this item…"
                   value={newNoteBody}
                   onChange={(e) => setNewNoteBody(e.target.value)}
-                  disabled={noteBusy}
+                  disabled={noteBusy || noteDrafting}
                 />
+                {(detail.source_type === 'pdf' || detail.source_type === 'webpage') && (
+                  <div className="lib-note-ai-row">
+                    <input
+                      type="text"
+                      placeholder="Optional instruction for AI draft (e.g. explain simply)"
+                      value={noteInstruction}
+                      onChange={(e) => setNoteInstruction(e.target.value)}
+                      disabled={noteBusy || noteDrafting}
+                    />
+                    <button
+                      type="button"
+                      className="button button-light lib-btn-sm"
+                      disabled={noteBusy || noteDrafting}
+                      onClick={() => void handleDraftNote()}
+                    >
+                      {noteDrafting ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+                      <span>{noteDrafting ? 'Drafting…' : 'Draft with AI'}</span>
+                    </button>
+                  </div>
+                )}
                 <div className="lib-note-composer-actions">
                   <button
                     type="button"
@@ -691,15 +1173,17 @@ export function ItemDetailView({
                     onClick={() => {
                       setNoteComposerOpen(false);
                       setNewNoteBody('');
+                      setNoteSource('');
+                      setNoteInstruction('');
                     }}
-                    disabled={noteBusy}
+                    disabled={noteBusy || noteDrafting}
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     className="button button-primary lib-btn-sm"
-                    disabled={noteBusy || !newNoteBody.trim()}
+                    disabled={noteBusy || noteDrafting || !(newNoteBody.trim() || noteSource.trim())}
                   >
                     {noteBusy ? 'Saving…' : 'Save note'}
                   </button>
@@ -710,7 +1194,7 @@ export function ItemDetailView({
             {detail.notes.length === 0 && !noteComposerOpen ? (
               <div className="lib-empty-section">
                 <h3>No <mark>notes</mark> yet</h3>
-                <p>Add a personal note above or capture notes from the Noetix extension.</p>
+                <p>Add a personal note above, draft one with AI, or select text in the PDF reader.</p>
               </div>
             ) : (
               <div className="lib-note-list">
@@ -762,7 +1246,7 @@ export function ItemDetailView({
                       </div>
                     ) : noteKind(note) === 'passage' ? null : (
                       <div className="lib-note-body" dir="auto">
-                        <MarkdownView text={note.body} youtubeVideoId={youtubeVideoId} />
+                        <MarkdownView text={note.body} youtubeVideoId={youtubeVideoId} onPageJump={pageJumpHandler} />
                       </div>
                     )}
                     <div className="lib-note-foot">
@@ -889,7 +1373,7 @@ export function ItemDetailView({
               ) : messages.length === 0 ? (
                 <div className="lib-empty-section">
                   <h3>Ask this <mark>{detail.source_type === 'youtube' ? 'video' : detail.source_type === 'pdf' ? 'PDF' : 'page'}</mark> anything</h3>
-                  <p>Answers stay grounded in what you saved.</p>
+                  <p>Answers stay grounded in what you saved{detail.source_type === 'pdf' ? ' and cite pages you can click' : ''}.</p>
                 </div>
               ) : (
                 messages.map((msg, idx) => (
@@ -901,7 +1385,7 @@ export function ItemDetailView({
                     <div className="lib-chat-bubble">
                       {msg.role === 'assistant' ? (
                         <>
-                          <MarkdownView text={msg.body} youtubeVideoId={youtubeVideoId} />
+                          <MarkdownView text={msg.body} youtubeVideoId={youtubeVideoId} onPageJump={pageJumpHandler} />
                           <button
                             type="button"
                             className="lib-chat-copy"
@@ -931,6 +1415,15 @@ export function ItemDetailView({
 
             {chatError && <div className="inline-error" role="alert">{chatError}</div>}
 
+            {chatContext && (
+              <div className="lib-chat-context-chip">
+                <span title={chatContext}>Context: “{chatContext}”</span>
+                <button type="button" title="Remove context" onClick={() => setChatContext('')}>
+                  <X size={13} />
+                </button>
+              </div>
+            )}
+
             <form className="lib-chat-form" onSubmit={(e) => void handleSendChat(e)}>
               <input
                 type="text"
@@ -947,6 +1440,49 @@ export function ItemDetailView({
           </div>
         )}
       </div>
+    </>
+  );
+
+  return (
+    <div className="lib-detail">
+      {showSplitReader && pdfBytes ? (
+        <div
+          ref={pdfSplitRef}
+          className="lib-pdf-split"
+          style={{ ['--pdf-split' as string]: `${(pdfSplitRatio * 100).toFixed(2)}%` }}
+        >
+          <div className="lib-pdf-reader-pane">
+            <Suspense fallback={<div className="web-reader-state">Loading PDF reader…</div>}>
+              <LazyWebPdfReader
+                bytes={pdfBytes}
+                title={detail.title}
+                highlights={detail.highlights}
+                targetPage={targetPage}
+                onAction={(action) => void handleReaderAction(action)}
+                onCollapse={() => setReaderOpen(false)}
+              />
+            </Suspense>
+          </div>
+          <div
+            className={`lib-resizer is-pdf-resizer${resizingPdf ? ' is-dragging' : ''}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize PDF reader and study panel"
+            title="Drag to resize panes (double-click to reset)"
+            onPointerDown={startPdfResize}
+            onDoubleClick={() => {
+              setPdfSplitRatio(DEFAULT_PDF_SPLIT);
+              try {
+                localStorage.setItem(PDF_SPLIT_KEY, String(DEFAULT_PDF_SPLIT));
+              } catch { /* ignore */ }
+            }}
+          />
+          <div className="lib-pdf-work-pane">{workspaceBody}</div>
+        </div>
+      ) : (
+        workspaceBody
+      )}
+      <UpgradeModal error={billingError} onClose={() => setBillingError(null)} />
     </div>
   );
 }

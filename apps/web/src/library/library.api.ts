@@ -1,6 +1,8 @@
 import { getApiBase } from '../PreferencesPage';
+import { parseStreamError, parseWebApiError } from '../billing/billing-errors';
 import type {
   ChatMessage,
+  HighlightColor,
   LibraryHighlight,
   LibraryItemDetail,
   LibraryListResponse,
@@ -8,17 +10,6 @@ import type {
   NotionExportResponse,
   SourceType,
 } from './library.types';
-
-async function readApiError(response: Response, fallback: string): Promise<string> {
-  try {
-    const body = (await response.json()) as { detail?: unknown; error?: { message?: unknown } };
-    if (typeof body?.error?.message === 'string' && body.error.message.trim()) return body.error.message;
-    if (typeof body?.detail === 'string' && body.detail.trim()) return body.detail;
-  } catch {
-    /* Non-JSON error body falls back to status text. */
-  }
-  return response.statusText ? `${fallback} (${response.status})` : fallback;
-}
 
 async function apiJson<T>(token: string, path: string, init: RequestInit = {}, fallback = 'Request failed'): Promise<T> {
   const response = await fetch(`${getApiBase()}${path}`, {
@@ -29,7 +20,7 @@ async function apiJson<T>(token: string, path: string, init: RequestInit = {}, f
       ...(init.headers || {}),
     },
   });
-  if (!response.ok) throw new Error(await readApiError(response, fallback));
+  if (!response.ok) throw await parseWebApiError(response, fallback);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
@@ -46,13 +37,11 @@ export async function listLibrary(
   return apiJson<LibraryListResponse>(token, `/content/library?${search.toString()}`, {}, 'Could not load your library');
 }
 
-export async function getLibraryItem(
-  token: string,
+function normalizeDetail(
+  raw: Record<string, unknown>,
   sourceType: SourceType,
   sourceId: string,
-): Promise<LibraryItemDetail> {
-  const endpoint = `/content/${sourceType}/${encodeURIComponent(sourceId)}`;
-  const raw = await apiJson<Record<string, unknown>>(token, endpoint, {}, 'Could not load this item');
+): LibraryItemDetail {
   return {
     id: String(raw.id),
     source_type: sourceType,
@@ -72,6 +61,46 @@ export async function getLibraryItem(
   };
 }
 
+export async function getLibraryItem(
+  token: string,
+  sourceType: SourceType,
+  sourceId: string,
+): Promise<LibraryItemDetail> {
+  const endpoint = `/content/${sourceType}/${encodeURIComponent(sourceId)}`;
+  const raw = await apiJson<Record<string, unknown>>(token, endpoint, {}, 'Could not load this item');
+  return normalizeDetail(raw, sourceType, sourceId);
+}
+
+export async function savePdf(
+  token: string,
+  input: {
+    url: string | null;
+    fileName: string | null;
+    title: string;
+    fileSha256: string;
+    pages: string[];
+    outline: Array<{ title: string; page: number; depth: number }>;
+  },
+): Promise<LibraryItemDetail> {
+  const raw = await apiJson<Record<string, unknown>>(
+    token,
+    '/content/pdf',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        url: input.url,
+        file_name: input.fileName,
+        title: input.title.slice(0, 500),
+        file_sha256: input.fileSha256,
+        pages: input.pages,
+        outline: input.outline,
+      }),
+    },
+    'Could not save this PDF',
+  );
+  return normalizeDetail(raw, 'pdf', input.fileSha256);
+}
+
 export async function deleteLibraryItem(token: string, contentId: string): Promise<void> {
   await apiJson<void>(token, `/content/${encodeURIComponent(contentId)}`, { method: 'DELETE' }, 'Could not delete item');
 }
@@ -81,6 +110,50 @@ export async function getConversation(
   conversationId: string,
 ): Promise<{ id: string; title: string; messages: ChatMessage[] }> {
   return apiJson(token, `/chat/conversations/${encodeURIComponent(conversationId)}`, {}, 'Could not load conversation');
+}
+
+async function readSse(
+  response: Response,
+  fallback: string,
+  onEvent: (event: Record<string, unknown>) => void,
+): Promise<void> {
+  if (!response.ok || !response.body) {
+    throw await parseWebApiError(response, fallback);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  const processLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('data:')) return;
+    const payload = trimmed.slice(5).trim();
+    if (!payload) return;
+    let event: Record<string, unknown>;
+    try {
+      event = JSON.parse(payload) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    if (event.type === 'error') {
+      throw parseStreamError(event, fallback);
+    }
+    onEvent(event);
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let newlineIndex = buffer.indexOf('\n');
+    while (newlineIndex !== -1) {
+      const line = buffer.slice(0, newlineIndex);
+      buffer = buffer.slice(newlineIndex + 1);
+      processLine(line);
+      newlineIndex = buffer.indexOf('\n');
+    }
+  }
+  if (buffer.trim()) processLine(buffer);
 }
 
 export async function streamChatMessage(
@@ -99,61 +172,145 @@ export async function streamChatMessage(
       conversation_id: input.conversationId,
     }),
   });
-  if (!response.ok || !response.body) {
-    throw new Error(await readApiError(response, 'Could not send message'));
-  }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
   let answer = '';
   let resolvedConversationId = input.conversationId;
-
-  const processLine = (line: string) => {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith('data:')) return;
-    const payload = trimmed.slice(5).trim();
-    if (!payload) return;
-    let event: { type?: string; text?: string; conversation_id?: string; message?: string };
-    try {
-      event = JSON.parse(payload) as typeof event;
-    } catch {
-      return;
-    }
+  await readSse(response, 'Could not send message', (event) => {
     if (event.type === 'delta' && typeof event.text === 'string') {
       answer += event.text;
       onDelta(event.text);
     } else if (event.type === 'done' && typeof event.conversation_id === 'string') {
       resolvedConversationId = event.conversation_id;
-    } else if (event.type === 'error') {
-      throw new Error(event.message || 'Assistant failed to respond.');
     }
-  };
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let newlineIndex = buffer.indexOf('\n');
-    while (newlineIndex !== -1) {
-      const line = buffer.slice(0, newlineIndex);
-      buffer = buffer.slice(newlineIndex + 1);
-      processLine(line);
-      newlineIndex = buffer.indexOf('\n');
-    }
-  }
-  if (buffer.trim()) processLine(buffer);
+  });
 
   return { answer: answer.trim(), conversationId: resolvedConversationId };
 }
 
-export async function createNote(token: string, contentId: string, body: string): Promise<LibraryNote> {
+export async function streamPdfSummary(
+  token: string,
+  input: { contentId: string; summaryType?: string; forceRegenerate?: boolean },
+  handlers: { onDelta: (text: string) => void; onStage?: (message: string) => void },
+): Promise<string> {
+  const response = await fetch(`${getApiBase()}/summaries/pdf/stream`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      content_id: input.contentId,
+      summary_type: input.summaryType ?? 'detailed',
+      force_regenerate: Boolean(input.forceRegenerate),
+    }),
+  });
+
+  let text = '';
+  await readSse(response, 'Could not summarize this PDF', (event) => {
+    if (event.type === 'delta' && typeof event.text === 'string' && event.text) {
+      text += event.text;
+      handlers.onDelta(event.text);
+    } else if (event.type === 'stage' && typeof event.message === 'string') {
+      handlers.onStage?.(event.message);
+    }
+  });
+  return text.trim();
+}
+
+export async function streamSelectionSummary(
+  token: string,
+  input: { contentId: string; selectionText: string; summaryType?: string },
+  onDelta: (text: string) => void,
+): Promise<string> {
+  const response = await fetch(`${getApiBase()}/summaries/webpage/stream`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      content_id: input.contentId,
+      selection_text: input.selectionText,
+      summary_type: input.summaryType ?? 'detailed',
+      force_regenerate: false,
+    }),
+  });
+
+  let text = '';
+  await readSse(response, 'Could not summarize this passage', (event) => {
+    if (event.type === 'delta' && typeof event.text === 'string' && event.text) {
+      text += event.text;
+      onDelta(event.text);
+    }
+  });
+  return text.trim();
+}
+
+export async function createNote(
+  token: string,
+  contentId: string,
+  body: string,
+  sourceText?: string | null,
+): Promise<LibraryNote> {
   return apiJson<LibraryNote>(
     token,
     `/content/${encodeURIComponent(contentId)}/notes`,
-    { method: 'POST', body: JSON.stringify({ body }) },
+    { method: 'POST', body: JSON.stringify({ body, source_text: sourceText ?? null }) },
     'Could not save note',
   );
+}
+
+export async function draftWebpageNote(
+  token: string,
+  input: { contentId: string; selectedText: string; instruction: string },
+): Promise<{ body: string; source_text?: string }> {
+  return apiJson(
+    token,
+    '/content/webpage-note-draft',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        content_id: input.contentId,
+        selected_text: input.selectedText,
+        instruction: input.instruction,
+      }),
+    },
+    'Could not draft note',
+  );
+}
+
+export async function createHighlight(
+  token: string,
+  contentId: string,
+  input: {
+    selected_text: string;
+    color: HighlightColor;
+    anchor_data: { exact: string; prefix?: string; suffix?: string } | null;
+  },
+): Promise<LibraryHighlight> {
+  return apiJson<LibraryHighlight>(
+    token,
+    `/content/${encodeURIComponent(contentId)}/highlights`,
+    { method: 'POST', body: JSON.stringify(input) },
+    'Could not save highlight',
+  );
+}
+
+export interface BillingEntitlementQuota {
+  key: string;
+  label: string;
+  used: number;
+  limit: number | null;
+  period: string;
+  unlimited: boolean;
+  included: boolean;
+  resets_at: string | null;
+}
+
+export async function getBillingEntitlements(
+  token: string,
+): Promise<{ plan_id: string; quotas: BillingEntitlementQuota[] }> {
+  return apiJson(token, '/billing/entitlements', {}, 'Could not load usage');
 }
 
 export async function updateNote(token: string, noteId: string, body: string): Promise<LibraryNote> {

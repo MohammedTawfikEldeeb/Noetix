@@ -26,7 +26,7 @@
         "notes": {"limit": 20, "period": "total"},
         "exports": {"limit": 20, "period": "month"}
       },
-      "features": {"export_markdown": true, "priority_support": false}
+      "features": {"export_markdown": true, "web_pdf_reader": true, "long_pdfs": false, "priority_support": false}
     },
     {
       "id": "starter",
@@ -48,7 +48,7 @@
         "notes": {"limit": 500, "period": "total"},
         "exports": {"limit": 300, "period": "month"}
       },
-      "features": {"export_markdown": true, "priority_support": false}
+      "features": {"export_markdown": true, "web_pdf_reader": true, "long_pdfs": true, "priority_support": false}
     },
     {
       "id": "pro",
@@ -70,7 +70,7 @@
         "notes": {"limit": null, "period": "total"},
         "exports": {"limit": null, "period": "month"}
       },
-      "features": {"export_markdown": true, "priority_support": true}
+      "features": {"export_markdown": true, "web_pdf_reader": true, "long_pdfs": true, "priority_support": true}
     },
     {
       "id": "ultimate",
@@ -92,7 +92,7 @@
         "notes": {"limit": null, "period": "total"},
         "exports": {"limit": null, "period": "month"}
       },
-      "features": {"export_markdown": true, "priority_support": true}
+      "features": {"export_markdown": true, "web_pdf_reader": true, "long_pdfs": true, "priority_support": true}
     }
   ],
   "models": [

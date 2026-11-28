@@ -46,7 +46,7 @@ QUOTA_KEYS = (
     "exports",
 )
 
-FEATURE_KEYS = ("export_markdown", "priority_support")
+FEATURE_KEYS = ("web_pdf_reader", "long_pdfs", "export_markdown", "priority_support")
 
 # The shared daily ceiling below is invisible fine print, not a plan-card row: it does not
 # live in any plan's `limits`, so it carries no upgrade recommendation (see `_refuse`).
@@ -262,7 +262,14 @@ class Quotas:
     def require_feature(self, feature: str, label: str) -> None:
         if not self.plan.allows(feature):
             required = self.catalog.plan_with_feature(self.plan_id, feature)
-            raise PlanFeatureError(feature, label, required)
+            raise PlanFeatureError(
+                feature,
+                label,
+                required,
+                required_plan_name=self._plan_name(required),
+                plan_id=self.plan_id,
+                plan_name=self._plan_name(self.plan_id),
+            )
 
     def features(self) -> dict[str, bool]:
         return {key: self.plan.allows(key) for key in FEATURE_KEYS}

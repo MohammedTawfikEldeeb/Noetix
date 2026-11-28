@@ -25,6 +25,7 @@ from app.services.content_store import (
     youtube_video_id,
 )
 from app.services.pdf_documents import (
+    FREE_MAX_PDF_PAGES,
     PdfProblem,
     clean_pages,
     needs_indexing,
@@ -356,6 +357,18 @@ async def upsert_pdf(
     except PdfProblem as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     async with get_user_session(user.id) as db:
+        if len(pages) > FREE_MAX_PDF_PAGES:
+            existing_id = await db.scalar(select(ContentItem.id).where(
+                ContentItem.user_id == user.id,
+                ContentItem.source_type == "pdf",
+                ContentItem.source_id == request.file_sha256,
+            ))
+            if existing_id is None:
+                quotas = await quotas_for(db, user.id)
+                quotas.require_feature(
+                    "long_pdfs",
+                    f"Long PDFs (over {FREE_MAX_PDF_PAGES} pages) with deep Q&A",
+                )
         content, _, index_now = await upsert_pdf_content(
             db,
             user.id,

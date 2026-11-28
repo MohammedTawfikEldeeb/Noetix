@@ -70,7 +70,11 @@ function parseSummary(text: string): { title: string; sections: Section[] } {
   return { title, sections };
 }
 
-function renderLines(lines: string[], videoId: string | null | undefined): ReactNode[] {
+function renderLines(
+  lines: string[],
+  videoId: string | null | undefined,
+  onPageJump?: (page: number) => void,
+): ReactNode[] {
   const nodes: ReactNode[] = [];
   let index = 0;
   let inSubGroup = false;
@@ -98,7 +102,7 @@ function renderLines(lines: string[], videoId: string | null | undefined): React
       while (index < lines.length && /^\s*>\s?/.test(lines[index]!)) {
         quote.push(lines[index++]!.replace(/^\s*>\s?/, ''));
       }
-      nodes.push(<blockquote key={index} dir="auto">{renderInline(quote.join(' '), videoId)}</blockquote>);
+      nodes.push(<blockquote key={index} dir="auto">{renderInline(quote.join(' '), videoId, onPageJump)}</blockquote>);
       inSubGroup = false;
       continue;
     }
@@ -112,11 +116,11 @@ function renderLines(lines: string[], videoId: string | null | undefined): React
         <div key={index} className="lib-table-wrap">
           <table className="lib-table">
             <thead>
-              <tr>{headers.map((cell, c) => <th key={c} dir="auto">{renderInline(cell, videoId)}</th>)}</tr>
+              <tr>{headers.map((cell, c) => <th key={c} dir="auto">{renderInline(cell, videoId, onPageJump)}</th>)}</tr>
             </thead>
             <tbody>
               {rows.map((row, r) => (
-                <tr key={r}>{headers.map((_, c) => <td key={c} dir="auto">{renderInline(row[c] ?? '', videoId)}</td>)}</tr>
+                <tr key={r}>{headers.map((_, c) => <td key={c} dir="auto">{renderInline(row[c] ?? '', videoId, onPageJump)}</td>)}</tr>
               ))}
             </tbody>
           </table>
@@ -138,14 +142,14 @@ function renderLines(lines: string[], videoId: string | null | undefined): React
       nodes.push(
         <div key={index} className={`lib-slip${nested ? ' nested' : ''}`}>
           <i aria-hidden="true" />
-          <p dir="auto">{renderInline(content, videoId)}</p>
+          <p dir="auto">{renderInline(content, videoId, onPageJump)}</p>
         </div>,
       );
       index += 1;
       continue;
     }
 
-    nodes.push(<p key={index} className="lib-brief-paragraph" dir="auto">{renderInline(trimmed, videoId)}</p>);
+    nodes.push(<p key={index} className="lib-brief-paragraph" dir="auto">{renderInline(trimmed, videoId, onPageJump)}</p>);
     inSubGroup = false;
     index += 1;
   }
@@ -163,6 +167,7 @@ function BriefSection({
   closing,
   arabic,
   videoId,
+  onPageJump,
 }: {
   section: Section;
   children: Section[];
@@ -171,6 +176,7 @@ function BriefSection({
   closing: boolean;
   arabic: boolean;
   videoId?: string | null;
+  onPageJump?: (page: number) => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const heading = (title: string) =>
@@ -186,11 +192,11 @@ function BriefSection({
       </h3>
       {!collapsed && (
         <>
-          {renderLines(section.lines, videoId)}
+          {renderLines(section.lines, videoId, onPageJump)}
           {children.map((child, index) => (
             <div key={`${child.title}-${index}`} className="lib-brief-sub">
               <h4 dir="auto">{heading(child.title)}</h4>
-              {renderLines(child.lines, videoId)}
+              {renderLines(child.lines, videoId, onPageJump)}
             </div>
           ))}
         </>
@@ -205,6 +211,7 @@ export function SummaryBrief({
   text,
   passage,
   youtubeVideoId,
+  onPageJump,
 }: {
   kind: 'source' | 'passage';
   label: string;
@@ -212,6 +219,7 @@ export function SummaryBrief({
   /** The text that was summarised, for a passage summary. */
   passage?: string;
   youtubeVideoId?: string | null;
+  onPageJump?: (page: number) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const { title, sections } = parseSummary(text);
@@ -262,6 +270,7 @@ export function SummaryBrief({
           }
           arabic={arabic}
           videoId={youtubeVideoId}
+          onPageJump={onPageJump}
         />
       ))}
     </article>

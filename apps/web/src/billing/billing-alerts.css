@@ -1,0 +1,244 @@
+.nx-quota-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid #f0d788;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fffdf6 0%, #fff7db 100%);
+  color: var(--ink, #1c1c19);
+  box-shadow: 0 4px 16px -12px #1c1c1938;
+}
+
+.nx-quota-alert-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nx-quota-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #ffe27a;
+  font-size: 11px;
+  font-weight: 700;
+  color: #1c1c19;
+}
+
+.nx-quota-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #65665f;
+}
+
+.nx-quota-dismiss {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #767770;
+}
+.nx-quota-dismiss:hover { background: #1c1c1910; color: #1c1c19; }
+
+.nx-quota-alert h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.nx-quota-alert p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #4f4e48;
+}
+
+.nx-quota-meter {
+  padding: 10px 12px;
+  border: 1px solid #ece3c4;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.nx-quota-meter-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+  font-size: 12px;
+  color: #575953;
+}
+
+.nx-quota-meter-row strong {
+  font-family: 'JetBrains Mono', monospace;
+  color: #1c1c19;
+}
+
+.nx-quota-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #efeae0;
+}
+.nx-quota-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #1c1c19;
+}
+
+.nx-quota-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nx-quota-cta {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 12.5px;
+}
+
+.nx-quota-note {
+  font-size: 11px;
+  color: #767770;
+}
+
+/* ---- Modal Dialog (mirrors extension UpgradeDialog) ----------------------------------- */
+.nx-upgrade-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(28, 28, 25, 0.45);
+  backdrop-filter: blur(4px);
+}
+
+.nx-upgrade-modal {
+  width: min(100%, 420px);
+  overflow: hidden;
+  border: 1px solid #e5e2dd;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+}
+
+.nx-upgrade-page {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 18px 22px;
+  border-bottom: 1px solid #f0ede8;
+  background: #fcf9f4;
+}
+
+.nx-upgrade-page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: #65665f;
+}
+.nx-upgrade-page-head b {
+  font-family: 'JetBrains Mono', monospace;
+  color: #1c1c19;
+}
+
+.nx-upgrade-line {
+  display: flex;
+  align-items: center;
+  height: 10px;
+  border-radius: 4px;
+  font-style: normal;
+}
+.nx-upgrade-line.is-marked {
+  width: calc(64% + (var(--line, 0) * 4%));
+  max-width: 96%;
+  background: #ffe27a;
+}
+.nx-upgrade-line.is-next {
+  height: 20px;
+  padding: 0 8px;
+  border: 1px dashed #cfc9bc;
+  background: transparent;
+  font-size: 10px;
+  color: #85867e;
+}
+
+.nx-upgrade-body {
+  padding: 22px;
+}
+
+.nx-upgrade-body h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.nx-upgrade-body > p {
+  margin: 0 0 18px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #575953;
+}
+
+.nx-upgrade-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nx-upgrade-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid #1c1c19;
+  border-radius: 10px;
+  background: #1c1c19;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.nx-upgrade-cta:hover { background: #000; }
+.nx-upgrade-cta.is-secondary {
+  border-color: #e5e2dd;
+  background: #fff;
+  color: #1c1c19;
+}
+.nx-upgrade-cta.is-secondary:hover { background: #f6f3ee; }
+
+.nx-upgrade-later {
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 12.5px;
+  color: #767770;
+}
+.nx-upgrade-later:hover { background: #f6f3ee; color: #1c1c19; }
+
+.nx-upgrade-note {
+  margin: 12px 0 0 !important;
+  font-size: 11px !important;
+  color: #85867e !important;
+  text-align: center;
+}

@@ -324,3 +324,55 @@
   .shell .nx-note::before { transition: none; }
   .shell .highlight-card, .shell .nx-note, .shell .highlight-card mark, .shell .nx-note-quote mark { animation: none; transition: none; }
 }
+
+/* ---- THE quoted passage -------------------------------------------------------------------
+   One design for every highlighted or quoted passage, the same as the website's
+   (apps/web/src/theme.css): a coloured bar down the side, a faint wash of the same colour,
+   plain text, no outline and no marker behind the words. */
+:root .shell :is(.highlight-card, .nx-note-quote, .summary-blockquote, .summary-source-quote-box,
+  .note-composer .note-source-quote-box, .note-source-quote-box, .chat-blockquote,
+  .chat-user-quote-chip, .chat-attached-context) {
+  --q-bar: #fbbf24;
+  --q-wash: #fffbeb;
+  border: 0;
+  border-inline-start: 3px solid var(--q-bar);
+  border-radius: 8px;
+  background: var(--q-wash);
+  color: #4a4b46;
+}
+/* A highlight keeps the color it was marked with on the page. */
+:root .shell .highlight-card.blue { --q-bar: #5b9dff; --q-wash: #f3f8ff; }
+:root .shell .highlight-card.green { --q-bar: #34d399; --q-wash: #f0fdf8; }
+:root .shell .highlight-card.pink { --q-bar: #f472b6; --q-wash: #fff5fa; }
+:root .shell .highlight-card.purple { --q-bar: #a855f7; --q-wash: #f7f2ff; }
+:root .shell .highlight-card.orange { --q-bar: #fb923c; --q-wash: #fff5eb; }
+:root .shell .highlight-card.red { --q-bar: #f87171; --q-wash: #fff1f2; }
+
+/* The words themselves: the panel's reading text. */
+:root .shell :is(.highlight-card .webpage-highlight-quote, .nx-note-quote, .nx-note.is-passage .nx-note-quote,
+  .summary-blockquote, .summary-source-quote-box .source-quote-content, .note-source-quote-box .note-source-quote-text,
+  .chat-blockquote, .chat-user-quote-chip .chat-user-quote-text, .chat-attached-context .chat-attached-text) {
+  font-family: var(--font-ui);
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.65;
+  color: #4a4b46;
+}
+:root .shell :is(.highlight-card .webpage-highlight-quote, .nx-note-quote, .nx-note.is-passage .nx-note-quote) { font-size: 13px; }
+
+:root .shell :is(.highlight-card, .nx-note-quote) mark {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  animation: none;
+}
+:root .shell .highlight-card mark::before { content: '“'; }
+:root .shell .highlight-card mark::after { content: '”'; }
+:root .shell .nx-note-quote { padding: 10px 13px; }
+:root .shell .summary-blockquote, :root .shell .chat-blockquote { padding: 10px 13px; }
+:root .shell .highlight-card { padding: 12px 10px 12px 14px; }
+/* An Arabic highlight gets its bar on the right. */
+:root .shell .highlight-card:has(.webpage-highlight-quote[dir='rtl']) { direction: rtl; }
+/* The labels inside the quote on the dark chat bubble must stay readable on the light wash. */
+:root .shell .chat-user-quote-chip .chat-user-quote-header, :root .shell .chat-user-quote-chip .chat-user-quote-header * { color: #6c6a62; }
