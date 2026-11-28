@@ -121,6 +121,10 @@ SIGN_IN_MESSAGE = "You've used your free try. Sign in to keep using Noetix; it's
 USER_QUESTIONS_LIMIT = 60
 USER_QUESTIONS_WINDOW = timedelta(hours=1)
 
+# Each connect creates a Supabase session; normal use needs one per browser, rarely more.
+EXTENSION_CONNECT_LIMIT = 10
+EXTENSION_CONNECT_WINDOW = timedelta(hours=1)
+
 
 def sign_in_required(message: str = SIGN_IN_MESSAGE) -> BillingError:
     """The refusal every guest limit raises, with a stable code the extension turns into its
@@ -200,3 +204,9 @@ async def limit_user_questions(user_id) -> None:
     """Caps unmetered suggested-question calls per signed-in user."""
     await _limit(f"user-questions:{user_id}", USER_QUESTIONS_LIMIT, USER_QUESTIONS_WINDOW,
                  "Too many question suggestions. Try again later.")
+
+
+async def limit_extension_connects(user_id) -> None:
+    """Caps how often an account can create a new extension session."""
+    await _limit(f"extension-connect:{user_id}", EXTENSION_CONNECT_LIMIT, EXTENSION_CONNECT_WINDOW,
+                 "Too many extension sign-in attempts. Try again later.")

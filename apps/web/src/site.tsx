@@ -3,7 +3,8 @@ import { flushSync } from 'react-dom';
 import type { Session } from '@supabase/supabase-js';
 import { LogOut, ArrowRight, Check, ChevronDown, Download, FileText, Highlighter, LockKeyhole, Menu, MessageCircle, Settings2, Sparkles, X } from 'lucide-react';
 import { supabase, supabaseConfigured } from './supabase';
-import { Brand, SiteFooter, sendSessionToExtension, storeUrl } from './shared';
+import { Brand, SiteFooter, storeUrl } from './shared';
+import { connectExtension, useExtensionSync } from './extension-connect';
 import { HomePage } from './landing/HomePage';
 import { useReveal } from './landing/motion';
 import { PreferencesPage, getApiBase } from './PreferencesPage';
@@ -65,8 +66,8 @@ function Navigation({ session, currentPath }: { session: Session | null; current
         <a className={`nav-signin${session ? ' nav-account' : ''}${currentPath === '/account/billing' || currentPath === '/login' ? ' active' : ''}`} href={session ? '/account/billing' : '/login'}>{session ? <span className="nav-user-badge"><UserNavAvatar avatarUrl={avatarUrl} userInitial={userInitial}/><span>My account</span></span> : 'Sign In'}</a>
         <span className="nav-sep" aria-hidden="true"/>
         {session
-          // This browser only; the extension, which usually shares this session, follows when its token next refreshes.
-          ? <button type="button" className="button button-light nav-cta nav-signout" onClick={() => void supabase.auth.signOut({ scope: 'local' })}><LogOut size={15}/><span>Sign out</span></button>
+          // Global: the extension has its own session, and signing out here should end that one too.
+          ? <button type="button" className="button button-light nav-cta nav-signout" onClick={() => void supabase.auth.signOut().then(({ error }) => (error ? supabase.auth.signOut({ scope: 'local' }) : undefined))}><LogOut size={15}/><span>Sign out</span></button>
           : <a className="button button-primary nav-cta" href={storeUrl || '/#how-it-works'}><span>{storeUrl ? 'Get Started' : 'See how it works'}</span><ArrowRight size={15}/></a>}
       </div>
     </div>
@@ -89,7 +90,7 @@ function LoginPage({ handoff, session, authError, nextPath }: { handoff: boolean
   useEffect(() => {
     if (!handoff || !session || complete) return;
     let active = true;
-    void sendSessionToExtension(session).then(() => { if (active) setComplete(true); }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not connect to the extension.'); });
+    void connectExtension(session).then(() => { if (active) setComplete(true); }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not connect to the extension.'); });
     return () => { active = false; };
   }, [handoff, session, complete]);
   async function signIn() {
@@ -100,7 +101,7 @@ function LoginPage({ handoff, session, authError, nextPath }: { handoff: boolean
     const { error: signInError } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, queryParams: { prompt: 'select_account' } } });
     if (signInError) { setError(signInError.message); setBusy(false); }
   }
-  return <main className="auth-page"><div className="lp-blobs" aria-hidden="true"><i/><i/><i/></div><div className="auth-split"><div className="auth-wrap"><div className="auth-card"><Brand compact/><h1>{complete ? 'You’re signed in.' : 'Welcome to Noetix'}</h1><p>{complete ? 'Return to the extension to finish your export.' : handoff ? 'Sign in to save your transcript and summary to your account, then return to the extension to export.' : 'Sign in to turn what you watch into knowledge you can keep.'}</p>{!supabaseConfigured && <div className="inline-error">Add the Supabase URL and publishable key to the web app environment before signing in.</div>}{error && <div className="inline-error" role="alert">{error}</div>}{complete ? <a className="button button-primary full-button" href="/">Back to Noetix</a> : <button className="google-button" onClick={() => void signIn()} disabled={busy || !supabaseConfigured}><GoogleMark/>{busy ? 'Connecting to Google…' : 'Continue with Google'}</button>}<div className="terms-copy">By continuing, you agree to Noetix’s <a href="#terms">Terms of Service</a> and <a href="#privacy">Privacy Policy</a>.</div></div><div className="privacy-note"><LockKeyhole size={14}/><span>Noetix uses Google OAuth. We never access your Google password or private browsing.</span></div><a className="auth-return" href="/">Back to Noetix</a></div><aside className="auth-aside" aria-label="What you get with an account"><span className="section-kicker">WITH YOUR ACCOUNT</span><h2>Everything you capture, kept in one place.</h2><ul><li><span><Sparkles size={16}/></span><div><b>Summaries that stay</b><small>Every page and video summary is saved to your account.</small></div></li><li><span><Highlighter size={16}/></span><div><b>Highlights and notes</b><small>Colour-coded passages and timestamped notes, ready when you return.</small></div></li><li><span><MessageCircle size={16}/></span><div><b>Chat with citations</b><small>Ask about any page or video and jump to the source.</small></div></li><li><span><Download size={16}/></span><div><b>Export anywhere</b><small>Send it all to Notion, Obsidian, Markdown or plain text.</small></div></li></ul><div className="auth-aside-foot"><Check size={14}/> Free plan included, no card needed</div></aside></div></main>;
+  return <main className="auth-page"><div className="lp-blobs" aria-hidden="true"><i/><i/><i/></div><div className="auth-split"><div className="auth-wrap"><div className="auth-card"><Brand compact/><h1>{complete ? 'You’re signed in.' : 'Welcome to Noetix'}</h1><p>{complete ? (new URLSearchParams(window.location.search).get('destination') ? 'Return to the extension to finish your export.' : 'Noetix in your browser is connected. You can close this tab and return to the extension.') : handoff ? 'Sign in to save your transcript and summary to your account, then return to the extension to export.' : 'Sign in to turn what you watch into knowledge you can keep.'}</p>{!supabaseConfigured && <div className="inline-error">Add the Supabase URL and publishable key to the web app environment before signing in.</div>}{error && <div className="inline-error" role="alert">{error}</div>}{complete ? <a className="button button-primary full-button" href="/">Back to Noetix</a> : <button className="google-button" onClick={() => void signIn()} disabled={busy || !supabaseConfigured}><GoogleMark/>{busy ? 'Connecting to Google…' : 'Continue with Google'}</button>}<div className="terms-copy">By continuing, you agree to Noetix’s <a href="#terms">Terms of Service</a> and <a href="#privacy">Privacy Policy</a>.</div></div><div className="privacy-note"><LockKeyhole size={14}/><span>Noetix uses Google OAuth. We never access your Google password or private browsing.</span></div><a className="auth-return" href="/">Back to Noetix</a></div><aside className="auth-aside" aria-label="What you get with an account"><span className="section-kicker">WITH YOUR ACCOUNT</span><h2>Everything you capture, kept in one place.</h2><ul><li><span><Sparkles size={16}/></span><div><b>Summaries that stay</b><small>Every page and video summary is saved to your account.</small></div></li><li><span><Highlighter size={16}/></span><div><b>Highlights and notes</b><small>Colour-coded passages and timestamped notes, ready when you return.</small></div></li><li><span><MessageCircle size={16}/></span><div><b>Chat with citations</b><small>Ask about any page or video and jump to the source.</small></div></li><li><span><Download size={16}/></span><div><b>Export anywhere</b><small>Send it all to Notion, Obsidian, Markdown or plain text.</small></div></li></ul><div className="auth-aside-foot"><Check size={14}/> Free plan included, no card needed</div></aside></div></main>;
 }
 
 function GoogleMark() { return <svg className="google-mark" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.36 5.36 0 0 1-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09Z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23Z"/><path fill="#FBBC05" d="M5.84 14.09a6.6 6.6 0 0 1 0-4.18V7.06H2.18a11 11 0 0 0 0 9.88l3.66-2.85Z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84C6.71 7.3 9.14 5.38 12 5.38Z"/></svg>; }
@@ -484,6 +485,7 @@ export function App() {
   }, []);
 
   useEffect(() => watchForRemoteSignOut(), []);
+  useExtensionSync(session, !(handoff && path === '/login'));
 
   if (!authReady && (path === '/login' || path.startsWith('/account/'))) {
     return <main className="auth-loading-screen" role="status"><Brand compact/><span>Loading your account…</span></main>;

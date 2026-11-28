@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from app.auth.security import AuthenticatedUser, get_current_user
@@ -366,3 +367,63 @@ async def test_logout_commits_local_revocation_before_supabase_call(monkeypatch)
     assert result == {"status": "signed_out"}
     assert state["committed"] is True
     assert state["provider_called_after_commit"] is True
+
+
+def _extension_connect(monkeypatch, *, live_status=200, link=None):
+    """POST /auth/extension-session with Supabase faked; returns the response and the admin calls."""
+    user_id = uuid4()
+    user = AuthenticatedUser(id=user_id, claims={"sub": str(user_id), "session_id": str(uuid4())}, access_token="web-token")
+    admin_calls: list[tuple[str, str, dict]] = []
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get(self, _url, headers):
+            assert headers["Authorization"] == "Bearer web-token"
+            return httpx.Response(live_status, json={"id": str(user_id), "email": "person@example.com"})
+
+    async def admin_request(method, path, payload=None, **_kwargs):
+        admin_calls.append((method, path, payload))
+        return {"id": str(user_id), "hashed_token": "one-time-hash", **(link or {})}
+
+    async def within_limit(_user_id):
+        return None
+
+    monkeypatch.setattr(settings, "supabase_url", "https://noetix-test.supabase.co")
+    monkeypatch.setattr(settings, "supabase_publishable_key", "sb_publishable_test_only")
+    monkeypatch.setattr(auth_routes.httpx, "AsyncClient", lambda **_kwargs: FakeClient())
+    monkeypatch.setattr(auth_routes, "_supabase_admin_request", admin_request)
+    monkeypatch.setattr(auth_routes, "limit_extension_connects", within_limit)
+    app.dependency_overrides[get_current_user] = lambda: user
+    try:
+        response = TestClient(app).post("/api/v1/auth/extension-session")
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+    return response, admin_calls
+
+
+def test_extension_connect_returns_only_a_one_time_code(monkeypatch):
+    response, admin_calls = _extension_connect(monkeypatch)
+    assert response.status_code == 200
+    assert response.json() == {"token_hash": "one-time-hash"}
+    assert admin_calls == [("POST", "admin/generate_link", {"type": "magiclink", "email": "person@example.com"})]
+
+
+def test_a_signed_out_web_session_cannot_connect_the_extension(monkeypatch):
+    response, admin_calls = _extension_connect(monkeypatch, live_status=403)
+    assert response.status_code == 401
+    assert admin_calls == []
+
+
+def test_a_code_for_a_different_account_is_never_returned(monkeypatch):
+    response, _ = _extension_connect(monkeypatch, link={"id": str(uuid4())})
+    assert response.status_code == 503
+    assert "one-time-hash" not in response.text
+
+
+def test_extension_connect_requires_a_bearer_token():
+    assert TestClient(app).post("/api/v1/auth/extension-session").status_code == 401

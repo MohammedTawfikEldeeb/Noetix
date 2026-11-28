@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.rate_limit import limit_extension_connects
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user, session_hash, token_expiration
 from app.config.settings import settings
 from app.db.models import Profile, RevokedAuthSession, Subscription, UserPreference
@@ -146,19 +147,70 @@ async def logout(
     return {"status": "signed_out"}
 
 
-async def _supabase_admin_request(method: str, path: str) -> dict[str, object]:
+async def _live_supabase_user(access_token: str) -> dict[str, object]:
+    """Asks Supabase whether this session still exists. Our own token check only reads the JWT,
+    so it keeps accepting a signed-out session's token until it expires."""
+    headers = _supabase_headers()
+    headers["Authorization"] = f"Bearer {access_token}"
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(5, connect=2)) as client:
+            response = await client.get(f"{settings.supabase_url.rstrip('/')}/auth/v1/user", headers=headers)
+    except httpx.HTTPError as error:
+        logger.warning("auth.session_check_unavailable")
+        raise HTTPException(status_code=503, detail="Could not connect the extension. Try again.") from error
+    if response.status_code in (401, 403):
+        raise HTTPException(status_code=401, detail="Session is no longer active.", headers={"WWW-Authenticate": "Bearer"})
+    if response.is_error:
+        raise HTTPException(status_code=503, detail="Could not connect the extension. Try again.")
+    return response.json()
+
+
+@router.post("/extension-session")
+async def create_extension_session(user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, str]:
+    """A one-time sign-in code that gives the browser extension its own Supabase session.
+
+    The website must never hand over its own tokens: Supabase refresh tokens are single use, so
+    two clients holding one session keep spending each other's, and Supabase answers a reused
+    token by revoking the session, which signed the extension out at random.
+    """
+    account = await _live_supabase_user(user.access_token)
+    email = account.get("email")
+    if account.get("id") != str(user.id) or not email:
+        raise HTTPException(status_code=422, detail="This account cannot be connected to the extension.")
+    await limit_extension_connects(user.id)
+    link = await _supabase_admin_request(
+        "POST", "admin/generate_link", {"type": "magiclink", "email": email},
+        failure="Could not connect the extension. Try again.",
+    )
+    token_hash = link.get("hashed_token")
+    # generate_link looks the account up by email: never hand out a code for anyone else.
+    if link.get("id") != str(user.id) or not isinstance(token_hash, str) or not token_hash:
+        logger.error("auth.extension_link_invalid", extra={"user_id": str(user.id)})
+        raise HTTPException(status_code=503, detail="Could not connect the extension. Try again.")
+    logger.info("auth.extension_connect", extra={"user_id": str(user.id)})
+    return {"token_hash": token_hash}
+
+
+async def _supabase_admin_request(
+    method: str,
+    path: str,
+    payload: dict[str, object] | None = None,
+    *,
+    failure: str = "Could not complete account deletion.",
+) -> dict[str, object]:
     if not settings.supabase_url or not settings.supabase_secret_key:
         raise HTTPException(status_code=503, detail="Account management is not configured.")
     headers = {"apikey": settings.supabase_secret_key}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=3)) as client:
-            response = await client.request(method, f"{settings.supabase_url.rstrip('/')}/auth/v1/{path}", headers=headers)
+            body = {} if payload is None else {"json": payload}
+            response = await client.request(method, f"{settings.supabase_url.rstrip('/')}/auth/v1/{path}", headers=headers, **body)
         if response.is_error:
-            raise HTTPException(status_code=503, detail="Could not complete account deletion.")
+            raise HTTPException(status_code=503, detail=failure)
         return response.json() if response.content else {}
     except httpx.HTTPError as error:
         logger.exception("auth.admin_unavailable")
-        raise HTTPException(status_code=503, detail="Could not complete account deletion.") from error
+        raise HTTPException(status_code=503, detail=failure) from error
 
 
 async def _cancel_paid_subscription(user_id: UUID) -> None:

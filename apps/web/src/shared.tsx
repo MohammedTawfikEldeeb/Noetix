@@ -1,31 +1,8 @@
-import type { Session } from '@supabase/supabase-js';
 import wordmark from '../../../assets/fullword_notix_withoutbackground.png';
 import appIcon from '../../../assets/n_icon_withoutbackground.png';
 
-declare global {
-  interface Window {
-    chrome?: { runtime?: { sendMessage: (extensionId: string, message: unknown) => Promise<unknown> } };
-  }
-}
-
 export const extensionId = import.meta.env.VITE_CHROME_EXTENSION_ID as string | undefined;
 export const storeUrl = import.meta.env.VITE_CHROME_WEB_STORE_URL as string | undefined;
-
-export async function sendSessionToExtension(session: Session) {
-  const params = new URLSearchParams(window.location.search);
-  if (!extensionId) throw new Error('The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID in apps/web/.env and restart the website.');
-  if (!window.chrome?.runtime?.sendMessage) throw new Error('This page cannot message Chrome extensions. Open Noetix in Chrome or Edge and retry.');
-  try {
-    const result = await window.chrome.runtime.sendMessage(extensionId, {
-      type: 'NOETIX_AUTH_SUCCESS', accessToken: session.access_token,
-      refreshToken: session.refresh_token, destination: params.get('destination'), contentType: params.get('contentType'),
-    });
-    if ((result as { ok?: boolean } | undefined)?.ok !== true) throw new Error('The extension rejected the sign-in handoff.');
-  } catch (cause) {
-    const message = cause instanceof Error ? cause.message : '';
-    throw new Error(`Could not connect to the configured extension (${extensionId}). Check the installed extension ID and allow ${window.location.origin} in externally_connectable, then rebuild and reload the extension.${message ? ` Browser detail: ${message}` : ''}`);
-  }
-}
 
 export function Brand({ compact = false }: { compact?: boolean }) {
   return <a className={`brand${compact ? ' brand-compact' : ''}`} href="/" aria-label="Noetix home"><img src={compact ? appIcon : wordmark} alt="Noetix"/></a>;

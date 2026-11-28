@@ -1,6 +1,6 @@
 import { ContentCacheCoordinator } from '../features/content/cache/content-cache.coordinator';
 import type { PageHighlightsResponse } from '../features/content/cache/content-cache.messages';
-import { parsePendingAuthSession, storePendingAuthSession } from '../features/auth/session/auth-handoff';
+import { exchangeSignInCode, needsWebsiteSession, storePendingAuthSession } from '../features/auth/session/auth-handoff';
 import { isHighlightColor, normalizeAnchor } from '../features/highlights/utils/highlight.utils';
 import {
   DEFAULT_PREFERENCES,
@@ -89,10 +89,24 @@ export default defineBackground(() => {
       return true;
     }
 
+    // The website asks whether it should connect the extension to its signed-in account.
+    if (message.type === 'NOETIX_AUTH_STATUS') {
+      const webSignedInAt = typeof message.signedInAt === 'number' ? message.signedInAt : 0;
+      void needsWebsiteSession(webSignedInAt)
+        .then((needsSession) => sendResponse({ ok: true, needsSession }))
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+
     if (message.type === 'NOETIX_AUTH_SUCCESS') {
-      const pending = parsePendingAuthSession(message);
-      if (!pending) return false;
-      void storePendingAuthSession(pending)
+      const { tokenHash, destination, contentType } = message;
+      if (typeof tokenHash !== 'string' || !tokenHash) return false;
+      void exchangeSignInCode(tokenHash)
+        .then((tokens) => storePendingAuthSession({
+          ...tokens,
+          destination: typeof destination === 'string' ? destination : null,
+          contentType: typeof contentType === 'string' ? contentType : null,
+        }))
         .then(() => sendResponse({ ok: true }))
         .catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }));
       return true;

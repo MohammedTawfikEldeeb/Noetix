@@ -4,7 +4,8 @@ import {
   ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, Crown, Download, FileText, Globe, Highlighter,
   Languages, ListVideo, Loader2, MessageCircle, Play, Puzzle, Rocket, Search, Send, Sparkles, Zap,
 } from 'lucide-react';
-import { ChromeIcon, YouTubeIcon, sendSessionToExtension, storeUrl } from '../shared';
+import { ChromeIcon, YouTubeIcon, storeUrl } from '../shared';
+import { connectExtension } from '../extension-connect';
 import { ExportDemo, ModelDemo, WebDemo, YouTubeDemo } from './mockups';
 import { CountUp, useAutoStep, useReveal, useSpotlight } from './motion';
 import appIcon from '../../../../assets/n_icon_withoutbackground.png';
@@ -149,7 +150,7 @@ export function HomePage({ session }: { session: Session | null }) {
     if (storeUrl) { window.open(storeUrl, '_blank', 'noopener,noreferrer'); return; }
     if (!session) { window.location.assign('/login'); return; }
     setConnecting(true); setConnectionMessage('');
-    try { await sendSessionToExtension(session); setConnectionMessage('Connected. Return to the Noetix extension to continue.'); }
+    try { await connectExtension(session); setConnectionMessage('Connected. Return to the Noetix extension to continue.'); }
     catch (cause) { setConnectionMessage(cause instanceof Error ? cause.message : 'Could not connect to the extension.'); }
     finally { setConnecting(false); }
   }

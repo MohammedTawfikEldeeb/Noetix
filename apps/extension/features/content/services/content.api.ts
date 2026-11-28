@@ -53,9 +53,29 @@ export type PendingGuestResult = {
   notes?: Note[];
 };
 
+const RETRY_DELAYS_MS = [800, 2_500];
+
+/**
+ * A read of saved data that rides out a brief failure: a network that is just waking up, or a
+ * server still starting. Without it one failed request left the panel looking unsaved.
+ */
+async function getSaved(apiBase: string, path: string): Promise<Response> {
+  for (let attempt = 0; ; attempt += 1) {
+    const delay = RETRY_DELAYS_MS[attempt];
+    try {
+      const response = await authenticatedFetch(apiBase, path);
+      if (response.status < 500 || delay === undefined) return response;
+    } catch (error) {
+      // `fetch` rejects with a TypeError when the request never got an answer.
+      if (!(error instanceof TypeError) || delay === undefined) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+}
+
 /** The user's saved copy of a video, or `null` when it is not in their library yet. */
 export async function getYoutubeContent(apiBase: string, videoId: string): Promise<YoutubeContent | null> {
-  const response = await authenticatedFetch(apiBase, `/content/youtube/${encodeURIComponent(videoId)}`);
+  const response = await getSaved(apiBase, `/content/youtube/${encodeURIComponent(videoId)}`);
   if (response.status === 404) return null;
   const content = await readJson<YoutubeContent>(response, 'Could not load this video');
   return { ...content, notes: content.notes ?? [], conversations: content.conversations ?? [] };
@@ -70,7 +90,7 @@ const toWebpage = (page: WebpageContent): WebpageContent => ({
 });
 
 export async function getWebpage(apiBase: string, pageId: string): Promise<WebpageContent | null> {
-  const response = await authenticatedFetch(apiBase, `/content/webpage/${encodeURIComponent(pageId)}`);
+  const response = await getSaved(apiBase, `/content/webpage/${encodeURIComponent(pageId)}`);
   if (response.status === 404) return null;
   return toWebpage(await readJson<WebpageContent>(response, 'Could not load saved page data'));
 }

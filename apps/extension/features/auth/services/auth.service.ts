@@ -1,4 +1,5 @@
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import { AUTH_STORAGE_KEY } from '../session/auth-handoff';
 import type { OAuthOptions } from '../types/auth.types';
 
 export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -15,7 +16,8 @@ chrome.storage?.onChanged?.addListener?.((changes, area) => {
   if (area !== 'local') return;
   for (const [key, change] of Object.entries(changes)) {
     if (typeof change.newValue === 'string') storageMirror.set(key, change.newValue);
-    else if ('newValue' in change && change.newValue === undefined) storageMirror.set(key, null);
+    // Chrome leaves `newValue` out of a removal: without this another page's sign-out went unseen.
+    else if (change.newValue === undefined) storageMirror.set(key, null);
   }
 });
 
@@ -46,6 +48,7 @@ export const supabase: SupabaseClient = createClient(
   {
     auth: {
       storage: extensionStorage,
+      storageKey: AUTH_STORAGE_KEY,
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: false,
@@ -134,13 +137,24 @@ let refreshInFlight: Promise<Session | null> | null = null;
  */
 function refreshSessionOnce(): Promise<Session | null> {
   refreshInFlight ??= supabase.auth.refreshSession()
-    .then((result) => (result.error ? null : result.data.session))
-    .catch(() => null)
+    .then((result) => {
+      if (!result.error) return result.data.session;
+      if (isTemporary(result.error)) throw new Error(REFRESH_UNAVAILABLE);
+      return null;
+    }, () => { throw new Error(REFRESH_UNAVAILABLE); })
     .finally(() => { refreshInFlight = null; });
   return refreshInFlight;
 }
 
-/** A session newer than the token that was just rejected: one another request already refreshed, else a fresh one. */
+const REFRESH_UNAVAILABLE = 'Could not reach the sign-in service. Check your connection and try again.';
+
+/** A refresh that could not be answered (offline, waking up, rate limit, server error) says nothing about the session. */
+function isTemporary(error: { name?: string; status?: number }): boolean {
+  return error.name === 'AuthRetryableFetchError' || error.status === 429 || (error.status ?? 0) >= 500;
+}
+
+/** `null` means the session is over; a temporary failure throws and keeps the user signed in.
+ *  A session newer than the token that was just rejected: one another request already refreshed, else a fresh one. */
 async function sessionAfterRejected(rejectedToken: string): Promise<Session | null> {
   const { data: { session } } = await supabase.auth.getSession();
   if (session && session.access_token !== rejectedToken) return session;

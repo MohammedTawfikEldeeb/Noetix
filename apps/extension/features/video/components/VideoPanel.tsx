@@ -111,6 +111,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const [summaryError, setSummaryError] = useState('');
   const [summaryCause, setSummaryCause] = useState<unknown>(null);
   const [cacheStale, setCacheStale] = useState(false);
+  /** The saved copy could not be read, which is not the same as there being none. */
+  const [savedLoadFailed, setSavedLoadFailed] = useState(false);
   const [cacheHydratedKey, setCacheHydratedKey] = useState('');
   const [exportRequest, setExportRequest] = useState<{ scope: ExportScope; destination?: ExportDestination; name?: string } | null>(null);
   // Handed to the webpage panel: a page cannot use the video transcript style.
@@ -137,7 +139,10 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const summaryTypeRef = useRef(defaultSummaryType);
   languageRef.current = outputLanguage;
   summaryTypeRef.current = defaultSummaryType;
-  const summaryPreparingRef = useRef(false);
+  /** The account and page a summary is being prepared for, or '' when idle. */
+  const summaryPreparingRef = useRef('');
+  /** The account and video whose backend copy is on screen; the local cache must not replace it. */
+  const savedShownKey = useRef('');
   const autoSummaryKey = useRef('');
   const refreshedVideoCacheKey = useRef('');
   const loadedConversationId = useRef<string | null>(null);
@@ -148,6 +153,8 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const previousUserId = useRef<string | null>(session?.user.id ?? null);
   /** Cache scope: the account, or this device's guest scope while signed out. */
   const cacheOwner = session?.user.id ?? GUEST_CACHE_USER_ID;
+  const currentOwner = useRef(cacheOwner);
+  currentOwner.current = cacheOwner;
   const summaryInFlight = useRef(false);
   const guestImportInFlight = useRef(false);
   const forceTranscriptRefresh = useRef(false);
@@ -167,6 +174,14 @@ export function VideoPanel({ session }: { session: Session | null }) {
       refreshedVideoCacheKey.current = '';
       loadedConversationId.current = null;
       savedContentRequests.current.clear();
+      // Nothing decided for the previous account carries over: otherwise signing in while the
+      // panel was open did not load the saved summary until the panel was reopened.
+      autoSummaryKey.current = '';
+      savedShownKey.current = '';
+      setSavedLoadFailed(false);
+      setSummaryError(''); setSummaryCause(null); setTranscriptCause(null); setChatCause(null);
+      setNoteError(''); setNoteCause(null);
+      setGuestLocked(false);
     }
   }, [session?.user.id]);
 
@@ -211,6 +226,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
       if (changedLanguage || changedSummaryType) {
         savedContentRequests.current.clear(); // the saved summary depends on both
         refreshedVideoCacheKey.current = '';
+        savedShownKey.current = '';
         setSummary('');
         setSummaryError('');
             autoSummaryKey.current = '';
@@ -296,7 +312,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
         const importedId = guestResultVideoId(pending);
         if (importedId) {
           savedContentRequests.current.delete(`${session.user.id}:${importedId}`); // it did not exist before the import
-          void loadSavedContent(importedId, apiBase);
+          void loadSavedContent(importedId, apiBase).catch(() => undefined);
         }
       } catch (cause) {
         setStatus(errorMessage(cause, 'Could not save your guest video.'));
@@ -351,9 +367,9 @@ export function VideoPanel({ session }: { session: Session | null }) {
     setConversationId(null);
     loadedConversationId.current = null;
     savedContentRequests.current.clear();
-    const videoId = youtubeVideoId(page.url);
-    if (videoId) {
-    }
+    refreshedVideoCacheKey.current = '';
+    savedShownKey.current = '';
+    setSavedLoadFailed(false);
     if (pageAction) pendingPanelAction.current = null;
   }, [page?.url]);
 
@@ -366,7 +382,9 @@ export function VideoPanel({ session }: { session: Session | null }) {
     const refreshKey = `${userId}:${videoId}`;
     if (refreshedVideoCacheKey.current === refreshKey) return;
     refreshedVideoCacheKey.current = refreshKey;
-    void loadSavedContent(videoId, apiBase);
+    void loadSavedContent(videoId, apiBase).catch(() => {
+      if (refreshedVideoCacheKey.current === refreshKey) refreshedVideoCacheKey.current = '';
+    });
   }, [page?.url, session?.user.id, apiBase]);
 
   // Instant first paint from the local cache (account or guest scope); backend-owned
@@ -391,7 +409,9 @@ export function VideoPanel({ session }: { session: Session | null }) {
         if (artifacts || userData) {
           const cached = artifacts?.value;
           setCacheStale(Boolean(artifacts?.stale));
-          setContentId(cached?.metadata.contentId ?? userData?.value.contentId ?? null);
+          // The backend may have answered first; the cache then only fills what is still empty.
+          const savedShown = savedShownKey.current === `${owner}:${videoId}`;
+          if (!savedShown) setContentId(cached?.metadata.contentId ?? userData?.value.contentId ?? null);
           const cachedTitle = cached?.metadata.title;
           if (cachedTitle) setPage((current) => current && current.url === page?.url ? { ...current, title: cachedTitle } : current);
           if (cached?.transcript?.segments.length) {
@@ -400,9 +420,11 @@ export function VideoPanel({ session }: { session: Session | null }) {
             setTranscriptLoaded(true);
           }
           const shown = showableVideoSummary(cached, { summaryType: defaultSummaryType, language: outputLanguage });
-          setSummary(shown?.text ?? '');
-          setSummaryLanguage(shown?.language ?? outputLanguage);
-          if (userData) {
+          if (!savedShown) {
+            setSummary(shown?.text ?? '');
+            setSummaryLanguage(shown?.language ?? outputLanguage);
+          } else if (shown) setSummary((current) => current || shown.text);
+          if (userData && !savedShown) {
             setNotes(userData.value.notes);
             const conversation = latestConversation(userData.value);
             setConversationId(conversation?.id ?? null);
@@ -421,7 +443,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
 
   useEffect(() => {
     if (!page?.url || page.type !== 'youtube' || summary || cacheHydratedKey !== `${cacheOwner}:${youtubeVideoId(page.url)}:${outputLanguage}:${defaultSummaryType}`) return;
-    const key = `${apiBase}:${page.url}`;
+    const key = `${cacheOwner}:${apiBase}:${page.url}`;
     if (autoSummaryKey.current === key) return;
     autoSummaryKey.current = key;
     void openSummary(false);
@@ -508,15 +530,12 @@ export function VideoPanel({ session }: { session: Session | null }) {
   async function fetchSavedContent(videoId: string, base = apiBase): Promise<SavedVideo | null> {
     const userId = session?.user.id;
     if (!userId) return null;
-    let saved;
-    try {
-      saved = await getYoutubeContent(base, videoId);
-    } catch (error) {
-      console.warn('[Noetix] Could not load the saved video:', errorMessage(error, String(error)));
-      savedContentRequests.current.delete(`${userId}:${videoId}`);
-      return null;
-    }
+    const saved = await getYoutubeContent(base, videoId);
+    // An answer that arrives after the panel moved on belongs to another video or account.
+    if (currentOwner.current !== userId || youtubeVideoId(currentPageUrl.current) !== videoId) return null;
+    setSavedLoadFailed(false);
     if (!saved) return null;
+    savedShownKey.current = `${userId}:${videoId}`;
     setContentId(saved.id);
     if (saved.summary?.text) {
       setSummary(saved.summary.text);
@@ -547,6 +566,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
     const pending = savedContentRequests.current.get(key);
     if (pending) return pending;
     const request = fetchSavedContent(videoId, base).catch((error: unknown) => {
+      console.warn('[Noetix] Could not load the saved video:', errorMessage(error, String(error)));
       if (savedContentRequests.current.get(key) === request) savedContentRequests.current.delete(key);
       throw error;
     });
@@ -689,19 +709,32 @@ export function VideoPanel({ session }: { session: Session | null }) {
 
   async function openSummary(activateTab = true) {
     if (activateTab) setActiveTab('Summary');
-    if (summary || summaryBusy || summaryPreparingRef.current) return;
+    const preparingKey = `${cacheOwner}:${page?.url ?? ''}`;
+    if (summary || summaryBusy || summaryPreparingRef.current === preparingKey) return;
     if (!page || page.type !== 'youtube') {
       setSummaryError('Open a YouTube video to create a transcript-based summary.');
       return;
     }
-    summaryPreparingRef.current = true;
+    summaryPreparingRef.current = preparingKey;
     setSummaryPreparing(true);
     setSummaryError('');
+    setSavedLoadFailed(false);
+    const movedOn = () => currentOwner.current !== cacheOwner || currentPageUrl.current !== page.url;
     try {
       const videoId = youtubeVideoId(page.url);
       let savedContent: SavedVideo | null = null;
       if (videoId && session) {
-        savedContent = await loadSavedContent(videoId, apiBase);
+        try {
+          savedContent = await loadSavedContent(videoId, apiBase);
+        } catch {
+          // Generating now could spend an allowance on a summary the account already has.
+          if (!movedOn()) {
+            setSavedLoadFailed(true);
+            setSummaryError('We couldn’t load your saved summary. Check your connection and try again.');
+          }
+          return;
+        }
+        if (movedOn()) return;
         if (savedContent?.summary) { setSummary(savedContent.summary); setSummaryLanguage(savedContent.summaryLanguage); }
       }
       const skipCacheRead = Boolean(videoId)
@@ -716,8 +749,10 @@ export function VideoPanel({ session }: { session: Session | null }) {
       }
       if (!savedContent?.summary) await generateSummary(transcriptForSummary);
     } finally {
-      summaryPreparingRef.current = false;
-      setSummaryPreparing(false);
+      if (summaryPreparingRef.current === preparingKey) {
+        summaryPreparingRef.current = '';
+        setSummaryPreparing(false);
+      }
     }
   }
 
@@ -968,9 +1003,9 @@ export function VideoPanel({ session }: { session: Session | null }) {
        : activeTab === 'Summary' ? <div className="summary-live">
           {!transcript.length ? (summaryPreparing || busy
             ? <StartState busy title={<>Reading the <mark>video</mark></>}>Gathering the transcript before summarizing it.</StartState>
-            : <StartState title={<>No <mark>summary</mark> yet</>} action={guestLocked && !session ? <button type="button" className="primary-action" onClick={() => void openSignIn()}><LockKeyhole size={13}/>Sign in free</button> : undefined}>{summaryError || (guestLocked ? GUEST_TRY_USED : page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</StartState>
+            : <StartState title={<>No <mark>summary</mark> yet</>} action={guestLocked && !session ? <button type="button" className="primary-action" onClick={() => void openSignIn()}><LockKeyhole size={13}/>Sign in free</button> : savedLoadFailed ? <button type="button" className="primary-action" onClick={() => void openSummary()}><RotateCw size={13}/>Try again</button> : undefined}>{summaryError || (guestLocked ? GUEST_TRY_USED : page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</StartState>
           ) : <>
-            {summaryError && <div className="summary-error" role="alert"><strong>Couldn’t generate summary</strong><span>{summaryError}</span>{errorAction(summaryCause, Boolean(session)) ? <UpgradeNotice error={summaryCause} signedIn={Boolean(session)}/> : <small>Please try again in a moment.</small>}</div>}
+            {summaryError && <div className="summary-error" role="alert"><strong>{savedLoadFailed ? 'Couldn’t load summary' : 'Couldn’t generate summary'}</strong><span>{summaryError}</span>{savedLoadFailed ? <button type="button" className="primary-action" onClick={() => void openSummary()}><RotateCw size={13}/>Try again</button> : errorAction(summaryCause, Boolean(session)) ? <UpgradeNotice error={summaryCause} signedIn={Boolean(session)}/> : <small>Please try again in a moment.</small>}</div>}
             {summary && !summaryBusy && <div className="webpage-export-row"><button type="button" className="export-open-button" onClick={() => openExport('summary')}><Download size={13}/>Export</button></div>}
             {summary && !summaryBusy && session && <SummaryLanguageNotice summaryLanguage={summaryLanguage} language={outputLanguage} onSummarize={() => void generateSummary(transcript, false)}/>}
             {summary || summaryBusy

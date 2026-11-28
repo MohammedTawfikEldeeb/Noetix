@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bot, Check, ExternalLink, Languages, LogOut, Settings2, X } from 'lucide-react';
 import { supabase } from '../services/auth.service';
 import { integrationsUrl, noetixWebBase } from '../services/web-app';
+import { rememberUserSignOut } from '../session/auth-handoff';
 import { UsageMeter } from '../../models/components/UsageMeter';
 import { ModelSelect } from '../../models/components/ModelSelect';
 import { useModelPicker } from '../../models/hooks/useModelPicker';
@@ -196,6 +197,7 @@ export function AccountSettings({
             onClick={async () => {
               // Global, so the website is signed out too, even if it holds a separate session.
               // If the server cannot be reached, this browser's extension still signs out.
+              await rememberUserSignOut();
               const { error } = await supabase.auth.signOut({ scope: 'global' });
               if (error) await supabase.auth.signOut({ scope: 'local' });
               onClose();

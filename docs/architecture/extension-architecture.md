@@ -103,7 +103,7 @@ All endpoints are under `/api/v1` and authenticated with `Authorization: Bearer 
 | Guest-processed video content (transcript, summary, suggestions) | regenerable | `artifacts` entries under the `guest` owner; moved into the account at sign-in (`adoptGuest`) | Yes (same TTL/LRU as other artifacts) |
 | Guest video | This device until sign-in import | `guestVideoId`, `pendingGuestResult` | Never (cleared only after a successful import) |
 | Supabase session | Supabase Auth | `chrome.storage.local` via the Supabase client (persistent sessions require it) | n/a |
-| Website→extension session hand-off | transient | `chrome.storage.session.pendingAuthSession` (memory-only, not readable by content scripts) | consumed once |
+| Extension's own new session, between the website's one-time code and the Supabase client | transient | `chrome.storage.session.pendingAuthSession` (memory-only, not readable by content scripts) | consumed once |
 
 Mirrors are written **only after a backend write succeeds**, and are always revalidated against the backend when content opens (`staleAfterMs: 0`). There are no offline mutations, so no pending-operation queue was added (the product never had offline editing).
 
