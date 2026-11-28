@@ -8,6 +8,7 @@ from app.auth.security import AuthenticatedUser, get_current_user
 from app.db.models import ContentItem, Export, IntegrationConnection
 from app.db.session import get_system_session, get_user_session
 from app.schemas.exports import NotionExportRequest, NotionExportResponse, ObsidianExportRequest
+from app.services import analytics
 from app.services.billing.quotas import quotas_for
 from app.services.exports.notion import NotionExportError, export_to_notion
 from app.services.integrations.token_crypto import decrypt_token
@@ -41,6 +42,7 @@ async def export_obsidian(
             content_type=request.scope,
             status="succeeded",
         ))
+    analytics.capture(user.id, "export_completed", {"destination": "obsidian", "scope": request.scope})
 
 
 async def _fail_export(user_id, export_id, charged_at: datetime) -> None:
@@ -105,4 +107,5 @@ async def export_notion(request: NotionExportRequest, user: AuthenticatedUser = 
         await session.execute(update(Export).where(Export.id == export_id, Export.user_id == user.id).values(
             status="succeeded", external_url=result["page_url"],
         ))
+    analytics.capture(user.id, "export_completed", {"destination": "notion", "scope": request.scope})
     return result

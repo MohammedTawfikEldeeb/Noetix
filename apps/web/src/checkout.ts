@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { trackEvent } from './analytics';
 import { getApiBase } from './PreferencesPage';
 import type { Currency } from './currency';
 
@@ -38,6 +39,7 @@ export function useCheckout(session: Session | null, currency: Currency): Checko
         });
         const body = (await response.json().catch(() => null)) as { checkout_url?: unknown; error?: { message?: string } } | null;
         if (response.ok && typeof body?.checkout_url === 'string') {
+          trackEvent('checkout_started', { plan_id: planId, currency });
           window.location.assign(body.checkout_url); // stay "pending" while the browser leaves
           return;
         }

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Profile, ProviderEvent, Subscription
 from app.db.session import get_system_session
+from app.services import analytics
 from app.services.billing.registry import Catalog, catalog_cache
 from app.services.billing.subscriptions import apply_event, lock_user
 from app.services.payments.base import IgnoredEvent, PaymentProvider, ResolvedEvent, WebhookDelivery
@@ -175,7 +176,13 @@ def superseded_membership(sub: Subscription | None, provider: str, resolved: Res
 
 
 async def apply_delivery(
-    session: AsyncSession, provider: PaymentProvider, delivery: WebhookDelivery, catalog: Catalog, now: datetime
+    session: AsyncSession,
+    provider: PaymentProvider,
+    delivery: WebhookDelivery,
+    catalog: Catalog,
+    now: datetime,
+    *,
+    analytics_out: dict[str, object] | None = None,
 ) -> tuple[str, uuid.UUID | None, str | None]:
     """(status, user, note) after applying the delivery. Status is applied or ignored."""
     from app.services.payments.registry import get_provider
@@ -218,6 +225,9 @@ async def apply_delivery(
             sub.provider_manage_url = resolved.manage_url
         elif resolved.manage_url:
             sub.provider_manage_url = resolved.manage_url
+    if analytics_out is not None:
+        analytics_out["event_type"] = resolved.event.type.value
+        analytics_out["plan_id"] = resolved.event.plan_id
     return "applied", user_id, None
 
 
@@ -229,16 +239,21 @@ async def process_webhook(provider: PaymentProvider, delivery: WebhookDelivery, 
     answers duplicate; if this one fails, the rollback frees the claim and the failure is
     recorded so the provider's next retry runs it again.
     """
+    analytics_meta: dict[str, object] = {}
     try:
         async with get_system_session() as session:
             if not await claim_delivery(session, provider.name, delivery):
                 return "duplicate"
             catalog = await catalog_cache.get(session)
-            status, user_id, note = await apply_delivery(session, provider, delivery, catalog, now)
+            status, user_id, note = await apply_delivery(
+                session, provider, delivery, catalog, now, analytics_out=analytics_meta
+            )
             await _finish(session, provider.name, delivery.id, status, user_id, note)
     except Exception as error:
         logger.exception("Payment webhook %s failed", delivery.id)
         async with get_system_session() as session:
             await _record_failure(session, provider.name, delivery, f"{type(error).__name__}: {error}")
         raise
+    if status == "applied" and user_id is not None:
+        analytics.capture(user_id, "subscription_changed", {"provider": provider.name, **analytics_meta})
     return status

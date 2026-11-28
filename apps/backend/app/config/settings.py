@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     # Hourly rate-limit cleanup and daily subscription reconciliation (app.services.maintenance).
     # Unset means on in production and off elsewhere.
     run_maintenance_jobs: bool | None = None
+    posthog_api_key: str | None = None
+    posthog_host: str = "https://eu.i.posthog.com"
 
     @property
     def is_production(self) -> bool:

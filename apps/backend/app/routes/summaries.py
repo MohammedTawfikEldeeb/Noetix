@@ -16,6 +16,7 @@ from app.db.session import get_user_session
 from app.schemas.errors import error_payload
 from app.schemas.summaries import CreateSummaryRequest, SuggestQuestionsRequest, TranscriptSegment
 from app.schemas.library import PdfSummaryCreate, WebPageSummaryCreate
+from app.services import analytics
 from app.services.billing.errors import BillingError
 from app.services.billing.metering import ReleaseIfUnstarted, authorize_ai_call, requested_model_header
 from app.services.content_store import transcript_for_content, youtube_video_id
@@ -113,7 +114,13 @@ async def create_webpage_summary_stream(
             query = query.where(Summary.selected_text == selected_text)
         saved = await session.scalar(query.order_by(Summary.version.desc()).limit(1))
         cached_summary = saved.summary_text if saved and not request.force_regenerate else None
-        title, url, page_text, page_hash = content.title, content.source_url, page_content.extracted_text, page_content.text_sha256
+        title, url, page_text, page_hash, source_type = (
+            content.title,
+            content.source_url,
+            page_content.extracted_text,
+            page_content.text_sha256,
+            content.source_type,
+        )
 
     source_text = selected_text if selected_text is not None else page_text
     llm = None if cached_summary else await authorize_ai_call(user.id, "webpage_summary", requested_model=requested_model)
@@ -178,6 +185,11 @@ async def create_webpage_summary_stream(
                     summary_text=result, output_language=output_language, scope=scope,
                     selected_text=selected_text, source_hash=page_hash, model=llm.model_id,
                 ))
+            analytics.capture(
+                user.id,
+                "summary_created",
+                {"source_type": source_type, "summary_type": summary_type, "scope": scope, "is_guest": False},
+            )
             yield sse_event({"type": "done", **llm.usage_snapshot()})
         except BillingError as error:
             yield sse_event({"type": "error", **error.payload()["error"]})
@@ -300,6 +312,11 @@ async def create_pdf_summary_stream(
                     summary_text=result, output_language=output_language, scope="page",
                     source_hash=text_hash, model=llm.model_id,
                 ))
+            analytics.capture(
+                user.id,
+                "summary_created",
+                {"source_type": "pdf", "summary_type": summary_type, "scope": "page", "is_guest": False},
+            )
             yield sse_event({"type": "done", **llm.usage_snapshot()})
         except BillingError as error:
             yield sse_event({"type": "error", **error.payload()["error"]})
@@ -549,6 +566,12 @@ async def create_summary_stream(
                         source_hash=source_hash,
                         model=llm.model_id,
                     ))
+            if result:
+                analytics.capture(
+                    user.id if user else "guest",
+                    "summary_created",
+                    {"source_type": "youtube", "summary_type": request.summary_type, "is_guest": user is None},
+                )
             yield sse_event({"type": "done", **llm.usage_snapshot()})
         except BillingError as error:
             yield sse_event({"type": "error", **error.payload()["error"]})

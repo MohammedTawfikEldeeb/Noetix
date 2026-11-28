@@ -9,6 +9,7 @@ from app.auth.security import warm_jwks
 from app.config.settings import settings
 from app.db.session import dispose_engine, get_system_session
 from app.routes import api_router
+from app.services.analytics import init_analytics, shutdown_analytics
 from app.services.billing.errors import BillingError
 from app.services.billing.registry import catalog_cache, catalog_problems, load_catalog
 from app.services.maintenance import start_maintenance
@@ -44,6 +45,7 @@ async def _warm_startup(warm_db: bool) -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    init_analytics()
     if settings.is_production:
         # Fail the deploy rather than serve unlimited quotas from an unseeded catalog.
         await _require_seeded_catalog()
@@ -55,6 +57,7 @@ async def lifespan(_: FastAPI):
     for job in jobs:
         job.cancel()
     await asyncio.gather(warmup, *jobs, return_exceptions=True)
+    shutdown_analytics()
     await close_shared_clients()
     await dispose_engine()
 

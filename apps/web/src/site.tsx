@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import type { Session } from '@supabase/supabase-js';
 import { LogOut, ArrowRight, Check, ChevronDown, Download, FileText, Highlighter, LockKeyhole, Menu, MessageCircle, Settings2, Sparkles, X } from 'lucide-react';
 import { supabase, supabaseConfigured } from './supabase';
+import { identifyUser, resetAnalytics, trackEvent, trackPageView } from './analytics';
 import { Brand, SiteFooter, storeUrl } from './shared';
 import { connectExtension, useExtensionSync } from './extension-connect';
 import { HomePage } from './landing/HomePage';
@@ -89,7 +90,7 @@ function Navigation({ session, currentPath }: { session: Session | null; current
         {session
           // Global: the extension has its own session, and signing out here should end that one too.
           ? <button type="button" className="button button-light nav-cta nav-signout" onClick={() => void supabase.auth.signOut().then(({ error }) => (error ? supabase.auth.signOut({ scope: 'local' }) : undefined))}><LogOut size={15}/><span>Sign out</span></button>
-          : <a className="button button-primary nav-cta" href={storeUrl || '/#how-it-works'}><span>{storeUrl ? 'Get Started' : 'See how it works'}</span><ArrowRight size={15}/></a>}
+          : <a className="button button-primary nav-cta" href={storeUrl || '/#how-it-works'} onClick={storeUrl ? () => trackEvent('cta_install_clicked', { location: 'nav' }) : undefined}><span>{storeUrl ? 'Get Started' : 'See how it works'}</span><ArrowRight size={15}/></a>}
       </div>
     </div>
   </div></header>;
@@ -404,7 +405,7 @@ function PricingPage({ session, currentPath }: { session: Session | null; curren
         <div className="mk-note-doc"><h5>How AI agents remember long conversations</h5><dl className="mk-props"><dt>title</dt><dd>How AI agents remember…</dd><dt>tags</dt><dd><i>webpage</i><i>noetix</i></dd><dt>content_type</dt><dd>all</dd><dt>source_url</dt><dd className="lnk">learn.example.com/how-agents-remember</dd></dl>
           <h6>Summary</h6><p>Agents shrink a growing conversation so it fits the model’s token limit…</p><h6>Highlights</h6><p>“Most tools compact the history once it reaches about 75% of the limit.”</p><h6>Notes</h6><p>Compaction starts near 75% of the window.</p></div></div></section>
     <section className="wrap pricing-faq" data-reveal><div className="section-kicker">QUESTIONS</div><h2>Pricing, plans, and your content</h2><div className="faq-list"><details><summary>How much do the paid plans cost?<ChevronDown/></summary><p>{costAnswer}</p></details><details><summary>Can I subscribe today?<ChevronDown/></summary><p>{subscribeAnswer}</p></details><details><summary>How are the limits counted?<ChevronDown/></summary><p>There are no credits. Each plan gives you a number of summaries, chat messages, transcripts and note drafts, and you spend one of each when you use it. Monthly allowances reset with your billing period; weekly and daily ones reset on a rolling basis.</p></details><details><summary>What are the advanced and deep models?<ChevronDown/></summary><p>Everyday work runs on the standard models and counts against your summaries or chat messages. The advanced models (Claude Sonnet 5.5, Gemini 4 Carbon, GPT-5.4 and others) and the deep ones (Claude Opus 5.5, Claude Fable 5.2, GPT-6.2 Astra) cost far more to run, so each has its own smaller allowance. Pick one from the model menu and it draws on that allowance instead.</p></details><details><summary>Do PDFs count differently?<ChevronDown/></summary><p>PDF summaries share the same allowance as page and video summaries. The Free plan reads PDFs of up to 50 pages; paid plans read up to 2,000 pages, with deep Q&amp;A on long documents.</p></details><details><summary>How do exports work?<ChevronDown/></summary><p>Download Markdown or TXT, export to a connected Notion workspace, or create an Obsidian-compatible Markdown file.</p></details><details><summary>Does Noetix store my YouTube history?<ChevronDown/></summary><p>No. Noetix processes only the page, video or PDF you choose and does not scan your browsing history.</p></details></div></section>
-    <section className="wrap"><div className="lp-cta" data-reveal><div className="lp-blobs" aria-hidden="true"><i/><i/></div><span className="section-kicker">GET STARTED</span><h2>Keep the ideas that matter.</h2><p>Start free, then upgrade when you need more summaries and the stronger models.</p><div className="hero-actions"><a className="button button-primary hero-btn-primary" href={storeUrl || (session ? '/account/billing' : '/login')}><span>Get started free</span><ArrowRight size={15}/></a><a className="button button-light hero-btn-secondary" href="/#how-it-works"><span>See how it works</span></a></div></div></section>
+    <section className="wrap"><div className="lp-cta" data-reveal><div className="lp-blobs" aria-hidden="true"><i/><i/></div><span className="section-kicker">GET STARTED</span><h2>Keep the ideas that matter.</h2><p>Start free, then upgrade when you need more summaries and the stronger models.</p><div className="hero-actions"><a className="button button-primary hero-btn-primary" href={storeUrl || (session ? '/account/billing' : '/login')} onClick={storeUrl ? () => trackEvent('cta_install_clicked', { location: 'pricing_cta' }) : undefined}><span>Get started free</span><ArrowRight size={15}/></a><a className="button button-light hero-btn-secondary" href="/#how-it-works"><span>See how it works</span></a></div></div></section>
   </main><SiteFooter/></>;
 }
 
@@ -519,6 +520,22 @@ export function App() {
 
   useEffect(() => watchForRemoteSignOut(), []);
   useExtensionSync(session, path !== '/login');
+
+  const prevUserIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    trackPageView(path);
+    if (path === '/pricing') trackEvent('pricing_viewed');
+  }, [path]);
+  useEffect(() => {
+    const userId = session?.user?.id ?? null;
+    if (userId && prevUserIdRef.current !== userId) {
+      identifyUser(userId);
+      prevUserIdRef.current = userId;
+    } else if (!userId && prevUserIdRef.current !== null) {
+      resetAnalytics();
+      prevUserIdRef.current = null;
+    }
+  }, [session?.user?.id]);
 
   const libraryRoute = parseLibraryRoute(path);
 

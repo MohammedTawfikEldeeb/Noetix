@@ -13,6 +13,7 @@ from app.db.models import ChatMessage, ContentItem, Conversation, Summary, UserP
 from app.db.session import get_user_session
 from app.schemas.errors import error_payload
 from app.schemas.library import ChatMessageCreate
+from app.services import analytics
 from app.services.billing.errors import BillingError
 from app.services.billing.metering import ReleaseIfUnstarted, authorize_ai_call, requested_model_header
 from app.services.content_store import transcript_for_content
@@ -357,6 +358,7 @@ async def create_chat_message(
             await session.flush()
             session.add(ChatMessage(user_id=user.id, conversation_id=conversation_id, role="assistant", body=response_text))
             await session.execute(update(Conversation).where(Conversation.id == conversation_id).values(updated_at=func.now()))
+        analytics.capture(user.id, "chat_message_sent", {"source_type": source_type})
         yield sse_event({"type": "done", "conversation_id": str(conversation_id), **llm.usage_snapshot()})
 
     # Covers a client that leaves before the stream ever starts, when `finally` above never runs.

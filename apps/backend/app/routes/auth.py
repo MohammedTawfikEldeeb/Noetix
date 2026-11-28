@@ -15,6 +15,7 @@ from app.auth.security import AuthenticatedUser, get_authenticated_db, get_curre
 from app.config.settings import settings
 from app.db.models import Profile, RevokedAuthSession, Subscription, UserPreference
 from app.db.session import get_system_session, get_user_session
+from app.services import analytics
 from app.services.payments.base import PaymentError
 from app.services.payments.registry import get_provider
 
@@ -120,6 +121,7 @@ async def record_login_event(user: AuthenticatedUser = Depends(get_current_user)
     if auth_method not in {"google", "phone"}:
         auth_method = "unknown"
     logger.info("auth.login", extra={"user_id": str(user.id), "auth_method": auth_method})
+    analytics.capture(user.id, "user_logged_in", {"auth_method": auth_method})
     return {"status": "active"}
 
 
@@ -188,6 +190,7 @@ async def create_extension_session(user: AuthenticatedUser = Depends(get_current
         logger.error("auth.extension_link_invalid", extra={"user_id": str(user.id)})
         raise HTTPException(status_code=503, detail="Could not connect the extension. Try again.")
     logger.info("auth.extension_connect", extra={"user_id": str(user.id)})
+    analytics.capture(user.id, "extension_connected")
     return {"token_hash": token_hash}
 
 
@@ -248,3 +251,4 @@ async def delete_account(
     await _cancel_paid_subscription(user.id)
     await _supabase_admin_request("DELETE", f"admin/users/{user.id}")
     logger.info("auth.account_deleted", extra={"user_id": str(user.id)})
+    analytics.capture(user.id, "account_deleted")
