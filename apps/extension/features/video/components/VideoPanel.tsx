@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Sparkles, Search, Download, FileText, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, WandSparkles, Settings2, Send, LockKeyhole, Check, Plus } from 'lucide-react';
+import { Sparkles, Search, Download, FileText, FileUp, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, WandSparkles, Settings2, Send, LockKeyhole, Check, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { configuredApiBase, ensureOriginPermission, getApiBase, hasOriginPermission } from '../../auth/services/auth.service';
@@ -31,6 +31,8 @@ import type { Segment } from '../../transcripts/types/transcript.types';
 import { transcriptContextAt } from '../../transcripts/utils/transcript.utils';
 import { WebPagePanel } from '../../webpage/components/WebPagePanel';
 import { PdfPanel } from '../../pdf/components/PdfPanel';
+import { openReaderHome, readerUrl } from '../../pdf/reader/reader-bridge';
+import { saveLocalPdf } from '../../pdf/services/local-pdf.store';
 import { showableVideoSummary, cacheVideoSummary, cacheVideoTranscript, cacheYoutubeContent, videoResourceKey } from '../cache/video-cache';
 import { latestConversation } from '../../content/cache/content-cache.selectors';
 import { clearPendingGuestResult, guestResultVideoId, readGuestVideo, saveGuestNotes, saveGuestSummary, saveGuestVideo } from '../guest/guest-video.store';
@@ -47,7 +49,8 @@ import { UpgradeDialog } from '../../models/components/UpgradeDialog';
 import { errorAction } from '../../models/utils/error-action';
 import { ModelChip } from '../../models/components/ModelChip';
 import { containsArabic, formatTimestamp } from '../../../shared/utils/text';
-import { canonicalUrl, classifyPage, displayVideoTitle, youtubeVideoId } from '../../../shared/utils/url';
+import { getActiveTabId } from '../../../shared/utils/tabs';
+import { canonicalUrl, classifyPage, displayVideoTitle, uploadedPdfUrl, youtubeVideoId } from '../../../shared/utils/url';
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
 import videoPreview from '../../../../../assets/youtube-learning-thumbnail.png';
 
@@ -121,6 +124,9 @@ export function VideoPanel({ session }: { session: Session | null }) {
   const [guestLocked, setGuestLocked] = useState(false);
   const [importingGuest, setImportingGuest] = useState(false);
   const [apiPermissionRequired, setApiPermissionRequired] = useState(false);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const uploadInputRef = useRef<HTMLInputElement>(null);
   const transcriptLoadPromise = useRef<Promise<Segment[] | null> | null>(null);
   const transcriptLoadedVideoId = useRef<string | null>(null);
   const noteDraftRequestKey = useRef('');
@@ -956,6 +962,35 @@ export function VideoPanel({ session }: { session: Session | null }) {
     finally { setChatBusy(false); }
   }
 
+  async function handlePanelPdfPick(files: FileList | null) {
+    const list = files ? Array.from(files) : [];
+    if (!list.length || uploadBusy) return;
+    setUploadError('');
+    setUploadBusy(true);
+    try {
+      let first: { id: string; fileName: string } | null = null;
+      let firstError = '';
+      for (const file of list) {
+        try {
+          const saved = await saveLocalPdf(file);
+          if (!first) first = saved;
+        } catch (error) {
+          if (!firstError) firstError = errorMessage(error, 'Could not open this PDF.');
+        }
+      }
+      if (first) {
+        const target = readerUrl(uploadedPdfUrl(first.id, first.fileName));
+        const tabId = await getActiveTabId();
+        if (tabId !== undefined) await chrome.tabs.update(tabId, { url: target });
+        else await chrome.tabs.create({ url: target });
+      } else if (firstError) {
+        setUploadError(firstError);
+      }
+    } finally {
+      setUploadBusy(false);
+    }
+  }
+
   /** Opens the export dialog; everything lands in Noetix/YouTube/<name>/. */
   function openExport(scope: ExportScope) {
     setExportNotice(null);
@@ -984,9 +1019,35 @@ export function VideoPanel({ session }: { session: Session | null }) {
   // Keyed without the #page=N hash, so jumping to a cited page does not reload the panel.
   if (page?.type === 'pdf') return <PdfPanel key={(() => { try { return canonicalUrl(page.url); } catch { return page.url; } })()} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={webpageSummaryType}/>;
   if (page?.type === 'webpage') return <WebPagePanel key={webpageKey} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={webpageSummaryType} onPdfDetected={() => setPage((current) => (current && current.url === page.url ? { ...current, type: 'pdf' } : current))}/>;
-  if (page?.type === 'unsupported') return <main className="shell webpage-shell"><header className="topbar"><strong>Noetix</strong></header><section className="webpage-heading"><span className="webpage-domain">PAGE ACCESS UNAVAILABLE</span><h1>This page can’t be opened in Noetix</h1><p>Noetix works on readable public webpages and YouTube. Browser settings pages, extension stores, and protected pages are restricted by Chrome.</p></section></main>;
+  if (page?.type === 'pdf-upload') return <main className="shell webpage-shell">
+    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
+    <section className="content-view webpage-content">
+      <input ref={uploadInputRef} type="file" accept="application/pdf,.pdf" multiple hidden onChange={(event) => { void handlePanelPdfPick(event.target.files); event.target.value = ''; }}/>
+      <StartState
+        busy={uploadBusy}
+        title={<>Drop a <mark>PDF</mark> to begin</>}
+        action={<button type="button" className="primary-action" disabled={uploadBusy} onClick={() => uploadInputRef.current?.click()}><FileUp size={14}/>{uploadBusy ? 'Opening PDF…' : 'Choose PDF'}</button>}
+      >
+        Drop or choose a PDF in Noetix Reader on the left—or pick one right here. Once opened, you can highlight on the pages, summarize chapters, take notes, and ask AI with clickable page citations.
+      </StartState>
+      {uploadError && <p className="note-error" role="alert">{uploadError}</p>}
+    </section>
+    {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => undefined}/>}
+  </main>;
+  if (page?.type === 'unsupported') return <main className="shell webpage-shell">
+    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Upload PDF" aria-label="Upload PDF" onClick={() => void openReaderHome(false)}><FileUp size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
+    <section className="content-view webpage-content">
+      <StartState
+        title={<>Open a page, video, or <mark>PDF</mark></>}
+        action={<button type="button" className="primary-action" onClick={() => void openReaderHome(false)}><FileUp size={14}/>Upload a PDF</button>}
+      >
+        Browser settings, extension stores, and blank tabs are restricted by Chrome. Open any public webpage or YouTube video—or upload a local PDF directly into Noetix Reader.
+      </StartState>
+    </section>
+    {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => undefined}/>}
+  </main>;
   return <main className="shell webpage-shell">
-    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
+    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Upload PDF" aria-label="Upload PDF" onClick={() => void openReaderHome(true)}><FileUp size={17}/></button><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
     <SourceHeader
       origin={transcript.length ? `YouTube · ${formatTimestamp(transcript[transcript.length - 1]!.start_seconds)}` : 'YouTube'}
       title={page ? displayVideoTitle(page.title) : 'Open a YouTube video'}

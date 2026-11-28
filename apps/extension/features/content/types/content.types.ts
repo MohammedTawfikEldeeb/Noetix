@@ -42,4 +42,4 @@ export type ContentMetadata = {
 };
 
 /** What the side panel is currently pointed at. */
-export type PageInfo = { url: string; title: string; type: ContentSourceType | 'unsupported' };
+export type PageInfo = { url: string; title: string; type: ContentSourceType | 'pdf-upload' | 'unsupported' };

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ExternalLink, FileText, MessageCircle, Minus, PanelRight, Plus, Sparkles, StickyNote, Highlighter } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { ExternalLink, FileText, FolderUp, MessageCircle, Minus, PanelRight, Plus, Sparkles, StickyNote, Highlighter } from 'lucide-react';
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { canonicalUrl, pdfFileName } from '../../../shared/utils/url';
+import { canonicalUrl, isUploadedPdfUrl, pdfFileName, uploadedPdfId, uploadedPdfUrl } from '../../../shared/utils/url';
 import { HIGHLIGHT_COLORS, type HighlightColor, type TextAnchor } from '../../highlights/types/highlight.types';
+import { saveLocalPdf, touchLocalPdf } from '../services/local-pdf.store';
 import { hasPdfAccess, requestPdfAccess } from '../services/pdf-access';
 import { readPdfBytes } from '../services/pdf-extract';
 import { urlAtPage } from '../utils/pdf-text';
@@ -85,7 +86,11 @@ const hashPage = () => Number(window.location.hash.match(/page=(\d+)/)?.[1]) || 
  * touch the document; here the pages are ours, so selecting text offers the same toolbar as
  * on a webpage and highlights are painted on the page.
  */
-export function PdfReader({ src }: { src: string }) {
+export function PdfReader({ src, onOpenLibrary, onSwitchSource }: {
+  src: string;
+  onOpenLibrary: () => void;
+  onSwitchSource: (nextSrc: string) => void;
+}) {
   const [pdf, setPdf] = useState<PdfDocument | null>(null);
   const [pageSize, setPageSize] = useState<PageSize>({ width: 612, height: 792 });
   const [error, setError] = useState('');
@@ -97,10 +102,15 @@ export function PdfReader({ src }: { src: string }) {
   const [pending, setPending] = useState<Painted[]>([]);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [draggingFile, setDraggingFile] = useState(false);
   const layers = useRef(new Map<number, HTMLElement>());
   const highlightsRef = useRef<Painted[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
   const tabId = useRef<number | undefined>(undefined);
+  const pdfRef = useRef<PdfDocument | null>(null);
+  const dragDepth = useRef(0);
+  const uploaded = isUploadedPdfUrl(src);
+  const localId = uploadedPdfId(src);
   const name = pdfFileName(src);
   highlightsRef.current = [...saved, ...pending];
 
@@ -132,11 +142,19 @@ export function PdfReader({ src }: { src: string }) {
       const first = (await opened.getPage(1)).getViewport({ scale: 1 });
       setPageSize({ width: first.width, height: first.height });
       setScale(Math.max(MIN_SCALE, Math.min(1.6, (window.innerWidth - 40) / first.width)));
+      void pdfRef.current?.destroy();
+      pdfRef.current = opened;
       setPdf(opened);
+      if (localId) void touchLocalPdf(localId, { pageCount: opened.numPages }).catch(() => undefined);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'This PDF could not be opened.');
     }
-  }, [src]);
+  }, [src, localId]);
+
+  useEffect(() => () => {
+    void pdfRef.current?.destroy();
+    pdfRef.current = null;
+  }, []);
 
   useEffect(() => {
     window.document.title = name;
@@ -249,8 +267,55 @@ export function PdfReader({ src }: { src: string }) {
       .catch(() => undefined);
   }
 
+  function onDragEnter(event: DragEvent) {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    dragDepth.current += 1;
+    setDraggingFile(true);
+  }
+
+  function onDragOver(event: DragEvent) {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+
+  function onDragLeave(event: DragEvent) {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDraggingFile(false);
+  }
+
+  function onDrop(event: DragEvent) {
+    if (!event.dataTransfer.files?.length) return;
+    event.preventDefault();
+    dragDepth.current = 0;
+    setDraggingFile(false);
+    const files = Array.from(event.dataTransfer.files);
+    void openPanel();
+    void (async () => {
+      let first: { id: string; fileName: string } | null = null;
+      for (const file of files) {
+        try {
+          const savedMeta = await saveLocalPdf(file);
+          if (!first) first = savedMeta;
+        } catch (failure) {
+          if (!first) setError(failure instanceof Error ? failure.message : 'Could not open dropped PDF.');
+        }
+      }
+      if (first) onSwitchSource(uploadedPdfUrl(first.id, first.fileName));
+    })();
+  }
+
   return (
-    <div className="reader">
+    <div
+      className="reader"
+      onDragEnter={onDragEnter}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
       <header className="reader-topbar">
         <div className="reader-title"><FileText size={15} /><strong title={name}>{name}</strong></div>
         {pdf && <div className="reader-controls">
@@ -263,7 +328,8 @@ export function PdfReader({ src }: { src: string }) {
           <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoom(1.15)}><Plus size={14} /></button>
         </div>}
         <div className="reader-controls">
-          <button type="button" className="reader-text-button" title="Open in Chrome’s viewer (print, download, search)" onClick={() => { window.location.href = urlAtPage(src, current); }}><ExternalLink size={13} />Chrome viewer</button>
+          <button type="button" className="reader-text-button" title="Upload PDF or open local library" onClick={onOpenLibrary}><FolderUp size={13} />Library</button>
+          {!uploaded && <button type="button" className="reader-text-button" title="Open in Chrome’s viewer (print, download, search)" onClick={() => { window.location.href = urlAtPage(src, current); }}><ExternalLink size={13} />Chrome viewer</button>}
           <button type="button" className="reader-text-button primary" onClick={() => void openPanel()}><PanelRight size={13} />Noetix panel</button>
         </div>
       </header>
@@ -277,10 +343,21 @@ export function PdfReader({ src }: { src: string }) {
             <button type="button" className="reader-text-button primary" onClick={() => void requestPdfAccess(src).then((granted) => { if (granted) void load(); })}>Allow access</button>
           </> : error ? <>
             <p role="alert">{error}</p>
-            <button type="button" className="reader-text-button" onClick={() => void load()}>Try again</button>
+            <div className="reader-state-actions">
+              <button type="button" className="reader-text-button" onClick={() => void load()}>Try again</button>
+              {uploaded && <button type="button" className="reader-text-button primary" onClick={onOpenLibrary}>Back to Library</button>}
+            </div>
           </> : <p role="status">Opening the PDF…</p>}
         </div>}
       </div>
+      {draggingFile && (
+        <div className="reader-drop-overlay" aria-hidden="true">
+          <div className="reader-drop-card">
+            <FolderUp size={24} />
+            <strong>Drop PDF to open in Noetix Reader</strong>
+          </div>
+        </div>
+      )}
       {selected && <div className="reader-selection-bar" style={{ left: selected.left, top: selected.top }} onMouseDown={(event) => event.preventDefault()}>
         <button type="button" className={paletteOpen ? 'active' : ''} onClick={() => setPaletteOpen((open) => !open)}><Highlighter size={13} />Highlight</button>
         {paletteOpen && <span className="reader-palette">{HIGHLIGHT_COLORS.map((color) => <button key={color} type="button" className={`reader-swatch ${color}`} title={`${color} highlight`} aria-label={`${color} highlight`} onClick={() => act('highlight', color)} />)}</span>}

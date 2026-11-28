@@ -1,17 +1,19 @@
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { PdfAccessError, PdfReadError } from './pdf-access';
+import { uploadedPdfId } from '../../../shared/utils/url';
+import { readLocalPdfBytes } from './local-pdf.store';
+import { MAX_PDF_BYTES, PdfAccessError, PdfReadError } from './pdf-access';
 import { flattenOutline, pageTextFromItems, type PdfOutlineEntry, type PdfTextItem, type RawOutlineNode } from '../utils/pdf-text';
 
 /**
- * Reads a PDF in the side panel with pdf.js: the bytes come from the web (with the site's
- * host permission, so no CORS) or from this computer (with file access), and the text is
- * extracted page by page so page numbers survive into summaries and chat citations.
+ * Reads a PDF in the side panel with pdf.js: the bytes come from IndexedDB (uploaded PDFs),
+ * the web (with the site's host permission, so no CORS), or from this computer (with file access),
+ * and the text is extracted page by page so page numbers survive into summaries and chat citations.
  */
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
-export const MAX_PDF_BYTES = 150 * 1024 * 1024;
+export { MAX_PDF_BYTES };
 export const MAX_PDF_PAGES = 2_000;
 
 export type ExtractedPdf = {
@@ -33,8 +35,16 @@ async function readLocalFile(url: string): Promise<ArrayBuffer> {
   });
 }
 
-/** The PDF's bytes, from the web or from this computer. */
+/** The PDF's bytes, from IndexedDB (uploaded), the web, or this computer. */
 export async function readPdfBytes(rawUrl: string): Promise<ArrayBuffer> {
+  const localId = uploadedPdfId(rawUrl);
+  if (localId) {
+    const bytes = await readLocalPdfBytes(localId);
+    if (!bytes) {
+      throw new PdfReadError('This uploaded PDF is no longer stored on this device. Upload it again in Noetix Reader.');
+    }
+    return bytes;
+  }
   const url = new URL(rawUrl);
   url.hash = '';
   if (url.protocol === 'file:') {

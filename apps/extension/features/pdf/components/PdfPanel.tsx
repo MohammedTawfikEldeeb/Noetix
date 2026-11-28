@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, BookOpen, Check, Download, FileText, FolderOpen, Highlighter, LockKeyhole, MessageCircle, Plus, RefreshCw, Send, Settings2, Sparkles, StickyNote, WandSparkles, Trash2, Quote, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Check, Download, FileText, FileUp, FolderOpen, Highlighter, LockKeyhole, MessageCircle, Plus, RefreshCw, Send, Settings2, Sparkles, StickyNote, WandSparkles, Trash2, Quote, X } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { openSignIn } from '../../auth/services/web-app';
@@ -20,7 +20,7 @@ import type { ExportResult } from '../../exports/services/export.service';
 import type { ExportScope } from '../../exports/services/markdown-export';
 import { SummaryResponseCard } from '../../summaries/components/SummaryResponse';
 import { streamWebpageSummary } from '../../summaries/services/summary.api';
-import { followReaderSelection, publishHighlights, READER_GOTO_MESSAGE, readerUrl } from '../reader/reader-bridge';
+import { followReaderSelection, openReaderHome, publishHighlights, READER_GOTO_MESSAGE, readerUrl } from '../reader/reader-bridge';
 import { SummaryLanguageNotice } from '../../summaries/components/SummaryLanguageNotice';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
 import { UpgradeDialog } from '../../models/components/UpgradeDialog';
@@ -35,7 +35,7 @@ import { containsArabic } from '../../../shared/utils/text';
 import { PDF_OPEN_MESSAGE } from '../services/pdf-menu';
 import { errorMessage } from '../../../shared/utils/guards';
 import { getActiveTab, getActiveTabId } from '../../../shared/utils/tabs';
-import { canonicalUrl, pdfFileName, readerSource } from '../../../shared/utils/url';
+import { canonicalUrl, isUploadedPdfUrl, pdfFileName, readerSource } from '../../../shared/utils/url';
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
 import { hasPdfAccess, PdfAccessError, requestPdfAccess } from '../services/pdf-access';
 import type { ExtractedPdf } from '../services/pdf-extract';
@@ -108,7 +108,9 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
 
-  const isLocalFile = page.url.startsWith('file:');
+  const isUploaded = isUploadedPdfUrl(page.url);
+  const isFileUrl = page.url.startsWith('file:');
+  const isLocalFile = isFileUrl || isUploaded;
   const viewerUrl = (() => { try { const url = new URL(page.url); url.hash = ''; return url.toString(); } catch { return page.url; } })();
   const title = data?.title || local?.title || page.title || pdfFileName(page.url);
   const pageCount = data?.page_count || local?.pages.length || 0;
@@ -166,7 +168,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      if (isLocalFile && !(await chrome.extension.isAllowedFileSchemeAccess())) {
+      if (isFileUrl && !(await chrome.extension.isAllowedFileSchemeAccess())) {
         if (!cancelled) setAccess('file-setting');
         return;
       }
@@ -274,7 +276,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
     try {
       const result = session && data
         ? await streamWebpageSummary(apiBase, { contentId: data.id, selectionText: selection, summaryType, forceRegenerate: false, userId: session.user.id }, onDelta)
-        : await streamGuestWebpageSummary(apiBase, { title, url: viewerUrl, text: selection, selectionText: selection, summaryType }, onDelta);
+        : await streamGuestWebpageSummary(apiBase, { title, url: isLocalFile ? '' : viewerUrl, text: selection, selectionText: selection, summaryType }, onDelta);
       setSelectionSummaries((rows) => rows.map((row) => (row.id === pendingId ? { ...row, id: `saved-${Date.now()}`, text: result } : row)));
     } catch (error) {
       setSelectionSummaries((rows) => rows.filter((row) => row.id !== pendingId));
@@ -313,7 +315,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
   async function grantAccess() {
     const granted = await requestPdfAccess(page.url).catch(() => false);
     if (!granted) { setStatus('Access was not granted.'); return; }
-    if (isLocalFile && !(await chrome.extension.isAllowedFileSchemeAccess())) { setAccess('file-setting'); return; }
+    if (isFileUrl && !(await chrome.extension.isAllowedFileSchemeAccess())) { setAccess('file-setting'); return; }
     setAccess('granted');
     void load();
   }
@@ -339,7 +341,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
       const onDelta = (delta: string) => { setSummaryStage(''); setSummaryDraft((current) => current + delta); };
       const result = session && data
         ? await streamPdfSummary(apiBase, { contentId: data.id, summaryType, forceRegenerate: force, userId: session.user.id }, { onDelta, onStage: setSummaryStage })
-        : await streamGuestWebpageSummary(apiBase, { title, url: viewerUrl, text: pagedText(local.pages).slice(0, GUEST_MAX_CHARS), summaryType }, onDelta);
+        : await streamGuestWebpageSummary(apiBase, { title, url: isLocalFile ? '' : viewerUrl, text: pagedText(local.pages).slice(0, GUEST_MAX_CHARS), summaryType }, onDelta);
       setSummary(result); setSummaryLanguage(outputLanguage);
       if (data) setData({ ...data, summary: { id: data.summary?.id ?? `saved-${Date.now()}`, text: result, output_language: outputLanguage === 'auto' ? null : outputLanguage } });
     } catch (error) {
@@ -422,7 +424,11 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
   } : null;
   const openExport = (scope: ExportScope) => { setExportNotice(null); setExportScope(scope); };
 
-  const origin = isLocalFile ? 'PDF · this computer' : (() => { try { return `PDF · ${new URL(page.url).hostname.replace(/^www\./, '')}`; } catch { return 'PDF'; } })();
+  const origin = isUploaded
+    ? 'PDF · uploaded'
+    : isFileUrl
+    ? 'PDF · this computer'
+    : (() => { try { return `PDF · ${new URL(page.url).hostname.replace(/^www\./, '')}`; } catch { return 'PDF'; } })();
   const indexStatus = data && data.size_class === 'large' ? data.index_status : null;
   const statusLine = status
     || (reading ? (reading.total ? `Reading page ${reading.done} of ${reading.total}…` : 'Opening the PDF…') : '')
@@ -430,7 +436,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
 
   return <PageJumpContext.Provider value={jumpToPage}>
     <main className="shell webpage-shell pdf-shell">
-      <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save PDFs'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
+      <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Upload PDF" aria-label="Upload PDF" onClick={() => void openReaderHome(true)}><FileUp size={17}/></button><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save PDFs'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
       <SourceHeader origin={origin} title={title}>
         <p>{statusLine}</p>
         {indexStatus === 'indexing' && <span className="pdf-index-pill indexing"><i className="button-spinner"/>Indexing for deep Q&amp;A…</span>}
@@ -462,8 +468,14 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
         Noetix reads the PDF’s text to summarize it and answer questions about it.
       </StartState></section>}
 
-      {access === 'file-setting' && <section className="content-view webpage-content"><StartState title={<>Open <mark>local PDFs</mark></>} action={<button type="button" className="primary-action" onClick={() => void chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` })}><FolderOpen size={13}/>Open extension settings</button>}>
-        Chrome keeps files on this computer private by default. Turn on <strong>Allow access to file URLs</strong> for Noetix, then come back to this tab.
+      {access === 'file-setting' && <section className="content-view webpage-content"><StartState
+        title={<>Open <mark>local PDFs</mark></>}
+        action={<>
+          <button type="button" className="primary-action" onClick={() => void chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` })}><FolderOpen size={13}/>Open extension settings</button>
+          <button type="button" className="pdf-reader-secondary-action" onClick={() => void openReaderHome(false)}><FileUp size={13}/>Upload directly instead</button>
+        </>}
+      >
+        Chrome keeps files on this computer private by default. Turn on <strong>Allow access to file URLs</strong> for Noetix, or upload the PDF directly to Noetix Reader without changing any browser setting.
       </StartState></section>}
 
       {access === 'granted' && <>
@@ -471,7 +483,13 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
         <section className="content-view webpage-content">
           {tab === 'Summary' && <div className="webpage-workspace">
             {exportData && !summaryBusy && Boolean(summary || selectionSummaries.some((item) => item.text)) && <div className="webpage-export-row"><button type="button" className="export-open-button" onClick={() => openExport('summary')}><Download size={13}/>Export</button></div>}
-            {!local && !reading && status && <StartState title={<>We couldn’t <mark>read</mark> this PDF</>} action={<button type="button" className="primary-action" onClick={() => void load()}><RefreshCw size={13}/>Try again</button>}>{status}</StartState>}
+            {!local && !reading && status && <StartState
+              title={<>We couldn’t <mark>read</mark> this PDF</>}
+              action={<>
+                <button type="button" className="primary-action" onClick={() => void load()}><RefreshCw size={13}/>Try again</button>
+                {isUploaded && <button type="button" className="pdf-reader-secondary-action" onClick={() => void openReaderHome(false)}><FileUp size={13}/>Upload PDF again</button>}
+              </>}
+            >{status}</StartState>}
             {local && !(summary || summaryDraft) && <StartState busy={summaryBusy} title={<>Get the <mark>point</mark> of this PDF</>} action={
               <button type="button" className="primary-action summary-empty-cta" onClick={() => void runSummary(false)} disabled={summaryBusy || !ready}>
                 {summaryBusy ? <><span className="button-spinner"/>{summaryStage || 'Summarizing…'}</> : <><WandSparkles size={14}/>Summarize PDF</>}

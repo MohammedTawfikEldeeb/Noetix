@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { buildStream, findSpan, type TextSpan } from '../features/pdf/reader/text-match';
-import { classifyPage, readerSource, readerSourceParam } from '../shared/utils/url';
+import {
+  classifyPage,
+  isReaderHome,
+  isReaderTab,
+  isUploadedPdfUrl,
+  readerSource,
+  readerSourceParam,
+  uploadedPdfId,
+  uploadedPdfUrl,
+} from '../shared/utils/url';
 
 /** The text a span covers, rebuilt from the text-layer chunks it points into. */
 function covered(chunks: string[], span: TextSpan | null): string | null {
@@ -66,5 +75,28 @@ describe('the reader address', () => {
     expect(readerSourceParam('chrome://settings')).toBeNull();
     expect(readerSource('https://evil.example/reader.html?src=https://a.com/b.pdf')).toBeNull();
     expect(readerSourceParam('file:///C:/a.pdf')).toBe('file:///C:/a.pdf');
+  });
+
+  it('recognizes uploaded local PDFs and the reader upload hub', () => {
+    const hash = 'a'.repeat(64);
+    const localUrl = uploadedPdfUrl(hash, 'Lecture Notes.pdf');
+    expect(localUrl).toBe(`noetix-pdf://local/${hash}/Lecture%20Notes.pdf`);
+    expect(uploadedPdfId(localUrl)).toBe(hash);
+    expect(isUploadedPdfUrl(localUrl)).toBe(true);
+    expect(readerSourceParam(localUrl)).toBe(localUrl);
+
+    expect(uploadedPdfId('noetix-pdf://other/' + hash)).toBeNull();
+    expect(uploadedPdfId('noetix-pdf://local/not-a-hash/doc.pdf')).toBeNull();
+    expect(readerSourceParam('noetix-pdf://local/short/doc.pdf')).toBeNull();
+
+    const homeUrl = 'chrome-extension://abcdef/reader.html';
+    expect(isReaderTab(homeUrl)).toBe(true);
+    expect(isReaderHome(homeUrl)).toBe(true);
+    expect(classifyPage(homeUrl, '')).toEqual({ url: homeUrl, title: 'Noetix PDF Reader', type: 'pdf-upload' });
+
+    const openedUrl = `${homeUrl}?src=${encodeURIComponent(localUrl)}`;
+    expect(isReaderTab(openedUrl)).toBe(true);
+    expect(isReaderHome(openedUrl)).toBe(false);
+    expect(classifyPage(openedUrl, '')).toEqual({ url: localUrl, title: 'Lecture Notes.pdf', type: 'pdf' });
   });
 });

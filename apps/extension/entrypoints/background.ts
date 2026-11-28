@@ -15,7 +15,7 @@ import { GuestPageStore } from '../features/webpage/guest/guest-page.store';
 import { createRuntimeRouter } from '../infrastructure/messaging/runtime-messaging';
 import { isRecord } from '../shared/utils/guards';
 import { sha256 } from '../shared/utils/text';
-import { canonicalUrl, isPdfUrl, isWebPage, readerSource, youtubeVideoId } from '../shared/utils/url';
+import { canonicalUrl, isPdfUrl, isReaderTab, isWebPage, readerSource, youtubeVideoId } from '../shared/utils/url';
 
 const USER_ID = /^[0-9a-f-]{36}$/i;
 const newActionId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -26,7 +26,8 @@ const viewKey = (raw: string) => {
   // Switching a PDF between Chrome's viewer and the Noetix reader is the same view.
   return videoId ? `youtube:${videoId}` : canonicalUrl(readerSource(raw) ?? raw);
 };
-const isSameView = (a?: string, b?: string) => Boolean(a && b) && viewKey(a!) === viewKey(b!);
+const isSameView = (a?: string, b?: string) =>
+  Boolean(a && b) && ((isReaderTab(a) && isReaderTab(b)) || viewKey(a!) === viewKey(b!));
 
 type OpenedFor = { tabId?: number; url?: string };
 const OPENED_FOR_KEY = 'noetixActiveWebPage';
@@ -218,7 +219,7 @@ export default defineBackground(() => {
       try {
         const url = new URL(tab.url);
         const youtube = url.hostname === 'youtube.com' || url.hostname.endsWith('.youtube.com') || url.hostname === 'youtu.be';
-        if (readerSource(url.href)) {
+        if (isReaderTab(url.href)) {
           void chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: url.href } satisfies OpenedFor });
         } else if (url.protocol === 'http:' || url.protocol === 'https:' || (url.protocol === 'file:' && isPdfUrl(url.href))) {
           void chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: url.href } satisfies OpenedFor });

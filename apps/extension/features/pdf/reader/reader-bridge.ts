@@ -1,3 +1,4 @@
+import { getActiveTabId } from '../../../shared/utils/tabs';
 import { canonicalUrl } from '../../../shared/utils/url';
 import type { Highlight } from '../../highlights/types/highlight.types';
 
@@ -43,6 +44,28 @@ export function followReaderSelection(src: string, onSelection: (text: string) =
     active = false;
     chrome.storage.onChanged.removeListener(onStorage);
   };
+}
+
+/** The Noetix Reader Upload Hub & local library address. */
+export function readerHomeUrl(): string {
+  const url = new URL(chrome.runtime.getURL('/' as never));
+  url.pathname = '/reader.html';
+  return url.toString();
+}
+
+/** Opens the Noetix Reader Upload Hub in a new tab or navigates the current tab there. */
+export async function openReaderHome(inNewTab = true): Promise<void> {
+  const url = readerHomeUrl();
+  if (inNewTab) {
+    await chrome.tabs.create({ url });
+    return;
+  }
+  const tabId = await getActiveTabId();
+  if (tabId !== undefined) {
+    await chrome.tabs.update(tabId, { url });
+  } else {
+    await chrome.tabs.create({ url });
+  }
 }
 
 /** The reader's address for a PDF. */
