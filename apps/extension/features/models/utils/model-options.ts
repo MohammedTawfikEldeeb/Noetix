@@ -29,10 +29,11 @@ const count = (value: number) => Math.max(0, Math.round(value)).toLocaleString('
 
 export type QuotaHealth = 'ok' | 'low' | 'empty';
 
-/** How close one allowance is to running out. Unlimited is always fine. */
-export function quotaHealth(quota: Quota): QuotaHealth {
+/** How close one allowance is to running out. Unlimited is always fine. `cost` is what the next
+ *  use takes: an allowance too small for it is as good as empty. */
+export function quotaHealth(quota: Quota, cost = 1): QuotaHealth {
   if (quota.unlimited) return 'ok';
-  if (!quota.included || (quota.remaining ?? 0) <= 0) return 'empty';
+  if (!quota.included || (quota.remaining ?? 0) < Math.max(1, cost)) return 'empty';
   const limit = quota.limit ?? 0;
   return limit > 0 && (quota.remaining ?? 0) / limit <= 0.15 ? 'low' : 'ok';
 }
@@ -56,7 +57,8 @@ export function quotaShortText(quota: Quota | undefined): string | null {
   if (!quota?.included) return quota ? 'Not included' : null;
   if (quota.unlimited) return 'Unlimited';
   const remaining = quota.remaining ?? 0;
-  return remaining > 0 ? `${count(remaining)} left` : 'None left';
+  const unit = quota.key === 'premium_credits' ? ' credits' : '';
+  return remaining > 0 ? `${count(remaining)}${unit} left` : 'None left';
 }
 
 export function resetLabel(quota: Quota): string | null {
@@ -88,8 +90,10 @@ export interface ModelOption {
   requiredPlan?: string;
 }
 
+const creditsText = (credits: number) => credits > 0 ? `${count(credits)} ${credits === 1 ? 'credit' : 'credits'}` : null;
+
 const modelMeta = (model: ModelInfo) =>
-  [providerLabel(model.provider), formatContextWindow(model.context_window)].filter(Boolean).join(' · ');
+  [providerLabel(model.provider), formatContextWindow(model.context_window), creditsText(model.credits)].filter(Boolean).join(' · ');
 
 /**
  * Picker entries: Auto first, then every model the plan includes, then locked models under the
@@ -156,6 +160,7 @@ function normalizeModel(raw: unknown): ModelInfo | null {
     locked: raw.locked === true,
     required_plan: plan,
     quota_key: str(raw.quota_key),
+    credits: num(raw.credits) ?? 0,
   };
 }
 

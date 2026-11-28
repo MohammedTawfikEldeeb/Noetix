@@ -13,10 +13,11 @@ import {
   normalizeModelCatalog,
   selectedOptionValue,
 } from '../features/models/utils/model-options';
+import { upgradeCopy } from '../features/models/utils/upgrade-copy';
 
 const model = (over: Record<string, unknown>) => ({
   id: 'm', display_name: 'M', provider: 'openai', description: null, context_window: 128_000, capabilities: [],
-  tier: 'basic', is_premium: false, is_default: false, locked: false, required_plan: null, quota_key: null, ...over,
+  tier: 'basic', is_premium: false, is_default: false, locked: false, required_plan: null, quota_key: null, credits: 0, ...over,
 });
 
 const catalog = () => normalizeModelCatalog({
@@ -203,5 +204,36 @@ describe('what an error offers the user', () => {
     expect(errorAction(new Error('boom'), true)).toBeNull();
     expect(errorAction(new ApiRequestError('down', 503), false)).toBeNull();
     expect(errorAction(null, false)).toBeNull();
+  });
+});
+
+
+describe('premium credits', () => {
+  it('shows what one use of a model costs beside it', () => {
+    const options = buildModelOptions(normalizeModelCatalog({
+      plan: { id: 'pro', name: 'Pro' }, default: null,
+      models: [model({ id: 's', display_name: 'Sonnet', credits: 5 }), model({ id: 'f', display_name: 'Flash', credits: 1 }), model({ id: 'b' })],
+    }));
+    expect(options.slice(1).map((option) => option.meta)).toEqual(['OpenAI · 128K · 5 credits', 'OpenAI · 128K · 1 credit', 'OpenAI · 128K']);
+  });
+
+  it('treats a pool too small for the next use as empty', () => {
+    const pool = normalizeEntitlements({
+      plan: { id: 'pro', name: 'Pro' },
+      quotas: [{ key: 'premium_credits', limit: 300, used: 288, remaining: 12 }],
+    })!.quotas[0]!;
+    expect(quotaShortText(pool)).toBe('12 credits left');
+    expect(quotaHealth(pool, 5)).toBe('low');
+    expect(quotaHealth(pool, 20)).toBe('empty');
+  });
+
+  it('says what a request needs when some credits are left but not enough', async () => {
+    const message = 'This needs 20 premium credits and you have 12 left.';
+    const error = await readApiError(new Response(JSON.stringify({
+      error: { code: 'plan_limit_reached', message, limit: 300, used: 288, amount: 20, limit_label: 'premium credits', period: 'month' },
+    }), { status: 402 }), 'Failed');
+    const copy = upgradeCopy(error.quota, error.message);
+    expect(copy.title).toBe('Not enough credits for this');
+    expect(copy.detail).toContain(message);
   });
 });

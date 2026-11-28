@@ -19,18 +19,18 @@ PERIOD_END = datetime(2026, 4, 1, tzinfo=timezone.utc)
 CATALOG = make_catalog(
     models={
         "cheap": model("cheap", order=1, price=pricing(10, 2)),
-        "mid": model("mid", tier="advanced", provider="google", order=2, price=pricing(120, 15)),
-        "big": model("big", tier="deep", provider="anthropic", order=3, price=pricing(592, 118)),
+        "mid": model("mid", tier="advanced", provider="google", order=2, price=pricing(592, 118)),
+        "big": model("big", tier="deep", provider="anthropic", order=3, price=pricing(2367, 473)),
     },
     plans={
         "free": plan("free", 0, "cheap", price_usd=0, highlights=25, basic_summaries=(3, "day"),
-                     advanced_actions=(1, "week"), deep_actions=0, exports=0,
+                     premium_credits=0, exports=0,
                      features={"export_markdown": True, "priority_support": False}),
         "pro": plan("pro", 1, "mid", price_usd=15, badge="Most popular", highlights=2000,
-                    basic_summaries=800, advanced_actions=60, deep_actions=10, exports=300,
+                    basic_summaries=800, premium_credits=300, exports=300,
                     features={"export_markdown": True, "priority_support": True}),
         "ultimate": plan("ultimate", 2, "mid", price_usd=26, highlights=None,
-                         basic_summaries=None, advanced_actions=200, deep_actions=40, exports=None,
+                         basic_summaries=None, premium_credits=1000, exports=None,
                          features={"export_markdown": True, "priority_support": True}),
     },
     plan_models={"free": {"cheap"}, "pro": {"cheap", "mid", "big"}, "ultimate": {"cheap", "mid", "big"}},
@@ -87,7 +87,7 @@ async def test_an_upgrade_is_only_offered_to_a_plan_that_actually_has_room():
 
 def test_a_tier_the_plan_does_not_include_reads_as_not_included():
     with pytest.raises(QuotaExceededError) as error:
-        quotas_for_plan("free")._refuse("deep_actions", Quota("deep_actions", 0, "month"), 0)
+        quotas_for_plan("free")._refuse("premium_credits", Quota("premium_credits", 0, "month"), 0)
     assert "not included in your plan" in error.value.message
     assert error.value.extra["required_plan"] == "pro"
 
@@ -104,9 +104,24 @@ def test_the_refusal_message_names_the_period_the_cap_applies_to():
     with pytest.raises(QuotaExceededError) as daily:
         free._refuse("basic_summaries", free.quota("basic_summaries"), 3)
     with pytest.raises(QuotaExceededError) as weekly:
-        free._refuse("advanced_actions", free.quota("advanced_actions"), 1)
+        free._refuse("chat_messages", Quota("chat_messages", 5, "week"), 5)
     assert "3 summaries a day" in daily.value.message
     assert "every 7 days" in weekly.value.message
+
+
+def test_a_weighted_use_that_does_not_fit_says_what_it_needs_and_what_is_left():
+    pro = quotas_for_plan("pro")
+    with pytest.raises(QuotaExceededError) as short:
+        pro._refuse("premium_credits", pro.quota("premium_credits"), 290, amount=20)
+    assert short.value.message.startswith("This needs 20 premium credits and you have 10 left.")
+    assert short.value.extra["amount"] == 20
+
+
+def test_premium_credits_fail_closed_until_the_catalog_is_seeded():
+    """A database still holding the old limits must not read as unlimited premium use."""
+    stale = plan("pro", 1, "mid", basic_summaries=800)
+    assert stale.quota("premium_credits").included is False
+    assert stale.quota("chat_messages").unlimited is True
 
 
 def test_features_are_on_off_and_name_the_cheapest_plan_that_has_them():
@@ -146,22 +161,30 @@ def test_cards_are_ordered_and_carry_price_badge_and_every_quota():
     rows = {row["key"]: row for row in pro["quotas"]}
     assert rows["basic_summaries"]["text"] == "800 / month"
     assert rows["highlights"]["text"] == "2,000"
-    assert rows["advanced_actions"]["limit"] == 60 and rows["advanced_actions"]["period"] == "month"
+    assert rows["premium_credits"]["limit"] == 300 and rows["premium_credits"]["period"] == "month"
     assert rows["exports"]["limit"] == 300 and rows["exports"]["period"] == "month"
     free_rows = {row["key"]: row for row in cards[0]["quotas"]}
     assert free_rows["basic_summaries"]["text"] == "3 / day"
-    assert free_rows["deep_actions"]["text"] == "Not included"
+    assert free_rows["exports"]["text"] == "Not included"
+    assert free_rows["premium_credits"]["included"] is False and cards[0]["credit_costs"] == []
     assert {row["key"] for row in cards[2]["quotas"] if row["unlimited"]} >= {"basic_summaries", "highlights"}
 
 
 def test_an_allowance_names_the_models_it_buys_rather_than_calling_them_premium():
     free, pro, _ = build_plan_cards(CATALOG)
     rows = {row["key"]: row for row in pro["quotas"]}
-    assert rows["advanced_actions"]["models"] == ["Mid"]
-    assert rows["deep_actions"]["models"] == ["Big"]
-    assert rows["advanced_actions"]["models_text"] == "Mid"
-    # Free reaches no advanced model, so there is nothing to name.
-    assert {row["key"]: row for row in free["quotas"]}["deep_actions"]["models"] == []
+    assert rows["basic_summaries"]["models"] == ["Cheap"]
+    assert rows["premium_credits"]["models"] == ["Big", "Mid"]
+    # With the credits one use of each costs, so a card never implies they cost the same.
+    assert rows["premium_credits"]["models_text"] == "Credits per use: Big = 20 · Mid = 5"
+    assert pro["credit_costs"] == [
+        {"model": "Big", "tier": "deep", "credits": 20},
+        {"model": "Mid", "tier": "advanced", "credits": 5},
+    ]
+    # Free names its standard models and reaches no advanced/deep model.
+    free_rows = {row["key"]: row for row in free["quotas"]}
+    assert free_rows["basic_summaries"]["models"] == ["Cheap"]
+    assert free_rows["premium_credits"]["models"] == []
 
 
 def test_cards_report_which_features_each_plan_includes():

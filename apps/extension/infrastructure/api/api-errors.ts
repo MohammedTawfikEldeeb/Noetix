@@ -9,6 +9,8 @@ export interface RefusedQuota {
   /** The plan the user is on now. */
   currentPlan?: { id: string; name: string };
   resetsAt?: string;
+  /** Some allowance is left, just not enough for this request (premium credits). */
+  shortfall?: boolean;
 }
 
 export function readRefusedQuota(source: Record<string, unknown> | undefined): RefusedQuota | undefined {
@@ -18,6 +20,8 @@ export function readRefusedQuota(source: Record<string, unknown> | undefined): R
     limit: source.limit, period: text(source.period), label: text(source.limit_label), planName: text(source.required_plan_name),
     currentPlan: typeof source.plan_id === 'string' && typeof source.plan_name === 'string' ? { id: source.plan_id, name: source.plan_name } : undefined,
     resetsAt: text(source.resets_at),
+    ...(typeof source.amount === 'number' && source.amount > 1 && typeof source.used === 'number' && source.used < source.limit
+      ? { shortfall: true } : {}),
   };
 }
 

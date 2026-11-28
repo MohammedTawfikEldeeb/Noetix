@@ -10,6 +10,7 @@ from app.db.session import get_system_session, get_user_session
 from app.services.llm.speed import model_speed
 from app.services.billing.entitlements import default_model
 from app.services.billing.fx import egp_per_usd, egp_price
+from app.services.billing.metering import TIER_QUOTAS
 from app.services.billing.presentation import FEATURE_COPY, QUOTA_COPY, build_plan_cards, quota_text
 from app.services.billing.quotas import QUOTA_KEYS, quotas_for
 from app.services.billing.registry import Catalog, ModelSpec, catalog_cache
@@ -44,7 +45,9 @@ def _model_payload(catalog: Catalog, plan_id: str, model: ModelSpec, default_id:
         "locked": locked,
         "required_plan": _plan_ref(catalog, required),
         # Which allowance a request on this model spends, so the picker can show what is left.
-        "quota_key": {"advanced": "advanced_actions", "deep": "deep_actions"}.get(model.tier),
+        "quota_key": TIER_QUOTAS.get(model.tier),
+        # Premium credits one use costs; 0 for basic models, which count as one action.
+        "credits": catalog.credits_for(model),
     }
 
 

@@ -136,6 +136,9 @@ def test_chat_route_expands_cross_lingual_query_on_long_video(monkeypatch):
         async def release(self):
             return None
 
+        async def charge_for_input(self, input_tokens, *, basic_units=1):
+            return None
+
         async def complete(self, messages, **_kwargs):
             return "pricing tier annual discounts"
 

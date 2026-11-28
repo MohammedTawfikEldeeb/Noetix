@@ -86,6 +86,9 @@ export interface LibraryItemDetail {
   page_count?: number;
   size_class?: 'small' | 'large';
   index_status?: string;
+  has_cloud_file?: boolean;
+  file_size_bytes?: number | null;
+  cloud_storage_configured?: boolean;
   summary: SavedSummary | null;
   selection_summaries: SelectionSummary[];
   notes: LibraryNote[];

@@ -16,6 +16,8 @@ export interface ModelInfo {
   required_plan: { id: string; name: string } | null;
   /** The allowance a request on this model draws on, or null when the action's own quota applies. */
   quota_key: string | null;
+  /** Premium credits one use costs; 0 for basic models, which count as one action. */
+  credits: number;
 }
 
 export interface ModelCatalog {

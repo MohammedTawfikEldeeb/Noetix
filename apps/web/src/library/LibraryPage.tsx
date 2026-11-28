@@ -4,7 +4,7 @@ import { FileUp, LayoutGrid, Loader2, PanelLeftClose, Rows3, Search, X } from 'l
 import { isBillingError } from '../billing/billing-errors';
 import { QuotaAlert, UpgradeModal } from '../billing/QuotaAlert';
 import { ItemDetailView } from './ItemDetailView';
-import { getBillingEntitlements, getLibraryItem, listLibrary, savePdf, type BillingEntitlementQuota } from './library.api';
+import { getBillingEntitlements, getLibraryItem, listLibrary, savePdf, syncPdfToCloud, type BillingEntitlementQuota } from './library.api';
 import type { LibraryItemSummary, SourceType } from './library.types';
 import { IndexRow, LeadCard, ShelfCard, groupByRecency } from './LibraryShelf';
 import { saveWebPdf } from './pdf/web-pdf.store';
@@ -150,9 +150,10 @@ export function LibraryPage({
         existing = null;
       }
 
-      if (!existing) {
+      let savedDetail = existing;
+      if (!savedDetail) {
         setUploadStage('Saving to your library…');
-        await savePdf(session.access_token, {
+        savedDetail = await savePdf(session.access_token, {
           url: null,
           fileName: savedLocal.fileName,
           title: extracted.title || savedLocal.fileName.replace(/\.pdf$/i, '') || savedLocal.fileName,
@@ -160,6 +161,14 @@ export function LibraryPage({
           pages: extracted.pages,
           outline: extracted.outline,
         });
+      }
+
+      if (savedDetail.cloud_storage_configured && !savedDetail.has_cloud_file) {
+        void syncPdfToCloud(session.access_token, savedLocal.id, savedLocal.bytes.slice(0))
+          .then(() => bumpUsage())
+          .catch(() => {
+            // Free plan or full cloud storage keeps the PDF working locally in IndexedDB.
+          });
       }
 
       bumpUsage();

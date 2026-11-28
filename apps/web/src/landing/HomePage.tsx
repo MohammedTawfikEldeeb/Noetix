@@ -136,7 +136,7 @@ const FAQ = [
   ['Can I use a PDF from my computer?', 'Yes. Upload it straight into Noetix Reader without changing any browser setting. To open local files in Chrome’s own viewer instead, turn on “Allow access to file URLs” for Noetix.'],
   ['Where does my saved content go?', 'Highlights, notes and summaries are saved to your Noetix account after you sign in, and show up in your Library on this site. Exports go where you choose; Notion and Obsidian need to be connected first.'],
   ['What happens if I export twice?', 'Exporting again with the same name replaces the previous export, so you never end up with duplicates.'],
-  ['How are the limits counted?', 'There are no credits to budget. Each plan gives you a number of summaries, chat messages, transcripts and note drafts, and you spend one each time you use it. See the pricing page for the figures on each plan.'],
+  ['How are the limits counted?', 'On the standard models, each plan gives you a number of summaries, chat messages, transcripts and note drafts, and you spend one each time you use it. The advanced and deep models spend premium credits instead, more for the stronger models. See the pricing page for the figures on each plan.'],
   ['Do you store my browsing or YouTube history?', 'No. Noetix only processes the page, video or PDF you open it on. It does not scan your browsing or YouTube history.'],
 ];
 
@@ -284,7 +284,7 @@ export function HomePage({ session }: { session: Session | null }) {
 
     {/* ---------------- PLANS ---------------- */}
     <section className="lp-section wrap" id="plans">
-      <SectionHead center kicker="PLANS" title="Start free. Upgrade when you need more." lead="No credits to budget. Each plan gives you a plain number of summaries, chat messages and transcripts, and every plan exports to Markdown, Obsidian and Notion."/>
+      <SectionHead center kicker="PLANS" title="Start free. Upgrade when you need more." lead="Each plan gives you a plain number of summaries, chat messages and transcripts, and every plan exports to Markdown, Obsidian and Notion."/>
       {/* Each card goes straight to its plan on the billing page, not a generic pricing link,
           so a click is one step from paying rather than just another brief overview. A compact
           version of the real plan card: same icon, a headline figure in place of the price, and

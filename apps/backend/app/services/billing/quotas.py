@@ -1,8 +1,9 @@
 """Per-feature quotas: how much of each metered feature a plan includes, and what is left.
 
-This replaces credit metering. Every limit is a plain count of the thing itself — summaries,
-chat messages, transcripts, note drafts, saved highlights and notes — so the number the user
-sees on the pricing page is the number the backend enforces.
+Almost every limit is a plain count of the thing itself — summaries, chat messages,
+transcripts, note drafts, saved highlights and notes — so the number the user sees on the
+pricing page is the number the backend enforces. The one exception is `premium_credits`, the
+pool advanced and deep models share, where one use costs credits according to the model.
 
 Two kinds of counter sit behind a quota:
 
@@ -15,6 +16,7 @@ Two kinds of counter sit behind a quota:
 can never take the same last unit. A request that produces nothing calls `refund`.
 """
 
+import math
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -23,7 +25,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import FeatureUsage, Highlight, Note
+from app.db.models import FeatureUsage, Highlight, Note, PdfContent
 from app.services.billing.errors import PlanFeatureError, QuotaExceededError
 from app.services.billing.registry import Catalog, Quota, catalog_cache
 from app.services.billing.subscriptions import current_period, effective_plan_id, get_subscription
@@ -36,15 +38,18 @@ ROW_COUNTED = {"highlights": Highlight, "notes": Note}
 # Everything the entitlements endpoint reports, in the order a plan card lists them.
 QUOTA_KEYS = (
     "basic_summaries",
-    "advanced_actions",
-    "deep_actions",
+    "premium_credits",
     "chat_messages",
     "note_drafts",
     "transcripts",
     "highlights",
     "notes",
     "exports",
+    "pdf_cloud_storage_mb",
 )
+
+PDF_CLOUD_STORAGE_KEY = "pdf_cloud_storage_mb"
+BYTES_PER_MB = 1024 * 1024
 
 FEATURE_KEYS = ("web_pdf_reader", "long_pdfs", "export_markdown", "priority_support")
 
@@ -55,14 +60,14 @@ AI_ACTIONS_FAIR_USE_KEY = "ai_actions"
 # Shown when a quota runs out. Reads as "You have used your 20 chat messages for this month."
 QUOTA_LABELS = {
     "basic_summaries": "summaries",
-    "advanced_actions": "advanced-model actions",
-    "deep_actions": "deep-model actions",
+    "premium_credits": "premium credits",
     "chat_messages": "chat messages",
     "note_drafts": "AI note drafts",
     "transcripts": "YouTube transcripts",
     "highlights": "saved highlights",
     "notes": "saved notes",
     "exports": "Notion and Obsidian exports",
+    PDF_CLOUD_STORAGE_KEY: "MB of cloud PDF storage",
     AI_ACTIONS_FAIR_USE_KEY: "AI actions",
 }
 
@@ -142,7 +147,18 @@ class Quotas:
         start = period_start_for(quota.period, self.now, self.billing_start)
         return start, period_end_for(quota.period, start, self.billing_end)
 
+    async def used_pdf_storage_bytes(self) -> int:
+        return int(await self.session.scalar(
+            select(func.coalesce(func.sum(PdfContent.file_size_bytes), 0)).where(
+                PdfContent.user_id == self.user_id,
+                PdfContent.storage_key.is_not(None),
+            )
+        ) or 0)
+
     async def used(self, key: str, quota: Quota | None = None) -> int:
+        if key == PDF_CLOUD_STORAGE_KEY:
+            total_bytes = await self.used_pdf_storage_bytes()
+            return math.ceil(total_bytes / BYTES_PER_MB) if total_bytes > 0 else 0
         model = ROW_COUNTED.get(key)
         if model is not None:
             return int(await self.session.scalar(
@@ -163,7 +179,7 @@ class Quotas:
     async def snapshot(self, keys: tuple[str, ...] = QUOTA_KEYS) -> dict[str, dict[str, object]]:
         return {key: (await self.state(key)).payload() for key in keys}
 
-    def _refuse(self, key: str, quota: Quota, used: int, recommend_upgrade: bool = True) -> None:
+    def _refuse(self, key: str, quota: Quota, used: int, recommend_upgrade: bool = True, amount: int = 1) -> None:
         required_plan = self.catalog.plan_with_room(self.plan_id, key, used) if recommend_upgrade else None
         resets_at = self._window(quota)[1]
         raise QuotaExceededError(
@@ -177,6 +193,7 @@ class Quotas:
             plan_id=self.plan_id,
             plan_name=self._plan_name(self.plan_id),
             resets_at=resets_at.isoformat() if resets_at else None,
+            amount=amount,
         )
 
     def _plan_name(self, plan_id: str | None) -> str | None:
@@ -197,6 +214,20 @@ class Quotas:
         if not quota.unlimited and used >= (quota.limit or 0):
             self._refuse(key, quota, used)
 
+    async def check_pdf_storage_bytes(self, file_size_bytes: int, *, already_stored_bytes: int = 0) -> None:
+        """Refuse if uploading `file_size_bytes` would exceed the plan's cloud PDF storage cap."""
+        quota = self.quota(PDF_CLOUD_STORAGE_KEY)
+        if quota.unlimited:
+            return
+        used_bytes = await self.used_pdf_storage_bytes()
+        used_mb = math.ceil(used_bytes / BYTES_PER_MB) if used_bytes > 0 else 0
+        if not quota.included:
+            self._refuse(PDF_CLOUD_STORAGE_KEY, quota, used_mb)
+        limit_bytes = (quota.limit or 0) * BYTES_PER_MB
+        projected_bytes = max(0, used_bytes - max(0, already_stored_bytes)) + max(0, file_size_bytes)
+        if projected_bytes > limit_bytes:
+            self._refuse(PDF_CLOUD_STORAGE_KEY, quota, max(used_mb, math.ceil(projected_bytes / BYTES_PER_MB)))
+
     async def consume(self, key: str, amount: int = 1) -> None:
         """Take `amount` from the quota, or refuse."""
         await self._consume(self.quota(key), amount)
@@ -213,7 +244,7 @@ class Quotas:
         if quota.unlimited:
             return
         if not quota.included or amount > (quota.limit or 0):
-            self._refuse(quota.key, quota, await self.used(quota.key, quota), recommend_upgrade)
+            self._refuse(quota.key, quota, await self.used(quota.key, quota), recommend_upgrade, amount)
         start, _ = self._window(quota)
         statement = (
             insert(FeatureUsage)
@@ -226,7 +257,7 @@ class Quotas:
             .returning(FeatureUsage.used)
         )
         if await self.session.scalar(statement) is None:
-            self._refuse(quota.key, quota, await self.used(quota.key, quota), recommend_upgrade)
+            self._refuse(quota.key, quota, await self.used(quota.key, quota), recommend_upgrade, amount)
 
     async def claim_once(self, key: str) -> bool:
         """A lifetime one-shot allowance outside the plan (the guest hand-off import). True the

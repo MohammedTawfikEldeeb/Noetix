@@ -18,26 +18,51 @@ from app.schemas.summaries import CreateSummaryRequest, SuggestQuestionsRequest,
 from app.schemas.library import PdfSummaryCreate, WebPageSummaryCreate
 from app.services import analytics
 from app.services.billing.errors import BillingError
-from app.services.billing.metering import ReleaseIfUnstarted, authorize_ai_call, requested_model_header
+from app.services.billing.metering import (
+    MeteredLLM,
+    ReleaseIfUnstarted,
+    UnmeteredLLM,
+    authorize_ai_call,
+    requested_model_header,
+)
 from app.services.content_store import transcript_for_content, youtube_video_id
 from app.services.llm.base import LLMProviderError
+from app.services.llm.budget import estimate_tokens
 from app.services.summaries import (
     needs_multi_pass,
     needs_webpage_multi_pass,
     stream_video_summary,
     stream_webpage_summary_style,
     suggest_video_questions,
+    transcript_lines,
     video_transcript_problem,
     webpage_source_problem,
 )
 from app.services.pdf_documents import parse_outline, split_pages
-from app.services.pdf_summaries import MAX_PDF_PARTS, fits_single_pass, stream_pdf_summary, summary_parts, summary_units
+from app.services.pdf_summaries import (
+    MAX_PDF_PARTS,
+    fits_single_pass,
+    paged_text,
+    stream_pdf_summary,
+    summary_parts,
+    summary_units,
+)
 from app.services.transcripts import cached_transcript_for_summary, transcript_source_hash
 from app.utils.sse import sse_event
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/summaries", tags=["summaries"])
+
+
+async def _charge_for_source(llm: MeteredLLM | UnmeteredLLM, source_text: str) -> None:
+    """Take what a source of this size costs before the stream starts, so running short is an
+    ordinary HTTP error. What was already taken goes back if that fails."""
+    try:
+        await llm.charge_for_input(estimate_tokens(source_text))
+    except BaseException:
+        await asyncio.shield(llm.release())
+        raise
 
 
 async def _stream_with_stages(
@@ -129,6 +154,8 @@ async def create_webpage_summary_stream(
     problem = webpage_source_problem(source_text, llm) if llm is not None else None
     if problem:
         await llm.release()
+    elif llm is not None:
+        await _charge_for_source(llm, source_text)
 
     async def events():
         if cached_summary:
@@ -261,11 +288,16 @@ async def create_pdf_summary_stream(
             else:
                 # A book costs in proportion to its length; sections summarised before are free.
                 new_parts = sum(1 for index in range(len(parts)) if index not in cached_notes)
+                new_tokens = sum(
+                    estimate_tokens(part.text) for index, part in enumerate(parts) if index not in cached_notes
+                )
                 try:
-                    await llm.charge_extra(summary_units(new_parts) - 1 if new_parts else 0)
+                    await llm.charge_for_input(new_tokens, basic_units=summary_units(new_parts) if new_parts else 1)
                 except BaseException:
                     await asyncio.shield(llm.release())
                     raise
+        else:
+            await _charge_for_source(llm, paged_text(pages))
 
     async def events():
         if cached_summary:
@@ -508,6 +540,8 @@ async def create_summary_stream(
     problem = video_transcript_problem(segments, llm) if llm is not None else None
     if problem:
         await llm.release()
+    elif llm is not None:
+        await _charge_for_source(llm, "\n".join(transcript_lines(segments)))
 
     async def events():
         if cached_summary_text:

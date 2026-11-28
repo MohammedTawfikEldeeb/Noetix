@@ -71,6 +71,24 @@ class Settings(BaseSettings):
     posthog_api_key: str | None = None
     posthog_host: str = "https://eu.i.posthog.com"
 
+    # Cloudflare R2 (S3-compatible) for optional cloud PDF sync across devices.
+    # Disabled cleanly when credentials are unset (PDFs stay local-only in IndexedDB).
+    r2_account_id: str | None = None
+    r2_access_key_id: str | None = None
+    r2_secret_access_key: str | None = None
+    r2_bucket_name: str | None = None
+    r2_endpoint_url: str | None = None
+    r2_presign_ttl_seconds: int = Field(default=600, ge=60, le=3600)
+
+    @property
+    def r2_configured(self) -> bool:
+        return bool(
+            (self.r2_endpoint_url or self.r2_account_id)
+            and self.r2_access_key_id
+            and self.r2_secret_access_key
+            and self.r2_bucket_name
+        )
+
     @property
     def is_production(self) -> bool:
         return self.environment == "production"

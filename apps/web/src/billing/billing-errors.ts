@@ -6,6 +6,8 @@ export interface RefusedQuota {
   planName?: string;
   currentPlan?: { id: string; name: string };
   resetsAt?: string;
+  /** Some allowance is left, just not enough for this request (premium credits). */
+  shortfall?: boolean;
 }
 
 export class WebApiError extends Error {
@@ -43,6 +45,8 @@ function readQuota(source: Record<string, unknown> | undefined): RefusedQuota | 
         ? { id: source.plan_id, name: source.plan_name }
         : undefined,
     resetsAt: str(source.resets_at),
+    shortfall:
+      typeof source.amount === 'number' && source.amount > 1 && typeof source.used === 'number' && source.used < source.limit,
   };
 }
 
@@ -167,8 +171,11 @@ export function buildUpgradeCopy(error: WebApiError): UpgradeCopy {
     : wait.trim() || 'Compare plans to see your options.';
 
   return {
-    title: 'You’ve reached your limit',
-    detail: `${period === 'total' ? `Your plan holds ${count} ${noun}.` : `You’ve used all ${count} ${noun}.`} ${offer}`,
+    title: quota.shortfall ? 'Not enough credits for this' : 'You’ve reached your limit',
+    // On a shortfall the backend's message says what the request needs and what is left.
+    detail: quota.shortfall
+      ? `${error.message}${wait}`
+      : `${period === 'total' ? `Your plan holds ${count} ${noun}.` : `You’ve used all ${count} ${noun}.`} ${offer}`,
     usage: {
       label: noun,
       used: Math.min(limit, used ?? limit),

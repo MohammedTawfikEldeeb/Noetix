@@ -1230,6 +1230,20 @@ a.lib-ts-pill:hover { translate: 0 -1px; background: var(--ink); color: #fff; }
   gap: 8px;
 }
 
+.lib-cloud-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid #b7e4cc;
+  border-radius: 999px;
+  background: #edf8f2;
+  color: #0f6d4c;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
 .lib-upload-rail-btn {
   min-height: 30px;
   padding: 0 11px;

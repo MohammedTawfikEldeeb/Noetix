@@ -15,7 +15,7 @@ import { parseSelectedModel } from '../features/models/services/model-selection'
 
 const catalog: ModelCatalog = {
   plan: { id: 'free', name: 'Free' }, default: 'a', selected: null,
-  models: [{ id: 'a', display_name: 'A', provider: 'openai', description: null, context_window: 131000, capabilities: [], tier: 'basic', speed: 'fast', is_premium: false, is_default: true, locked: false, required_plan: null, quota_key: null }],
+  models: [{ id: 'a', display_name: 'A', provider: 'openai', description: null, context_window: 131000, capabilities: [], tier: 'basic', speed: 'fast', is_premium: false, is_default: true, locked: false, required_plan: null, quota_key: null, credits: 0 }],
 };
 const entitlements = (used: number): Entitlements => ({
   plan: { id: 'free', name: 'Free' },

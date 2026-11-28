@@ -1,6 +1,7 @@
 """Read-only, cached view of the model/plan catalog stored in the database."""
 
 import asyncio
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -10,7 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AiModel, BillingSetting, Plan, PlanModel
-from app.services.billing.pricing import ModelPricing
+from app.services.billing.pricing import ModelPricing, provider_cost_egp
+from app.services.llm.base import TokenUsage
 
 CACHE_TTL_SECONDS = 60
 DEFAULT_PLAN_ID = "free"
@@ -19,6 +21,16 @@ DEFAULT_FAIR_USE_DAILY_ACTIONS = 300
 TIERS = ("basic", "advanced", "deep")
 PERIODS = ("day", "week", "month", "total")
 EXPLICIT_CACHE_CAPABILITY = "explicit_cache"
+
+# Advanced and deep models share one monthly pool, spent in credits weighted by what the model
+# costs us: on the reference request below (one long summary) a credit buys at most
+# `egp_per_credit` of provider cost, so a plan's premium spend stays bounded whichever
+# models get picked.
+PREMIUM_CREDITS_KEY = "premium_credits"
+DEFAULT_EGP_PER_CREDIT = Decimal("0.83")
+CREDIT_REFERENCE_USAGE = TokenUsage(input_tokens=25_000, output_tokens=2_000)
+# One premium action covers this much input; a longer source costs one more action per block.
+PREMIUM_INPUT_TOKENS_PER_ACTION = 30_000
 
 
 @dataclass(frozen=True)
@@ -96,7 +108,11 @@ class PlanSpec:
         return self.features.get(feature) is True
 
     def quota(self, key: str) -> Quota:
-        return self.limits.get(key) or Quota(key, None, "month")
+        if key in self.limits:
+            return self.limits[key]
+        # Premium credits fail closed: a database not yet re-seeded must not give away the
+        # most expensive models for free.
+        return Quota(key, 0 if key == PREMIUM_CREDITS_KEY else None, "month")
 
     def limit(self, key: str) -> int | None:
         """The plain cap for a key, or None when it is unlimited."""
@@ -110,6 +126,15 @@ class Catalog:
     plan_models: dict[str, frozenset[str]]
     default_max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
     fair_use_daily_actions: int = DEFAULT_FAIR_USE_DAILY_ACTIONS
+    egp_per_credit: Decimal = DEFAULT_EGP_PER_CREDIT
+
+    def credits_for(self, model: ModelSpec) -> int:
+        """Premium credits one action on this model spends; 0 for basic models. Derived from
+        the model's price, rounded up, so a price change re-weights it with no second edit."""
+        if not model.is_premium:
+            return 0
+        cost = provider_cost_egp(model.pricing, CREDIT_REFERENCE_USAGE)
+        return max(1, math.ceil(cost / self.egp_per_credit))
 
     def plan(self, plan_id: str) -> PlanSpec:
         return self.plans.get(plan_id) or self.plans[DEFAULT_PLAN_ID]
@@ -215,6 +240,7 @@ def build_catalog(
         plan_models={k: frozenset(v) for k, v in grouped.items()},
         default_max_output_tokens=int(settings.get("default_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)),
         fair_use_daily_actions=int(settings.get("fair_use_daily_ai_actions", DEFAULT_FAIR_USE_DAILY_ACTIONS)),
+        egp_per_credit=Decimal(str(settings.get("egp_per_credit") or DEFAULT_EGP_PER_CREDIT)),
     )
 
 

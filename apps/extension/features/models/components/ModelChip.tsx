@@ -57,7 +57,7 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
   // model shows the advanced count rather than a figure that does not apply.
   const activeQuota = quotaForModel(entitlements, active);
   const remaining = quotaShortText(activeQuota);
-  const health = activeQuota ? quotaHealth(activeQuota) : 'ok';
+  const health = activeQuota ? quotaHealth(activeQuota, active?.credits) : 'ok';
 
   // Auto stays listed under every filter: it is not tied to a provider.
   const activeProvider = providers.includes(provider) ? provider : '';

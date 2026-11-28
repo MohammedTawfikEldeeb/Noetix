@@ -44,10 +44,14 @@ export function upgradeCopy(quota: RefusedQuota | undefined, message: string): U
     : planName ? `Upgrade to ${planName} for more.${wait}`
     : wait.trim() || 'Compare plans to see your options.';
 
+  const note = renew ? 'Renewing starts a new billing period today. Unused days don’t carry over.' : undefined;
+  // The backend's message says what the request needs and what is left, so keep its words.
+  if (quota.shortfall) return { title: 'Not enough credits for this', detail: `${message}${wait}`, actions, note };
+
   return {
     title: 'You’ve reached your limit',
     detail: `${period === 'total' ? `Your plan holds ${count} ${noun}.` : `You’ve used all ${count} ${noun}.`} ${offer}`,
     actions,
-    note: renew ? 'Renewing starts a new billing period today. Unused days don’t carry over.' : undefined,
+    note,
   };
 }

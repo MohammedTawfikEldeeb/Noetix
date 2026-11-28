@@ -73,6 +73,8 @@ export function usePlans(): PlansState {
 }
 
 const ICONS = [Sparkles, Zap, Rocket, Crown];
+const CREDITS_NOTE =
+  'Limits count the thing itself, except premium credits: each use of an Advanced or Deep model spends that model’s credits, once more for every extra 30,000 tokens of a very long source or conversation.';
 const price = (plan: PlanCardData) => (plan.price_usd_monthly ?? 0);
 const quota = (plan: PlanCardData, key: string) => plan.quotas.find((row) => row.key === key);
 
@@ -200,19 +202,19 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
       <p className="plan-footnote">
         {isLocalPass ? (
           <>
-            Every limit counts the thing itself, not credits. Monthly allowances run with your 30-day period; daily ones reset at midnight UTC.
+            {CREDITS_NOTE} Monthly allowances run with your 30-day period; daily ones reset at midnight UTC.
             {fairUse ? <> On every plan, summaries, chat messages and AI note drafts together also have a fair-use ceiling of {fairUse.toLocaleString()} a day.</> : null}
             {' '}Prices are in Egyptian pounds (EGP). Pay with Visa, Mastercard, Meeza, or mobile wallets (Vodafone Cash, Orange Cash, Etisalat Cash, WE Pay). Plans last 30 days with no auto-renewal.
           </>
         ) : isEgp ? (
           <>
-            Every limit counts the thing itself, not credits. Monthly allowances run with your billing period and reset when it renews; daily ones reset at midnight UTC.
+            {CREDITS_NOTE} Monthly allowances run with your billing period and reset when it renews; daily ones reset at midnight UTC.
             {fairUse ? <> On every plan, summaries, chat messages and AI note drafts together also have a fair-use ceiling of {fairUse.toLocaleString()} a day.</> : null}
             {' '}Pay with a Visa or Mastercard enabled for online payments, Apple Pay or Google Pay.
           </>
         ) : (
           <>
-            Every limit counts the thing itself, not credits. Monthly allowances run with your billing period and reset when it renews; daily ones reset at midnight UTC.
+            {CREDITS_NOTE} Monthly allowances run with your billing period and reset when it renews; daily ones reset at midnight UTC.
             {fairUse ? <> On every plan, summaries, chat messages and AI note drafts together also have a fair-use ceiling of {fairUse.toLocaleString()} a day.</> : null}
             {' '}Prices are in US dollars (USD). Pay with Visa, Mastercard, Apple Pay or Google Pay.
           </>
@@ -256,8 +258,8 @@ function comparisonRows(plans: PlanCardData[], isLocalPass: boolean): Row[] {
   const quotaRows: Row[] = first.quotas.map((template) => ({
     key: `quota:${template.key}`,
     label: template.label,
-    // Only a row about a model tier needs a hint, and it is the same on every plan that has it.
-    hint: template.key === 'advanced_actions' || template.key === 'deep_actions' ? 'Each use, any action' : undefined,
+    // Only the credit pool needs a hint: it is the one row that is not a plain count.
+    hint: template.key === 'premium_credits' ? 'One use costs 1–20 credits, by model' : undefined,
     cell: (p) => {
       const row = quota(p, template.key);
       if (!row) return <Minus size={14} className="cmp-none" />;

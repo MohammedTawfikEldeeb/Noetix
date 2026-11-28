@@ -276,7 +276,7 @@ const MODELS: { id: string; name: string; desc: string; provider?: Provider; pla
   { id: 'gemini', name: 'Gemini 4 Carbon', desc: 'Google’s most capable everyday model.', provider: 'google', tier: 'Advanced' },
   { id: 'qwenmax', name: 'Qwen 4 Max', desc: 'Qwen’s flagship model.', provider: 'qwen', tier: 'Advanced' },
   { id: 'opus', name: 'Claude Opus 5.5', desc: 'Top-tier depth for demanding material.', provider: 'anthropic', tier: 'Deep' },
-  { id: 'astra', name: 'GPT-6.2 Astra', desc: 'OpenAI’s most capable model.', provider: 'openai', plan: 'Pro', tier: 'Deep' },
+  { id: 'astra', name: 'GPT-6.2 Astra', desc: 'OpenAI’s most capable model.', provider: 'openai', plan: 'Ultimate', tier: 'Deep' },
 ];
 
 export function ModelDemo() {
@@ -292,8 +292,8 @@ export function ModelDemo() {
         <span className="mk-opt-text"><b>{m.name}{m.tier && <em className="mk-prem">{m.tier}</em>}</b><small>{m.desc}</small></span>
         {m.plan ? <span className="mk-lock"><Lock size={11}/> {m.plan}</span> : pick === m.id && <Check size={14}/>}</button>)}</div>
       {nudge && <p className="mk-nudge">{nudge} <a href="/pricing">See plans</a></p>}
-      <div className="mk-meter"><div className="mk-row between"><b>42 of 60 advanced uses left</b><span className="mk-faint">Resets Dec 1</span></div><div className="mk-meter-bar"><span style={{ width: '70%' }}/></div>
-        <p className="mk-faint">Deep models: 3 of 10 used · Summaries: 612 of 800</p><a href="/pricing">Upgrade for more of everything ↗</a></div></div>}
-    <ModelChip name={active.id === 'auto' ? 'Claude Haiku 5.5' : active.name} auto={active.id === 'auto'} left="42 left" open={open} onClick={() => setOpen((o) => !o)}/>
+      <div className="mk-meter"><div className="mk-row between"><b>210 of 300 premium credits left</b><span className="mk-faint">Resets Dec 1</span></div><div className="mk-meter-bar"><span style={{ width: '70%' }}/></div>
+        <p className="mk-faint">Claude Sonnet 5.5: 5 credits per use · Summaries: 612 of 1,000</p><a href="/pricing">Upgrade for more of everything ↗</a></div></div>}
+    <ModelChip name={active.id === 'auto' ? 'Claude Haiku 5.5' : active.name} auto={active.id === 'auto'} left="210 credits left" open={open} onClick={() => setOpen((o) => !o)}/>
   </div>;
 }

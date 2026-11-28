@@ -56,16 +56,25 @@ class QuotaExceededError(BillingError):
         plan_id: str | None = None,
         plan_name: str | None = None,
         resets_at: str | None = None,
+        amount: int = 1,
     ):
+        remaining = max(0, limit - used)
+        # A weighted use (premium credits) can be refused with some allowance still left.
+        message = (
+            _shortfall_message(label, amount, remaining, required_plan_name)
+            if amount > 1 and remaining > 0
+            else _quota_message(label, limit, period, required_plan_name)
+        )
         super().__init__(
             "plan_limit_reached",
-            _quota_message(label, limit, period, required_plan_name),
+            message,
             402,
             limit=limit,
             limit_key=key,
             limit_label=label,
             period=period,
             used=used,
+            amount=amount,
             required_plan=required_plan,
             required_plan_name=required_plan_name,
             plan_id=plan_id,
@@ -80,6 +89,11 @@ _PERIOD_PHRASES = {
     "month": "{limit:,} {label} a month",
     "total": "{limit:,} {label}",
 }
+
+
+def _shortfall_message(label: str, amount: int, remaining: int, required_plan_name: str | None) -> str:
+    message = f"This needs {amount:,} {label} and you have {remaining:,} left."
+    return f"{message} Upgrade to {required_plan_name} for more." if required_plan_name else message
 
 
 def _quota_message(label: str, limit: int, period: str, required_plan_name: str | None) -> str:

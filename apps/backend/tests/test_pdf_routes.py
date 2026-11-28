@@ -89,6 +89,11 @@ class FakeLLM:
     async def charge_extra(self, units):
         self.extra_charged.append(units)
 
+    async def charge_for_input(self, input_tokens, *, basic_units=1):
+        # As a basic model charges it: only the units past the one already taken.
+        if basic_units > 1:
+            self.extra_charged.append(basic_units - 1)
+
     async def complete(self, messages, **_kwargs):
         return "section notes (p. 3)"
 

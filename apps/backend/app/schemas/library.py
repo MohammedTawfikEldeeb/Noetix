@@ -71,6 +71,10 @@ class PdfCreate(BaseModel):
     outline: list[PdfOutlineItem] = Field(default_factory=list, max_length=2_000)
 
 
+class PdfUploadUrlRequest(BaseModel):
+    file_size_bytes: int = Field(ge=1, le=150 * 1024 * 1024)
+
+
 class PdfSummaryCreate(BaseModel):
     content_id: UUID
     summary_type: Literal["quick", "detailed"] | None = None

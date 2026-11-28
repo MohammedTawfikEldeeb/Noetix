@@ -147,6 +147,7 @@ class PdfContent(Base):
         CheckConstraint("size_class IN ('small', 'large')", name="ck_pdf_contents_size_class"),
         CheckConstraint("index_status IN ('none', 'indexing', 'ready', 'failed')", name="ck_pdf_contents_index_status"),
         CheckConstraint("page_count > 0", name="ck_pdf_contents_page_count_positive"),
+        CheckConstraint("file_size_bytes IS NULL OR file_size_bytes > 0", name="ck_pdf_contents_file_size_positive"),
         ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_pdf_contents_content_owner"),
         Index("ix_pdf_contents_user_content", "user_id", "content_id"),
     )
@@ -163,6 +164,8 @@ class PdfContent(Base):
     index_error: Mapped[str | None] = mapped_column(String(500))
     embedding_model: Mapped[str | None] = mapped_column(String(128))
     indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    storage_key: Mapped[str | None] = mapped_column(String(255))
+    file_size_bytes: Mapped[int | None] = mapped_column(BigInteger)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 

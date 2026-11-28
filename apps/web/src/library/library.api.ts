@@ -52,6 +52,9 @@ function normalizeDetail(
     page_count: typeof raw.page_count === 'number' ? raw.page_count : undefined,
     size_class: raw.size_class === 'small' || raw.size_class === 'large' ? raw.size_class : undefined,
     index_status: typeof raw.index_status === 'string' ? raw.index_status : undefined,
+    has_cloud_file: typeof raw.has_cloud_file === 'boolean' ? raw.has_cloud_file : undefined,
+    file_size_bytes: typeof raw.file_size_bytes === 'number' ? raw.file_size_bytes : null,
+    cloud_storage_configured: typeof raw.cloud_storage_configured === 'boolean' ? raw.cloud_storage_configured : undefined,
     summary: (raw.summary as LibraryItemDetail['summary']) ?? null,
     selection_summaries: Array.isArray(raw.selection_summaries) ? raw.selection_summaries : [],
     notes: Array.isArray(raw.notes) ? (raw.notes as LibraryNote[]) : [],
@@ -103,6 +106,52 @@ export async function savePdf(
 
 export async function deleteLibraryItem(token: string, contentId: string): Promise<void> {
   await apiJson<void>(token, `/content/${encodeURIComponent(contentId)}`, { method: 'DELETE' }, 'Could not delete item');
+}
+
+export async function syncPdfToCloud(
+  token: string,
+  pdfId: string,
+  bytes: ArrayBuffer,
+): Promise<{ has_cloud_file: boolean; file_size_bytes: number }> {
+  const presigned = await apiJson<{ upload_url: string; content_type?: string }>(
+    token,
+    `/content/pdf/${encodeURIComponent(pdfId)}/upload-url`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ file_size_bytes: bytes.byteLength }),
+    },
+    'Could not start cloud PDF sync',
+  );
+
+  const putRes = await fetch(presigned.upload_url, {
+    method: 'PUT',
+    headers: { 'Content-Type': presigned.content_type || 'application/pdf' },
+    body: bytes,
+  });
+  if (!putRes.ok) {
+    throw new Error(`Cloud storage upload failed (HTTP ${putRes.status}).`);
+  }
+
+  return apiJson<{ has_cloud_file: boolean; file_size_bytes: number }>(
+    token,
+    `/content/pdf/${encodeURIComponent(pdfId)}/confirm-upload`,
+    { method: 'POST' },
+    'Could not confirm cloud PDF upload',
+  );
+}
+
+export async function downloadCloudPdfBytes(token: string, pdfId: string): Promise<ArrayBuffer> {
+  const presigned = await apiJson<{ download_url: string }>(
+    token,
+    `/content/pdf/${encodeURIComponent(pdfId)}/download-url`,
+    {},
+    'Could not fetch cloud PDF link',
+  );
+  const res = await fetch(presigned.download_url);
+  if (!res.ok) {
+    throw new Error(`Could not download synced PDF (HTTP ${res.status}).`);
+  }
+  return res.arrayBuffer();
 }
 
 export async function getConversation(

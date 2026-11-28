@@ -1,8 +1,9 @@
 {
-  "_readme": "Source of truth for plans, models, per-feature quotas and model access. Edit and re-run `python -m app.services.billing.seed`. Model prices are EGP per 1M tokens, copied from the gateway price list; they are used for cost telemetry and for ranking models, never to charge the user. A model with no price stays INACTIVE (the DB refuses to activate an unpriced model). Each plan meters features by a plain count of the thing itself: `limits` maps a quota key to {limit, period}, where `limit: null` means unlimited and `limit: 0` means not included. Periods are `day`, `week` (rolling 7 days), `month` (the user's billing period, or the calendar month on Free) and `total` (lifetime per account). `tier` splits models into basic / advanced / deep because one summary costs a few hundredths of an EGP on the cheapest model and tens of EGP on the most expensive: whichever route an action takes (summary, chat, note draft), an advanced or deep model draws on its own pooled `advanced_actions`/`deep_actions` allowance instead of that route's own quota, so a single count cannot price every model alike. `min_plan` on each model is the cheapest plan that can select it at all — model access is a plan entitlement on top of the quota, not instead of it. `fair_use_daily_ai_actions` is a hard daily ceiling across basic_summaries + chat_messages + note_drafts combined (fine print, not a plan-card row), on top of each one's own monthly cap. Plan prices are defined in USD (price_usd_monthly) for international checkouts (Whop) and converted per request from the live USD/EGP rate (app.services.billing.fx), rounded up to a pound ending in 9, for Egyptian EGP checkouts (Paymob); settings.egp_per_usd only seeds that rate when the database has none and sizes the cost-ceiling tests.",
+  "_readme": "Source of truth for plans, models, per-feature quotas and model access. Edit and re-run `python -m app.services.billing.seed`. Model prices are EGP per 1M tokens, copied from the gateway price list; they are used for cost telemetry and for ranking models, never to charge the user. A model with no price stays INACTIVE (the DB refuses to activate an unpriced model). Each plan meters features by a plain count of the thing itself: `limits` maps a quota key to {limit, period}, where `limit: null` means unlimited and `limit: 0` means not included. Periods are `day`, `week` (rolling 7 days), `month` (the user's billing period, or the calendar month on Free) and `total` (lifetime per account). `tier` splits models into basic / advanced / deep because one summary costs a few hundredths of an EGP on the cheapest model and tens of EGP on the most expensive: whichever route an action takes (summary, chat, note draft), an advanced or deep model draws on one shared `premium_credits` pool instead of that route's own quota. One use costs the model's credits: its price for a 25k-in / 2k-out request divided by `settings.egp_per_credit`, rounded up (derived from the prices here, never typed twice), charged once per 30k input tokens. `min_plan` on each model is the cheapest plan that can select it at all — model access is a plan entitlement on top of the quota, not instead of it. `fair_use_daily_ai_actions` is a hard daily ceiling across basic_summaries + chat_messages + note_drafts combined (fine print, not a plan-card row), on top of each one's own monthly cap. Plan prices are defined in USD (price_usd_monthly) for international checkouts (Whop) and converted per request from the live USD/EGP rate (app.services.billing.fx), rounded up to a pound ending in 9, for Egyptian EGP checkouts (Paymob); settings.egp_per_usd only seeds that rate when the database has none and sizes the cost-ceiling tests.",
   "settings": {
     "egp_per_usd": 59.18,
     "default_max_output_tokens": 8192,
+    "egp_per_credit": 0.83,
     "fair_use_daily_ai_actions": 150
   },
   "plans": [
@@ -17,14 +18,14 @@
       "is_active": true,
       "limits": {
         "basic_summaries": {"limit": 5, "period": "week"},
-        "advanced_actions": {"limit": 0, "period": "month"},
-        "deep_actions": {"limit": 0, "period": "month"},
-        "chat_messages": {"limit": 20, "period": "month"},
-        "note_drafts": {"limit": 20, "period": "month"},
+        "premium_credits": {"limit": 0, "period": "month"},
+        "chat_messages": {"limit": 5, "period": "week"},
+        "note_drafts": {"limit": 5, "period": "week"},
         "transcripts": {"limit": 20, "period": "month"},
-        "highlights": {"limit": 20, "period": "total"},
-        "notes": {"limit": 20, "period": "total"},
-        "exports": {"limit": 20, "period": "month"}
+        "highlights": {"limit": 50, "period": "total"},
+        "notes": {"limit": 50, "period": "total"},
+        "exports": {"limit": 20, "period": "month"},
+        "pdf_cloud_storage_mb": {"limit": 0, "period": "total"}
       },
       "features": {"export_markdown": true, "web_pdf_reader": true, "long_pdfs": false, "priority_support": false}
     },
@@ -39,21 +40,21 @@
       "is_active": true,
       "limits": {
         "basic_summaries": {"limit": 300, "period": "month"},
-        "advanced_actions": {"limit": 0, "period": "month"},
-        "deep_actions": {"limit": 0, "period": "month"},
+        "premium_credits": {"limit": 0, "period": "month"},
         "chat_messages": {"limit": 200, "period": "month"},
         "note_drafts": {"limit": 200, "period": "month"},
         "transcripts": {"limit": 500, "period": "month"},
         "highlights": {"limit": 1000, "period": "total"},
         "notes": {"limit": 500, "period": "total"},
-        "exports": {"limit": 300, "period": "month"}
+        "exports": {"limit": 500, "period": "month"},
+        "pdf_cloud_storage_mb": {"limit": 500, "period": "total"}
       },
       "features": {"export_markdown": true, "web_pdf_reader": true, "long_pdfs": true, "priority_support": false}
     },
     {
       "id": "pro",
       "name": "Pro",
-      "description": "For power users: the deepest models and room to use them.",
+      "description": "For power users: the advanced models and room to use them.",
       "price_usd_monthly": 15,
       "badge": "Most popular",
       "default_model": "claude-haiku-5.5",
@@ -61,14 +62,14 @@
       "is_active": true,
       "limits": {
         "basic_summaries": {"limit": 1000, "period": "month"},
-        "advanced_actions": {"limit": 60, "period": "month"},
-        "deep_actions": {"limit": 0, "period": "month"},
+        "premium_credits": {"limit": 300, "period": "month"},
         "chat_messages": {"limit": 500, "period": "month"},
         "note_drafts": {"limit": 500, "period": "month"},
         "transcripts": {"limit": 1500, "period": "month"},
         "highlights": {"limit": null, "period": "total"},
         "notes": {"limit": null, "period": "total"},
-        "exports": {"limit": null, "period": "month"}
+        "exports": {"limit": null, "period": "month"},
+        "pdf_cloud_storage_mb": {"limit": 5000, "period": "total"}
       },
       "features": {"export_markdown": true, "web_pdf_reader": true, "long_pdfs": true, "priority_support": true}
     },
@@ -83,21 +84,21 @@
       "is_active": true,
       "limits": {
         "basic_summaries": {"limit": 4000, "period": "month"},
-        "advanced_actions": {"limit": 200, "period": "month"},
-        "deep_actions": {"limit": 40, "period": "month"},
+        "premium_credits": {"limit": 1000, "period": "month"},
         "chat_messages": {"limit": 4000, "period": "month"},
         "note_drafts": {"limit": 4000, "period": "month"},
         "transcripts": {"limit": 4000, "period": "month"},
         "highlights": {"limit": null, "period": "total"},
         "notes": {"limit": null, "period": "total"},
-        "exports": {"limit": null, "period": "month"}
+        "exports": {"limit": null, "period": "month"},
+        "pdf_cloud_storage_mb": {"limit": 20000, "period": "total"}
       },
       "features": {"export_markdown": true, "web_pdf_reader": true, "long_pdfs": true, "priority_support": true}
     }
   ],
   "models": [
     {"id": "meta-llama-3.1-8b-instruct-turbo", "display_name": "Llama 3.1 8B", "provider": "meta", "provider_model_id": "meta-llama-3.1-8b-instruct-turbo", "description": "Ultra-light and the fastest option for quick summaries.", "min_plan": "free", "tier": "basic", "sort_order": 10, "context_window": 131000, "input_cost_per_million": 1.18, "output_cost_per_million": 2.37, "max_output_tokens": 4096},
-    {"id": "mistral-nemo-instruct-2407", "display_name": "Mistral Nemo", "provider": "mistral", "provider_model_id": "mistral-nemo-instruct-2407", "description": "Light multilingual model.", "min_plan": "starter", "tier": "basic", "sort_order": 11, "context_window": 131000, "input_cost_per_million": 1.72, "output_cost_per_million": 1.78, "max_output_tokens": 4096},
+    {"id": "mistral-nemo-instruct-2407", "display_name": "Mistral Nemo", "provider": "mistral", "provider_model_id": "mistral-nemo-instruct-2407", "description": "Light multilingual model.", "min_plan": "free", "tier": "basic", "sort_order": 11, "context_window": 131000, "input_cost_per_million": 1.72, "output_cost_per_million": 1.78, "max_output_tokens": 4096},
     {"id": "qwen3.7-flash", "display_name": "Qwen 3.7 Flash", "provider": "qwen", "provider_model_id": "qwen3.7-flash", "description": "Fast, with a 1M-token window.", "min_plan": "free", "tier": "basic", "sort_order": 12, "context_window": 1000000, "input_cost_per_million": 1.78, "output_cost_per_million": 7.69, "cache_read_cost_per_million": 0.36, "cache_write_cost_per_million": 2.25},
     {"id": "gpt-oss-20b", "display_name": "GPT-OSS 20B", "provider": "openai", "provider_model_id": "gpt-oss-20b", "description": "Fast and dependable for everyday summaries.", "min_plan": "free", "tier": "basic", "sort_order": 13, "context_window": 131000, "input_cost_per_million": 1.78, "output_cost_per_million": 8.29, "cache_read_cost_per_million": 0.89},
     {"id": "gpt-5-nano", "display_name": "GPT-5 Nano", "provider": "openai", "provider_model_id": "gpt-5-nano", "description": "Compact model with a large context window.", "min_plan": "starter", "tier": "basic", "sort_order": 14, "context_window": 400000, "input_cost_per_million": 2.96, "output_cost_per_million": 23.67, "cache_read_cost_per_million": 0.3},

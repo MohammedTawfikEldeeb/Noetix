@@ -1,10 +1,11 @@
 """Runs one AI request under the user's plan: authorise, take one unit of quota, stream.
 
 `authorize_ai_call` runs before any response starts, so a plan or quota problem becomes an
-ordinary HTTP error rather than a half-written stream. It spends exactly one unit of the
-quota the action belongs to — which quota depends on the route and on the tier of the model
-the user picked, so a summary on Claude Sonnet draws on the advanced allowance while the same
-summary on GPT-OSS draws on the basic one. A basic-tier action also spends a shared daily
+ordinary HTTP error rather than a half-written stream. It spends one use of the quota the
+request belongs to — which quota depends on the route and on the tier of the model the user
+picked: a summary on GPT-OSS costs one basic summary, while the same summary on Claude Sonnet
+costs premium credits, as many as that model is weighted at (`Catalog.credits_for`). A long
+source costs more uses (`charge_for_input`). A basic-tier action also spends a shared daily
 "ai_actions" ceiling (summaries + chat + note drafts combined), on top of its own monthly cap,
 so Starter/Pro/Ultimate's higher numbers still have a hard daily top.
 
@@ -28,7 +29,13 @@ from app.db.session import get_system_session
 from app.services.billing.entitlements import default_model, resolve_model
 from app.services.billing.pricing import estimate_input_tokens, provider_cost_egp
 from app.services.billing.quotas import quotas_for
-from app.services.billing.registry import Catalog, ModelSpec, catalog_cache
+from app.services.billing.registry import (
+    PREMIUM_CREDITS_KEY,
+    PREMIUM_INPUT_TOKENS_PER_ACTION,
+    Catalog,
+    ModelSpec,
+    catalog_cache,
+)
 from app.services.llm.base import DEFAULT_TEMPERATURE, TokenUsage
 from app.services.llm.factory import get_llm_provider
 
@@ -48,11 +55,11 @@ ROUTE_QUOTAS: dict[str, str | None] = {
     "questions": None,
 }
 
-# Above the basic tier the model, not the route, decides: one pooled allowance per tier.
-TIER_QUOTAS = {"advanced": "advanced_actions", "deep": "deep_actions"}
+# Above the basic tier the model, not the route, decides: one pool of credits for both tiers.
+TIER_QUOTAS = {"advanced": PREMIUM_CREDITS_KEY, "deep": PREMIUM_CREDITS_KEY}
 
 # Basic-tier buckets whose spend also counts against the shared daily "ai_actions" ceiling —
-# advanced/deep actions have their own monthly allowance instead, so they are not part of this.
+# premium models are bounded by their monthly credits instead, so they are not part of this.
 FAIR_USE_ROUTE_KEYS = frozenset(key for key in ROUTE_QUOTAS.values() if key)
 
 
@@ -125,6 +132,9 @@ class UnmeteredLLM:
     async def charge_extra(self, units: int) -> None:
         return None
 
+    async def charge_for_input(self, input_tokens: int, *, basic_units: int = 1) -> None:
+        return None
+
     async def release(self) -> None:
         return None
 
@@ -148,8 +158,10 @@ class MeteredLLM:
     _defer_refund: bool = field(default=False, init=False, repr=False)
     # For a guest: the per-IP allowance this call spent, given back if nothing is produced.
     guest_bucket: str | None = field(default=None, init=False)
-    # Units taken beyond the first (a book-length summary costs more than one action).
+    # Uses taken beyond the first (a book-length summary costs more than one).
     extra_units: int = field(default=0, init=False)
+    # What one use takes from `quota_key`: the model's premium credits, otherwise 1.
+    unit_cost: int = 1
 
     @property
     def model_id(self) -> str:
@@ -177,14 +189,33 @@ class MeteredLLM:
             if not previous and not self._produced_any and not self._quota_refunded:
                 await asyncio.shield(self._refund_if_unused())
 
+    @property
+    def _charged(self) -> int:
+        """Everything taken from `quota_key` so far: what a refund has to give back."""
+        return (1 + self.extra_units) * self.unit_cost
+
+    async def charge_for_input(self, input_tokens: int, *, basic_units: int = 1) -> None:
+        """Top this call up to what its input size costs, or raise a BillingError.
+
+        A premium model costs one use per PREMIUM_INPUT_TOKENS_PER_ACTION of input, because its
+        price makes long sources expensive. A basic model costs `basic_units`. Only the
+        difference from what is already charged is taken.
+        """
+        units = (
+            -(-input_tokens // PREMIUM_INPUT_TOKENS_PER_ACTION)
+            if self.quota_key == PREMIUM_CREDITS_KEY
+            else basic_units
+        )
+        await self.charge_extra(units - 1 - self.extra_units)
+
     async def charge_extra(self, units: int) -> None:
-        """Take `units` more of this call's quota, e.g. for a book-length summary, or raise a
-        BillingError. They are refunded together with the first unit if nothing is produced."""
+        """Take `units` more uses of this call's quota, or raise a BillingError. They are
+        refunded together with the first one if nothing is produced."""
         if units <= 0 or self.user_id is None or not self.quota_key:
             return
         async with get_system_session(self.user_id) as session:
             quotas = await quotas_for(session, self.user_id, self.charged_at)
-            await quotas.consume(self.quota_key, units)
+            await quotas.consume(self.quota_key, units * self.unit_cost)
         self.extra_units += units
 
     async def release(self) -> None:
@@ -285,7 +316,7 @@ class MeteredLLM:
             async with get_system_session(self.user_id) as session:
                 quotas = await quotas_for(session, self.user_id, self.charged_at)
                 if self.quota_key:
-                    await quotas.refund(self.quota_key, 1 + self.extra_units)
+                    await quotas.refund(self.quota_key, self._charged)
                 if self.fair_use_spent:
                     await quotas.refund_fair_use()
                 if self.quota_key:
@@ -317,7 +348,7 @@ class MeteredLLM:
                 quotas = await quotas_for(session, self.user_id, self.charged_at)
                 if should_refund:
                     if self.quota_key:
-                        await quotas.refund(self.quota_key, 1 + self.extra_units)
+                        await quotas.refund(self.quota_key, self._charged)
                     if self.fair_use_spent:
                         await quotas.refund_fair_use()
                 if self.quota_key:
@@ -413,13 +444,14 @@ async def authorize_ai_call(
         quotas = await quotas_for(session, user_id, charged_at)
         model = resolve_model(catalog, quotas.plan_id, requested=requested_model)
         key = quota_key_for(route, model.tier)
+        unit_cost = catalog.credits_for(model) if key == PREMIUM_CREDITS_KEY else 1
         fair_use_spent = False
         if key:
-            await quotas.consume(key)
+            await quotas.consume(key, unit_cost)
             if key in FAIR_USE_ROUTE_KEYS:
                 await quotas.consume_fair_use(catalog.fair_use_daily_actions)
                 fair_use_spent = True
     return MeteredLLM(
         model, quotas.plan_id, route, user_id, catalog.max_output_for(model),
-        quota_key=key, fair_use_spent=fair_use_spent, charged_at=charged_at,
+        quota_key=key, fair_use_spent=fair_use_spent, charged_at=charged_at, unit_cost=unit_cost,
     )

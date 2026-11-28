@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   BookOpen,
   Check,
+  Cloud,
+  CloudUpload,
   Copy,
   Download,
   ExternalLink,
@@ -29,6 +31,7 @@ import {
   deleteHighlight,
   deleteLibraryItem,
   deleteNote,
+  downloadCloudPdfBytes,
   downloadLibraryExport,
   draftWebpageNote,
   exportToNotion,
@@ -39,6 +42,7 @@ import {
   streamChatMessage,
   streamPdfSummary,
   streamSelectionSummary,
+  syncPdfToCloud,
   updateNote,
 } from './library.api';
 import type {
@@ -51,7 +55,7 @@ import type {
 import { MarkdownView, containsArabic } from './markdown';
 import { SummaryBrief } from './SummaryBrief';
 import type { ReaderAction } from './pdf/WebPdfReader';
-import { deleteWebPdf, readWebPdfBytes, saveWebPdf } from './pdf/web-pdf.store';
+import { deleteWebPdf, readWebPdfBytes, saveWebPdf, saveWebPdfBytes } from './pdf/web-pdf.store';
 import brandMark from '../../../../assets/n_icon_withoutbackground.png';
 
 const LazyWebPdfReader = lazy(() =>
@@ -180,6 +184,7 @@ export function ItemDetailView({
   const [targetPage, setTargetPage] = useState<{ page: number; seq: number } | null>(null);
   const [pdfAttachBusy, setPdfAttachBusy] = useState('');
   const [pdfAttachError, setPdfAttachError] = useState('');
+  const [cloudSyncBusy, setCloudSyncBusy] = useState(false);
   const localPdfInputRef = useRef<HTMLInputElement>(null);
 
   const [summaryBusy, setSummaryBusy] = useState(false);
@@ -263,11 +268,29 @@ export function ItemDetailView({
       getLibraryItem(token, sourceType, sourceId),
       sourceType === 'pdf' ? readWebPdfBytes(sourceId) : Promise.resolve(null),
     ])
-      .then(([loaded, localBytes]) => {
+      .then(async ([loaded, localBytes]) => {
         if (!active) return;
         setDetail(loaded);
-        setPdfBytes(localBytes);
         setActiveConversationId(loaded.conversations[0]?.id ?? null);
+        if (localBytes) {
+          setPdfBytes(localBytes);
+          return;
+        }
+        if (sourceType === 'pdf' && loaded.has_cloud_file) {
+          setPdfAttachBusy('Downloading PDF from cloud…');
+          try {
+            const remoteBytes = await downloadCloudPdfBytes(token, sourceId);
+            if (!active) return;
+            setPdfBytes(remoteBytes);
+            void saveWebPdfBytes(sourceId, `${loaded.title || 'document'}.pdf`, remoteBytes.slice(0));
+          } catch (cloudErr) {
+            if (active) {
+              setPdfAttachError(cloudErr instanceof Error ? cloudErr.message : 'Could not download synced PDF.');
+            }
+          } finally {
+            if (active) setPdfAttachBusy('');
+          }
+        }
       })
       .catch((cause) => {
         if (!active) return;
@@ -743,6 +766,24 @@ export function ItemDetailView({
     }
   }
 
+  async function handleCloudSync() {
+    if (!detail || detail.source_type !== 'pdf' || !pdfBytes || cloudSyncBusy) return;
+    setCloudSyncBusy(true);
+    setPdfAttachError('');
+    setBillingError(null);
+    try {
+      const result = await syncPdfToCloud(token, detail.source_id, pdfBytes.slice(0));
+      setDetail((curr) =>
+        curr ? { ...curr, has_cloud_file: result.has_cloud_file, file_size_bytes: result.file_size_bytes } : curr,
+      );
+      onUsageChanged?.();
+    } catch (cause) {
+      captureError(cause, setPdfAttachError, 'Could not sync this PDF to cloud storage.');
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  }
+
   function startPdfResize(event: ReactPointerEvent<HTMLDivElement>) {
     const container = pdfSplitRef.current;
     if (!container) return;
@@ -794,6 +835,24 @@ export function ItemDetailView({
         </div>
 
         <div className="lib-detail-actions">
+          {detail.source_type === 'pdf' && detail.has_cloud_file && (
+            <span className="lib-cloud-badge" title="Synced to Cloudflare R2 — available on all your devices">
+              <Cloud size={13} />
+              <span>Synced</span>
+            </span>
+          )}
+          {detail.source_type === 'pdf' && pdfBytes && !detail.has_cloud_file && detail.cloud_storage_configured && (
+            <button
+              type="button"
+              className="lib-action"
+              disabled={cloudSyncBusy}
+              title="Sync this PDF to cloud storage so it opens on all your devices"
+              onClick={() => void handleCloudSync()}
+            >
+              {cloudSyncBusy ? <Loader2 size={14} className="spin" /> : <CloudUpload size={14} />}
+              <span>{cloudSyncBusy ? 'Syncing…' : 'Sync PDF'}</span>
+            </button>
+          )}
           {detail.source_type === 'pdf' && pdfBytes && !readerOpen && (
             <button type="button" className="lib-action" onClick={() => setReaderOpen(true)}>
               <BookOpen size={14} />

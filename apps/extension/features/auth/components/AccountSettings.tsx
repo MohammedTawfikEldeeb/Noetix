@@ -118,7 +118,7 @@ export function AccountSettings({
               <span className="plan-pill">{entitlements?.plan.name ?? catalog.plan.name}</span>
             </div>
             <p className="section-description">
-              Choose the model behind summaries, chat and notes. The advanced and deep models draw on their own allowance.
+              Choose the model behind summaries, chat and notes. The advanced and deep models spend your premium credits.
             </p>
             <div className="language-selector-wrap">
               <ModelSelect

@@ -39,6 +39,9 @@ class FakeLLMBase:
     async def release(self):
         return None
 
+    async def charge_for_input(self, input_tokens, *, basic_units=1):
+        return None
+
 
 def _fake_stream_response(
     lines: list[str], *, status_code: int = 200, body: bytes = b"", headers: dict[str, str] | None = None

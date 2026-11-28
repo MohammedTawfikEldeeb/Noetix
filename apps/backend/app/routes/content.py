@@ -12,8 +12,18 @@ from app.db.session import get_system_session, get_user_session
 from app.routes.highlights import highlight_payload
 from app.routes.notes import note_payload
 from app.schemas.imports import ImportContentRequest
-from app.schemas.library import PdfCreate, WebPageCreate
+from app.schemas.library import PdfCreate, PdfUploadUrlRequest, WebPageCreate
 from app.services.billing.quotas import quotas_for
+from app.services.r2_storage import (
+    MAX_PDF_CLOUD_FILE_BYTES,
+    R2StorageError,
+    delete_object as delete_r2_object,
+    head_object as head_r2_object,
+    is_r2_configured,
+    pdf_storage_key,
+    presign_get_pdf,
+    presign_put_pdf,
+)
 from app.services.content_store import (
     canonical_webpage_url,
     normalize_webpage_text,
@@ -215,7 +225,13 @@ async def delete_content(
     item = await db.scalar(select(ContentItem).where(ContentItem.id == content_id, ContentItem.user_id == user.id))
     if item is None:
         raise HTTPException(status_code=404, detail="Item is not in your library.")
+    storage_key: str | None = None
+    if item.source_type == "pdf":
+        body = await pdf_for_content(db, item.id, user.id)
+        storage_key = body.storage_key if body else None
     await db.delete(item)
+    if storage_key and is_r2_configured():
+        await delete_r2_object(storage_key)
 
 
 async def _webpage_payload(session: AsyncSession, user: AuthenticatedUser, content: ContentItem, page_id: str) -> dict[str, object]:
@@ -244,6 +260,9 @@ async def _pdf_payload(session: AsyncSession, user: AuthenticatedUser, content: 
             "size_class": body.size_class if body else "small",
             "index_status": index_status,
             "outline": body.outline if body else [],
+            "has_cloud_file": bool(body and body.storage_key),
+            "file_size_bytes": body.file_size_bytes if body else None,
+            "cloud_storage_configured": is_r2_configured(),
         },
     )
 
@@ -398,6 +417,120 @@ async def get_pdf(
     if content is None:
         raise HTTPException(status_code=404, detail="PDF is not in your library.")
     return await _pdf_payload(db, user, content, start_indexing=True)
+
+
+@router.post("/pdf/{pdf_id}/upload-url")
+async def create_pdf_upload_url(
+    pdf_id: str,
+    request: PdfUploadUrlRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> dict[str, object]:
+    """Issue a short-lived Cloudflare R2 presigned PUT URL after checking the user's storage quota."""
+    if not is_r2_configured():
+        raise HTTPException(status_code=503, detail="Cloud PDF storage is not configured on this server.")
+    content = await db.scalar(select(ContentItem).where(
+        ContentItem.user_id == user.id, ContentItem.source_type == "pdf", ContentItem.source_id == pdf_id,
+    ))
+    if content is None:
+        raise HTTPException(status_code=404, detail="PDF is not in your library.")
+    body = await pdf_for_content(db, content.id, user.id)
+    if body is None:
+        raise HTTPException(status_code=404, detail="PDF metadata is missing.")
+    quotas = await quotas_for(db, user.id)
+    await quotas.check_pdf_storage_bytes(
+        request.file_size_bytes,
+        already_stored_bytes=body.file_size_bytes or 0,
+    )
+    key = pdf_storage_key(user.id, pdf_id)
+    try:
+        upload_url, expires_in = presign_put_pdf(key)
+    except R2StorageError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    return {
+        "upload_url": upload_url,
+        "storage_key": key,
+        "expires_in": expires_in,
+        "method": "PUT",
+        "content_type": "application/pdf",
+    }
+
+
+@router.post("/pdf/{pdf_id}/confirm-upload")
+async def confirm_pdf_upload(
+    pdf_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> dict[str, object]:
+    """Verify the uploaded object in R2 via HEAD, re-check storage quota, and record it on `pdf_contents`."""
+    if not is_r2_configured():
+        raise HTTPException(status_code=503, detail="Cloud PDF storage is not configured on this server.")
+    content = await db.scalar(select(ContentItem).where(
+        ContentItem.user_id == user.id, ContentItem.source_type == "pdf", ContentItem.source_id == pdf_id,
+    ))
+    if content is None:
+        raise HTTPException(status_code=404, detail="PDF is not in your library.")
+    body = await pdf_for_content(db, content.id, user.id)
+    if body is None:
+        raise HTTPException(status_code=404, detail="PDF metadata is missing.")
+
+    key = pdf_storage_key(user.id, pdf_id)
+    try:
+        actual_size = await head_r2_object(key)
+    except R2StorageError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    if actual_size is None:
+        raise HTTPException(status_code=404, detail="Uploaded PDF was not found in cloud storage.")
+    if actual_size <= 0 or actual_size > MAX_PDF_CLOUD_FILE_BYTES:
+        await delete_r2_object(key)
+        raise HTTPException(status_code=422, detail="Uploaded PDF size is out of allowed bounds.")
+
+    quotas = await quotas_for(db, user.id)
+    try:
+        await quotas.check_pdf_storage_bytes(
+            actual_size,
+            already_stored_bytes=body.file_size_bytes or 0,
+        )
+    except Exception:
+        if body.storage_key != key:
+            await delete_r2_object(key)
+        raise
+
+    body.storage_key = key
+    body.file_size_bytes = actual_size
+    await db.flush()
+    return {
+        "has_cloud_file": True,
+        "file_size_bytes": actual_size,
+    }
+
+
+@router.get("/pdf/{pdf_id}/download-url")
+async def get_pdf_download_url(
+    pdf_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_authenticated_db),
+) -> dict[str, object]:
+    """Issue a short-lived Cloudflare R2 presigned GET URL for a synced PDF."""
+    if not is_r2_configured():
+        raise HTTPException(status_code=503, detail="Cloud PDF storage is not configured on this server.")
+    content = await db.scalar(select(ContentItem).where(
+        ContentItem.user_id == user.id, ContentItem.source_type == "pdf", ContentItem.source_id == pdf_id,
+    ))
+    if content is None:
+        raise HTTPException(status_code=404, detail="PDF is not in your library.")
+    body = await pdf_for_content(db, content.id, user.id)
+    if body is None or not body.storage_key:
+        raise HTTPException(status_code=404, detail="This PDF is not synced to cloud storage.")
+    try:
+        download_url, expires_in = presign_get_pdf(body.storage_key)
+    except R2StorageError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    return {
+        "download_url": download_url,
+        "expires_in": expires_in,
+        "file_size_bytes": body.file_size_bytes,
+    }
 
 
 @router.get("/youtube/{video_id}")

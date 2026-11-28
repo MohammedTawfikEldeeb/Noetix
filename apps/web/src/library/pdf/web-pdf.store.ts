@@ -118,6 +118,27 @@ export async function saveWebPdf(file: File): Promise<SavedWebPdf> {
   return { id, fileName, sizeBytes: bytes.byteLength, bytes };
 }
 
+export async function saveWebPdfBytes(id: string, fileName: string, bytes: ArrayBuffer): Promise<void> {
+  if (!bytes.byteLength || bytes.byteLength > MAX_PDF_BYTES) return;
+  try {
+    const db = await getDb();
+    const now = Date.now();
+    const meta: WebPdfMeta = {
+      id,
+      fileName: fileName.trim() || 'document.pdf',
+      sizeBytes: bytes.byteLength,
+      addedAt: now,
+      lastOpenedAt: now,
+    };
+    const tx = db.transaction([META_STORE, BLOB_STORE], 'readwrite');
+    tx.objectStore(META_STORE).put(meta);
+    tx.objectStore(BLOB_STORE).put({ id, blob: new Blob([bytes], { type: 'application/pdf' }) });
+    await idbTransactionDone(tx);
+  } catch {
+    // Caching downloaded R2 bytes into IndexedDB is best-effort.
+  }
+}
+
 export async function readWebPdfBytes(id: string): Promise<ArrayBuffer | null> {
   try {
     const db = await getDb();

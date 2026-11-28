@@ -309,6 +309,8 @@ async def create_chat_message(
                     user_body=user_body,
                     saved_summary=saved_summary,
                 )
+                # A premium model costs more on a long conversation or source.
+                await llm.charge_for_input(estimate_tokens("\n".join(message["content"] for message in messages)))
                 async with aclosing(llm.stream_chat(messages)) as stream:
                     async for part in stream:
                         remaining = 20_000 - answer_length

@@ -64,12 +64,13 @@ def test_the_payload_tells_a_client_everything_it_needs_to_draw_a_meter():
         "included": True,
         "resets_at": resets.isoformat(),
     }
-    assert QuotaState(Quota("deep_actions", 0, "month"), 0, None).payload()["included"] is False
+    assert QuotaState(Quota("premium_credits", 0, "month"), 0, None).payload()["included"] is False
 
 
 def test_the_quota_keys_cover_every_metered_surface_once():
     assert len(QUOTA_KEYS) == len(set(QUOTA_KEYS))
     assert set(QUOTA_KEYS) == {
-        "basic_summaries", "advanced_actions", "deep_actions", "chat_messages",
+        "basic_summaries", "premium_credits", "chat_messages",
         "note_drafts", "transcripts", "highlights", "notes", "exports",
+        "pdf_cloud_storage_mb",
     }
