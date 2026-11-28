@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Check, Download, FileText, FolderOpen, Highlighter, LockKeyhole, MessageCircle, Plus, RefreshCw, Send, Settings2, Sparkles, StickyNote, WandSparkles, Trash2, Quote, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Check, Download, FileText, FolderOpen, Highlighter, LockKeyhole, MessageCircle, Plus, RefreshCw, Send, Settings2, Sparkles, StickyNote, WandSparkles, Trash2, Quote, X } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { openSignIn } from '../../auth/services/web-app';
@@ -89,6 +89,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
   const [selectedText, setSelectedText] = useState('');
   const [noteSource, setNoteSource] = useState('');
   const [inReader, setInReader] = useState(false);
+  const [readerBannerDismissed, setReaderBannerDismissed] = useState(false);
   const [noteComposer, setNoteComposer] = useState(false);
   const [noteBody, setNoteBody] = useState('');
   const [noteInstruction, setNoteInstruction] = useState('');
@@ -436,8 +437,24 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
         {indexStatus === 'ready' && <span className="pdf-index-pill ready"><Check size={11}/>Ready for deep Q&amp;A</span>}
         {indexStatus === 'failed' && <span className="pdf-index-pill failed">Search index unavailable; chat uses keyword search</span>}
         <UpgradeNotice error={aiError} signedIn={Boolean(session)}/>
-        {access === 'granted' && !inReader && <button type="button" className="pdf-open-reader" onClick={openReader}><BookOpen size={13}/>Open in Noetix reader<small>Select, highlight and ask on the page</small></button>}
       </SourceHeader>
+
+      {access === 'granted' && !inReader && !readerBannerDismissed && (
+        <aside className="pdf-reader-banner" aria-label="Noetix Reader">
+          <div className="pdf-reader-banner-head">
+            <span className="pdf-reader-banner-icon" aria-hidden="true"><BookOpen size={14}/></span>
+            <div className="pdf-reader-banner-copy">
+              <strong>Better experience in Noetix Reader</strong>
+              <p>Highlight directly on the pages, attach passages to notes, and ask AI about any selection.</p>
+            </div>
+            <button type="button" className="pdf-reader-banner-dismiss" aria-label="Dismiss reader tip" title="Dismiss" onClick={() => setReaderBannerDismissed(true)}><X size={13}/></button>
+          </div>
+          <button type="button" className="pdf-reader-banner-cta" onClick={openReader}>
+            <span>Open in Noetix Reader</span>
+            <ArrowUpRight size={13}/>
+          </button>
+        </aside>
+      )}
 
       {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
 
@@ -481,8 +498,14 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
                     <button title="Remove highlight" aria-label="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button>
                   </article>;
                 })}
-                {!inReader && <p className="pdf-highlight-hint">To see these colored on the pages, open the PDF in the Noetix reader.</p>}
-              </> : <StartState title={<>Mark what’s <mark>worth keeping</mark></>}>{inReader ? <>Select text on the page, press <strong>Highlight</strong> and pick a color.</> : <>Open the PDF in the <strong>Noetix reader</strong> and select text. In Chrome’s viewer, right-click a selection and choose <strong>Noetix → Highlight</strong>.</>}</StartState>}
+                {!inReader && <div className="pdf-reader-inline">
+                  <p>Open in <strong>Noetix Reader</strong> to see your highlights colored directly on the pages.</p>
+                  <button type="button" className="pdf-reader-inline-btn" onClick={openReader}><BookOpen size={12}/>Open Reader</button>
+                </div>}
+              </> : <StartState
+                title={<>Mark what’s <mark>worth keeping</mark></>}
+                action={!inReader ? <button type="button" className="primary-action" onClick={openReader}><BookOpen size={13}/>Open in Noetix Reader</button> : undefined}
+              >{inReader ? <>Select text on the page, press <strong>Highlight</strong> and pick a color.</> : <>Open this PDF in <strong>Noetix Reader</strong> to highlight directly on the page. In Chrome’s viewer, you can still right-click a selection and choose <strong>Noetix → Highlight</strong>.</>}</StartState>}
             </>}
           </div>}
 
@@ -510,8 +533,20 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
                 saving={noteBusy}
                 onClose={closeNoteComposer}
               />}
-              {notes.length > 0 ? <div className="notes-list">{[...notes].reverse().map((note, index) => <NoteCard key={note.id} note={note} quote={note.source_text} index={index} onEdit={() => { setEditingNoteId(note.id); setNoteBody(note.body); setNoteSource(note.source_text || ''); setNoteDraftError(''); setNoteComposer(true); }} onDelete={() => void deleteNote(note.id)}/>)}</div>
-                : !noteComposer && <StartState title={<>Write it in <mark>your words</mark></>} action={<button type="button" className="primary-action" onClick={startNote} disabled={!data?.id}><Plus size={13}/><span>New note</span></button>}>{inReader ? 'Select text on the page first to attach it, or start with a blank note.' : 'Open the PDF in the Noetix reader to attach selected text, or start with a blank note.'}</StartState>}
+              {notes.length > 0 ? <>
+                <div className="notes-list">{[...notes].reverse().map((note, index) => <NoteCard key={note.id} note={note} quote={note.source_text} index={index} onEdit={() => { setEditingNoteId(note.id); setNoteBody(note.body); setNoteSource(note.source_text || ''); setNoteDraftError(''); setNoteComposer(true); }} onDelete={() => void deleteNote(note.id)}/>)}</div>
+                {!inReader && <div className="pdf-reader-inline">
+                  <p>Open in <strong>Noetix Reader</strong> to select and attach PDF passages directly to your notes.</p>
+                  <button type="button" className="pdf-reader-inline-btn" onClick={openReader}><BookOpen size={12}/>Open Reader</button>
+                </div>}
+              </>
+                : !noteComposer && <StartState
+                  title={<>Write it in <mark>your words</mark></>}
+                  action={<>
+                    <button type="button" className="primary-action" onClick={startNote} disabled={!data?.id}><Plus size={13}/><span>New note</span></button>
+                    {!inReader && <button type="button" className="pdf-reader-secondary-action" onClick={openReader}><BookOpen size={13}/><span>Open in Noetix Reader</span></button>}
+                  </>}
+                >{inReader ? 'Select text on the page first to attach it, or start with a blank note.' : 'Open this PDF in Noetix Reader to select and attach passages directly, or start with a blank note.'}</StartState>}
             </>}
           </div>}
 
