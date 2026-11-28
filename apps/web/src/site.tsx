@@ -10,6 +10,7 @@ import { HomePage } from './landing/HomePage';
 import { useReveal } from './landing/motion';
 import { PreferencesPage, getApiBase } from './PreferencesPage';
 import { PlanComparison, PlanGrid, PlansProvider, usePlans } from './Pricing';
+import { ContactPage, PrivacyPage, RefundPage, TermsPage } from './LegalPages';
 import { useCheckout } from './checkout';
 import { priceText, useCurrency } from './currency';
 import { watchForRemoteSignOut } from './session-watch';
@@ -123,7 +124,7 @@ function LoginPage({ handoff, session, authError, nextPath }: { handoff: boolean
     const { error: signInError } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, queryParams: { prompt: 'select_account' } } });
     if (signInError) { setError(signInError.message); setBusy(false); }
   }
-  return <main className="auth-page"><div className="lp-blobs" aria-hidden="true"><i/><i/><i/></div><div className="auth-split"><div className="auth-wrap"><div className="auth-card"><Brand compact/><h1>{complete ? 'You’re signed in.' : 'Welcome to Noetix'}</h1><p>{complete ? (new URLSearchParams(window.location.search).get('destination') ? 'Return to the extension to finish your export.' : 'Noetix in your browser is connected. You can close this tab and return to the extension.') : handoff ? 'Sign in to save your transcript and summary to your account, then return to the extension to export.' : 'Sign in to turn what you read and watch into knowledge you can keep.'}</p>{!supabaseConfigured && <div className="inline-error">Add the Supabase URL and publishable key to the web app environment before signing in.</div>}{error && <div className="inline-error" role="alert">{error}</div>}{complete ? <a className="button button-primary full-button" href="/">Back to Noetix</a> : <button className="google-button" onClick={() => void signIn()} disabled={busy || !supabaseConfigured}><GoogleMark/>{busy ? 'Connecting to Google…' : 'Continue with Google'}</button>}<div className="terms-copy">By continuing, you agree to Noetix’s <a href="#terms">Terms of Service</a> and <a href="#privacy">Privacy Policy</a>.</div></div><div className="privacy-note"><LockKeyhole size={14}/><span>Noetix uses Google OAuth. We never access your Google password or private browsing.</span></div><a className="auth-return" href="/">Back to Noetix</a></div><aside className="auth-aside" aria-label="What you get with an account"><span className="section-kicker">WITH YOUR ACCOUNT</span><h2>Everything you capture, kept in one place.</h2><ul><li><span><Sparkles size={16}/></span><div><b>Summaries that stay</b><small>Every page, video and PDF summary is saved to your account.</small></div></li><li><span><Highlighter size={16}/></span><div><b>Highlights and notes</b><small>Colour-coded passages and timestamped notes, ready when you return.</small></div></li><li><span><MessageCircle size={16}/></span><div><b>Chat with citations</b><small>Ask about any page, video or PDF and jump to the source.</small></div></li><li><span><Download size={16}/></span><div><b>Export anywhere</b><small>Send it all to Notion, Obsidian, Markdown or plain text.</small></div></li></ul><div className="auth-aside-foot"><Check size={14}/> Free plan included, no card needed</div></aside></div></main>;
+  return <main className="auth-page"><div className="lp-blobs" aria-hidden="true"><i/><i/><i/></div><div className="auth-split"><div className="auth-wrap"><div className="auth-card"><Brand compact/><h1>{complete ? 'You’re signed in.' : 'Welcome to Noetix'}</h1><p>{complete ? (new URLSearchParams(window.location.search).get('destination') ? 'Return to the extension to finish your export.' : 'Noetix in your browser is connected. You can close this tab and return to the extension.') : handoff ? 'Sign in to save your transcript and summary to your account, then return to the extension to export.' : 'Sign in to turn what you read and watch into knowledge you can keep.'}</p>{!supabaseConfigured && <div className="inline-error">Add the Supabase URL and publishable key to the web app environment before signing in.</div>}{error && <div className="inline-error" role="alert">{error}</div>}{complete ? <a className="button button-primary full-button" href="/">Back to Noetix</a> : <button className="google-button" onClick={() => void signIn()} disabled={busy || !supabaseConfigured}><GoogleMark/>{busy ? 'Connecting to Google…' : 'Continue with Google'}</button>}<div className="terms-copy">By continuing, you agree to Noetix’s <a href="/terms">Terms of Service</a> and <a href="/privacy">Privacy Policy</a>.</div></div><div className="privacy-note"><LockKeyhole size={14}/><span>Noetix uses Google OAuth. We never access your Google password or private browsing.</span></div><a className="auth-return" href="/">Back to Noetix</a></div><aside className="auth-aside" aria-label="What you get with an account"><span className="section-kicker">WITH YOUR ACCOUNT</span><h2>Everything you capture, kept in one place.</h2><ul><li><span><Sparkles size={16}/></span><div><b>Summaries that stay</b><small>Every page, video and PDF summary is saved to your account.</small></div></li><li><span><Highlighter size={16}/></span><div><b>Highlights and notes</b><small>Colour-coded passages and timestamped notes, ready when you return.</small></div></li><li><span><MessageCircle size={16}/></span><div><b>Chat with citations</b><small>Ask about any page, video or PDF and jump to the source.</small></div></li><li><span><Download size={16}/></span><div><b>Export anywhere</b><small>Send it all to Notion, Obsidian, Markdown or plain text.</small></div></li></ul><div className="auth-aside-foot"><Check size={14}/> Free plan included, no card needed</div></aside></div></main>;
 }
 
 function GoogleMark() { return <svg className="google-mark" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.36 5.36 0 0 1-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09Z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23Z"/><path fill="#FBBC05" d="M5.84 14.09a6.6 6.6 0 0 1 0-4.18V7.06H2.18a11 11 0 0 0 0 9.88l3.66-2.85Z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84C6.71 7.3 9.14 5.38 12 5.38Z"/></svg>; }
@@ -380,18 +381,23 @@ function BillingPage({ session }: { session: Session | null }) {
 function PricingPage({ session, currentPath }: { session: Session | null; currentPath?: string }) {
   const root = useRef<HTMLElement | null>(null);
   const currency = useCurrency();
-  const { plans } = usePlans();
+  const { plans, egpMode } = usePlans();
   useReveal(root);
   const isEgp = currency === 'EGP';
+  const isLocalPass = isEgp && egpMode === 'local_pass';
   const paidPricesEgp = (plans ?? [])
     .filter((plan) => (plan.price_usd_monthly ?? 0) > 0 && plan.price_egp_monthly != null)
     .map((plan) => `${plan.name} is ${priceText(plan, 'EGP')}`);
-  const costAnswer = isEgp
+  const costAnswer = isLocalPass
     ? (paidPricesEgp.length
       ? `${paidPricesEgp.join(', ')} for 30 days. Free is free forever. All payments are in Egyptian pounds (EGP).`
       : 'Paid plans are priced in Egyptian pounds (EGP) for 30 days of access. Free is free forever.')
-    : 'Starter is $5 a month, Pro is $15 and Ultimate is $26. Free is free forever. All payments are in US dollars (USD).';
-  const subscribeAnswer = isEgp
+    : isEgp
+      ? (paidPricesEgp.length
+        ? `${paidPricesEgp.join(', ')} per month. Free is free forever.`
+        : 'Paid plans are billed monthly. Free is free forever.')
+      : 'Starter is $5 a month, Pro is $15 and Ultimate is $26. Free is free forever. All payments are in US dollars (USD).';
+  const subscribeAnswer = isLocalPass
     ? 'Yes. Sign in, choose a plan and pay on a secure checkout page with Visa, Mastercard, Meeza, or a mobile wallet (Vodafone Cash, Orange Cash, Etisalat Cash, WE Pay). Your plan activates within moments for 30 days with no auto-renewal.'
     : 'Yes. Sign in, choose a plan and pay on a secure checkout page with a Visa or Mastercard, Apple Pay or Google Pay. Your plan activates within moments, and you can cancel any time.';
   return <><Navigation session={session} currentPath={currentPath || '/pricing'}/><main className="pricing-route" ref={root}>
@@ -546,6 +552,10 @@ export function App() {
   let page;
   if (path === '/login') page = <LoginPage handoff={handoff} session={session} authError={authError}/>;
   else if (path === '/pricing') page = <PricingPage session={session} currentPath={path}/>;
+  else if (path === '/terms') page = <><Navigation session={session} currentPath={path}/><TermsPage/><SiteFooter/></>;
+  else if (path === '/privacy') page = <><Navigation session={session} currentPath={path}/><PrivacyPage/><SiteFooter/></>;
+  else if (path === '/refund') page = <><Navigation session={session} currentPath={path}/><RefundPage/><SiteFooter/></>;
+  else if (path === '/contact') page = <><Navigation session={session} currentPath={path}/><ContactPage/><SiteFooter/></>;
   else if (libraryRoute.isLibrary) {
     page = session ? (
       <>

@@ -33,7 +33,7 @@ export function SiteFooter() {
   return <footer className="site-footer"><div className="wrap footer-content">
     <div className="footer-brand"><Brand/><span>Understand More. Remember Better.</span></div>
     <nav className="footer-links" aria-label="Footer">
-      <a href="/#how-it-works">How it works</a><a href="/#youtube">YouTube</a><a href="/#web-pages">Web pages</a><a href="/#pdf">PDFs</a><a href="/#export">Export</a><a href="/pricing">Pricing</a><a href="/login">Sign in</a>
+      <a href="/#how-it-works">How it works</a><a href="/#youtube">YouTube</a><a href="/#web-pages">Web pages</a><a href="/#export">Export</a><a href="/pricing">Pricing</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refund">Refund policy</a><a href="/contact">Contact</a>
     </nav>
   </div></footer>;
 }

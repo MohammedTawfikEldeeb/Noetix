@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 
 from app.auth.security import AuthenticatedUser, get_current_user, get_optional_user
+from app.config.settings import settings
 from app.db.models import UsageEvent
 from app.db.session import get_system_session, get_user_session
 from app.services.llm.speed import model_speed
@@ -76,7 +77,8 @@ async def list_plans() -> dict[str, object]:
     wording to show it, the models each allowance buys, and the included features."""
     async with get_system_session() as session:
         catalog = await catalog_cache.get(session)
-    return {"plans": build_plan_cards(catalog, await egp_per_usd())}
+    egp_mode = "local_pass" if settings.payments_provider_egp == "paymob" else "card_subscription"
+    return {"plans": build_plan_cards(catalog, await egp_per_usd()), "egp_mode": egp_mode}
 
 
 @router.get("/billing/me")

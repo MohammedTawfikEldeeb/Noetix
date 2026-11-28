@@ -526,3 +526,42 @@ def test_billing_me_exposes_auto_renew_false_for_paymob_pass_and_true_for_whop(m
         assert res_whop.status_code == 200 and res_whop.json()["auto_renew"] is True
     finally:
         app.dependency_overrides.clear()
+
+
+def test_egp_checkout_routes_to_whop_without_fx_when_egp_provider_is_whop(client, monkeypatch):
+    from app.config.settings import settings
+
+    whop = use(monkeypatch, Whop())
+    monkeypatch.setattr(settings, "payments_provider_egp", "whop")
+
+    async def boom():
+        raise AssertionError("FX rate should not be required when Whop handles EGP checkout")
+
+    monkeypatch.setattr("app.routes.payments.egp_per_usd", boom)
+    response = client.post("/api/v1/billing/checkout", json={"plan_id": "pro", "currency": "EGP"})
+    assert response.status_code == 200 and response.json()["provider"] == "whop"
+    assert len(whop.requests) == 1
+
+
+def test_plans_endpoint_reports_egp_mode_from_settings(monkeypatch):
+    from app.config.settings import settings
+
+    @asynccontextmanager
+    async def sys_session():
+        yield object()
+
+    async def fake_catalog(_session):
+        return CATALOG
+
+    async def fake_rate():
+        return Decimal("50.0")
+
+    monkeypatch.setattr("app.routes.billing.get_system_session", sys_session)
+    monkeypatch.setattr("app.routes.billing.catalog_cache.get", fake_catalog)
+    monkeypatch.setattr("app.routes.billing.egp_per_usd", fake_rate)
+
+    monkeypatch.setattr(settings, "payments_provider_egp", "paymob")
+    assert TestClient(app).get("/api/v1/plans").json()["egp_mode"] == "local_pass"
+
+    monkeypatch.setattr(settings, "payments_provider_egp", "whop")
+    assert TestClient(app).get("/api/v1/plans").json()["egp_mode"] == "card_subscription"

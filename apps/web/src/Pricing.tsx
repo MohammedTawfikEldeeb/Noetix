@@ -46,19 +46,23 @@ export interface PlanCardData {
   };
 }
 
-type PlansState = { plans: PlanCardData[] | null; failed: boolean };
-const PlansCtx = createContext<PlansState>({ plans: null, failed: false });
+export type EgpMode = 'local_pass' | 'card_subscription';
+type PlansState = { plans: PlanCardData[] | null; failed: boolean; egpMode: EgpMode };
+const PlansCtx = createContext<PlansState>({ plans: null, failed: false, egpMode: 'local_pass' });
 
 export function PlansProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<PlansState>({ plans: null, failed: false });
+  const [state, setState] = useState<PlansState>({ plans: null, failed: false, egpMode: 'local_pass' });
   useEffect(() => {
     let active = true;
     fetch(`${getApiBase()}/plans`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
-      .then((body: { plans?: PlanCardData[] }) => {
-        if (active) setState({ plans: Array.isArray(body.plans) ? body.plans : [], failed: !Array.isArray(body.plans) });
+      .then((body: { plans?: PlanCardData[]; egp_mode?: string }) => {
+        if (active) {
+          const egpMode: EgpMode = body.egp_mode === 'card_subscription' ? 'card_subscription' : 'local_pass';
+          setState({ plans: Array.isArray(body.plans) ? body.plans : [], failed: !Array.isArray(body.plans), egpMode });
+        }
       })
-      .catch(() => { if (active) setState({ plans: null, failed: true }); });
+      .catch(() => { if (active) setState({ plans: null, failed: true, egpMode: 'local_pass' }); });
     return () => { active = false; };
   }, []);
   return <PlansCtx.Provider value={state}>{children}</PlansCtx.Provider>;
@@ -120,7 +124,7 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
   billingHref?: (planId: string) => string;
   chosenPlanId?: string | null;
 }) {
-  const { plans, failed } = usePlans();
+  const { plans, failed, egpMode } = usePlans();
   const currency = useCurrency();
   if (failed) return <p className="plan-error" role="alert">We couldn’t load the plans just now. Please refresh in a moment.</p>;
   if (!plans) return <PlanSkeleton />;
@@ -128,6 +132,7 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
   const fairUse = plans.find((plan) => plan.fair_use_daily_ai_actions)?.fair_use_daily_ai_actions ?? null;
   const currentPrice = currentIndex >= 0 ? price(plans[currentIndex]!) : 0;
   const isEgp = currency === 'EGP';
+  const isLocalPass = isEgp && egpMode === 'local_pass';
   const showRenewFootnote = !billingHref && (Boolean(change) || Boolean(currentPlanId && currentPlanId !== 'free'));
   const checkoutButton = (plan: PlanCardData, tone: string, label: ReactNode) => {
     const pending = checkout?.pendingPlanId === plan.id;
@@ -180,7 +185,7 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
               <p className="plan-tagline">{plan.description}</p>
               <div className="plan-price">
                 <span className="plan-currency">{shown.symbol}</span><strong>{free ? '0' : shown.amount}</strong>
-                <span className="plan-period">{free ? 'forever' : isEgp ? '/ 30 days' : '/ month'}</span>
+                <span className="plan-period">{free ? 'forever' : isLocalPass ? '/ 30 days' : '/ month'}</span>
               </div>
               {cta}
               <ul className="plan-features">
@@ -191,13 +196,19 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
         })}
       </div>
       {checkout?.error && <p className="plan-error" role="alert">{checkout.error}</p>}
-      {showRenewNote(showRenewFootnote, Boolean(change), isEgp)}
+      {showRenewNote(showRenewFootnote, Boolean(change), isLocalPass)}
       <p className="plan-footnote">
-        {isEgp ? (
+        {isLocalPass ? (
           <>
             Every limit counts the thing itself, not credits. Monthly allowances run with your 30-day period; daily ones reset at midnight UTC.
             {fairUse ? <> On every plan, summaries, chat messages and AI note drafts together also have a fair-use ceiling of {fairUse.toLocaleString()} a day.</> : null}
             {' '}Prices are in Egyptian pounds (EGP). Pay with Visa, Mastercard, Meeza, or mobile wallets (Vodafone Cash, Orange Cash, Etisalat Cash, WE Pay). Plans last 30 days with no auto-renewal.
+          </>
+        ) : isEgp ? (
+          <>
+            Every limit counts the thing itself, not credits. Monthly allowances run with your billing period and reset when it renews; daily ones reset at midnight UTC.
+            {fairUse ? <> On every plan, summaries, chat messages and AI note drafts together also have a fair-use ceiling of {fairUse.toLocaleString()} a day.</> : null}
+            {' '}Pay with a Visa or Mastercard enabled for online payments, Apple Pay or Google Pay.
           </>
         ) : (
           <>
@@ -239,7 +250,7 @@ const yesNo = (on: boolean) => (on ? <Check size={15} className="cmp-yes" /> : <
  * Each cell carries its own period ("3 / day", "60 / month"), because a plan may meter the
  * same feature over a different window than the plan beside it.
  */
-function comparisonRows(plans: PlanCardData[]): Row[] {
+function comparisonRows(plans: PlanCardData[], isLocalPass: boolean): Row[] {
   const first = plans[0];
   if (!first) return [];
   const quotaRows: Row[] = first.quotas.map((template) => ({
@@ -269,7 +280,7 @@ function comparisonRows(plans: PlanCardData[]): Row[] {
     },
   }));
   return [
-    { key: 'price', label: 'Price', cell: (p, currency) => (price(p) === 0 ? 'Free' : `${priceText(p, currency)} ${currency === 'EGP' ? '/ 30 days' : '/ month'}`) },
+    { key: 'price', label: 'Price', cell: (p, currency) => (price(p) === 0 ? 'Free' : `${priceText(p, currency)} ${isLocalPass ? '/ 30 days' : '/ month'}`) },
     ...quotaRows,
     ...tierRows,
     ...featureRows,
@@ -278,10 +289,10 @@ function comparisonRows(plans: PlanCardData[]): Row[] {
 }
 
 export function PlanComparison() {
-  const { plans } = usePlans();
+  const { plans, egpMode } = usePlans();
   const currency = useCurrency();
   if (!plans?.length) return null;
-  const rows = comparisonRows(plans);
+  const rows = comparisonRows(plans, currency === 'EGP' && egpMode === 'local_pass');
   return (
     <div className="comparison-wrap">
       <table className="comparison-table plan-compare">

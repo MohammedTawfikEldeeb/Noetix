@@ -74,10 +74,10 @@ async def start_checkout(body: CheckoutBody, user: AuthenticatedUser = Depends(g
     except PaymentError as error:
         return _payment_error(error)
 
-    is_egp = body.currency == "EGP" or provider.name == "paymob"
+    is_paymob = provider.name == "paymob"
     amount_minor: int | None = None
-    currency = "EGP" if is_egp else "USD"
-    if is_egp:
+    currency = "EGP" if is_paymob else "USD"
+    if is_paymob:
         rate = await egp_per_usd()
         egp_amount = egp_price(plan.price_usd_monthly, rate)
         if egp_amount is None:

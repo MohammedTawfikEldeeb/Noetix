@@ -190,6 +190,25 @@ a.plan-cta.is-primary:hover { filter: brightness(1.06); }
 .billing-notice { margin: 10px 0 0; padding: 9px 12px; border-radius: 9px; background: var(--subtle); color: var(--muted); font-size: 13px; }
 .billing-notice.is-done { background: #eaf6f0; color: var(--green); }
 .billing-notice.is-error { background: #fef2f2; color: #991b1b; }
+
+/* Legal & support pages (/terms, /privacy, /refund, /contact) */
+.legal-page { max-width: 780px; min-height: calc(100vh - 154px); padding: 52px 0 76px; }
+.legal-head { padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+.legal-head h1 { margin: 12px 0 8px; font-size: clamp(28px, 4vw, 38px); letter-spacing: -0.04em; line-height: 1.15; }
+.legal-updated { margin: 0; color: var(--quiet); font-size: 12px; }
+.legal-body { margin-top: 28px; display: grid; gap: 24px; color: #3c3e38; font-size: 14px; line-height: 1.75; }
+.legal-body h2 { margin: 0 0 8px; color: var(--ink); font-size: 17px; letter-spacing: -0.02em; }
+.legal-body p { margin: 0; }
+.legal-body ul { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 8px; }
+.legal-body a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+.legal-lead { color: var(--muted); font-size: 15px; }
+.contact-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 6px; }
+.contact-card { padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); display: grid; gap: 6px; }
+.contact-card h3 { margin: 4px 0 0; font-size: 14px; color: var(--ink); }
+.contact-card p { margin: 0; font-size: 14px; font-weight: 550; color: var(--ink); }
+.contact-card small { color: var(--quiet); font-size: 12px; line-height: 1.5; }
+.contact-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: #eef3ff; color: var(--blue); }
+@media (max-width: 640px) { .contact-grid { grid-template-columns: 1fr; } }
 .billing-manage { color: #1d4ed8; font-weight: 600; font-size: 13px; }
 
 /* The models an allowance buys, named inline on the plan card. */
