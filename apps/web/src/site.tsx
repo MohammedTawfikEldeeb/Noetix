@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js';
 import { LogOut, ArrowRight, Check, ChevronDown, Download, FileText, Highlighter, LockKeyhole, Menu, MessageCircle, Settings2, Sparkles, X } from 'lucide-react';
 import { supabase, supabaseConfigured } from './supabase';
 import { identifyUser, resetAnalytics, trackEvent, trackPageView } from './analytics';
+import { setSentryUser } from './sentry';
 import { Brand, SiteFooter, storeUrl } from './shared';
 import { connectExtension, useExtensionSync } from './extension-connect';
 import { HomePage } from './landing/HomePage';
@@ -154,22 +155,26 @@ interface Entitlement {
   resets_at: string | null;
 }
 
-const PAYMENT_POLL_MS = 2000;
-const PAYMENT_POLL_TRIES = 10;
+const PAYMENT_POLL_DELAYS_MS = [1500, 2500, 4000, 6000, 8000];
 const BILLING_TTL_MS = 30_000;
 
 // One request serves every caller within the window (React dev double-mounts, page-to-page navigation).
-let billingCache: { token: string; at: number; promise: Promise<BillingOverview | null> } | null = null;
+let billingCache: { token: string; at: number; inFlight: boolean; promise: Promise<BillingOverview | null> } | null = null;
 let entitlementsCache: { key: string; at: number; promise: Promise<Entitlement[] | null> } | null = null;
 
 function fetchBilling(token: string, fresh: boolean): Promise<BillingOverview | null> {
-  if (!fresh && billingCache?.token === token && Date.now() - billingCache.at < BILLING_TTL_MS) return billingCache.promise;
+  if (billingCache?.token === token && (billingCache.inFlight || (!fresh && Date.now() - billingCache.at < BILLING_TTL_MS))) {
+    return billingCache.promise;
+  }
   const promise = fetch(`${getApiBase()}/billing/me`, { headers: { Authorization: `Bearer ${token}` } })
     .then((res) => (res.ok ? ((res.json() as Promise<BillingOverview | null>)) : null))
     .catch(() => null);
-  const entry = { token, at: Date.now(), promise };
+  const entry = { token, at: Date.now(), inFlight: true, promise };
   billingCache = entry;
-  void promise.then((body) => { if (!body && billingCache === entry) billingCache = null; });
+  void promise.then((body) => {
+    entry.inFlight = false;
+    if (!body && billingCache === entry) billingCache = null;
+  });
   return promise;
 }
 
@@ -204,18 +209,24 @@ function checkoutLanded(billing: BillingOverview | null, awaitPlan: string | nul
 function useBilling(session: Session | null, awaitPlan: string | null = null, since: string | null = null): { billing: BillingOverview | null; timedOut: boolean } {
   const [billing, setBilling] = useState<BillingOverview | null>(null);
   const [timedOut, setTimedOut] = useState(false);
-  const token = session?.access_token;
+  const userId = session?.user?.id ?? null;
+  const tokenRef = useRef<string | undefined>(session?.access_token);
+  tokenRef.current = session?.access_token;
   useEffect(() => {
-    if (!token) return;
+    if (!userId || !tokenRef.current) return;
     let active = true;
-    let tries = 0;
+    let retryIndex = 0;
     let timer: number | undefined;
+    setTimedOut(false);
     const retry = () => {
       if (!awaitPlan) return;
-      if (++tries < PAYMENT_POLL_TRIES) timer = window.setTimeout(() => void load(), PAYMENT_POLL_MS);
+      const delay = PAYMENT_POLL_DELAYS_MS[retryIndex++];
+      if (delay !== undefined) timer = window.setTimeout(() => void load(), delay);
       else setTimedOut(true);
     };
     const load = async () => {
+      const token = tokenRef.current;
+      if (!token) return;
       const body = await fetchBilling(token, Boolean(awaitPlan));
       if (!active) return;
       if (body?.plan) setBilling(body);
@@ -223,7 +234,7 @@ function useBilling(session: Session | null, awaitPlan: string | null = null, si
     };
     void load();
     return () => { active = false; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [token, awaitPlan, since]);
+  }, [userId, awaitPlan, since]);
   return { billing, timedOut };
 }
 
@@ -323,8 +334,35 @@ function UsageMeters({ session, planId, periodStart }: { session: Session; planI
   );
 }
 
-function BillingPage({ session }: { session: Session | null }) {
-  const searchParams = new URLSearchParams(window.location.search);
+const CHECKOUT_QUERY_KEYS = [
+  'checkout',
+  'plan',
+  'since',
+  'success',
+  'pending',
+  'error_occured',
+  'id',
+  'order',
+  'merchant_order_id',
+  'hmac',
+];
+
+function stripCheckoutParams(): void {
+  const url = new URL(window.location.href);
+  let changed = false;
+  for (const key of CHECKOUT_QUERY_KEYS) {
+    if (url.searchParams.has(key)) {
+      url.searchParams.delete(key);
+      changed = true;
+    }
+  }
+  if (changed) {
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }
+}
+
+function BillingPage({ session, search }: { session: Session | null; search: string }) {
+  const searchParams = new URLSearchParams(search);
   const paymentFailed = searchParams.get('success') === 'false' || searchParams.get('error_occured') === 'true';
   const paymentPending = !paymentFailed && searchParams.get('pending') === 'true';
   const returned = !paymentFailed && searchParams.get('checkout') === 'success' ? searchParams.get('plan') : null;
@@ -336,17 +374,21 @@ function BillingPage({ session }: { session: Session | null }) {
   const chosenPlanId = !awaitPlan && chosen && /^[a-z0-9_-]{1,32}$/.test(chosen) ? chosen : null;
   const plansRef = useRef<HTMLDivElement | null>(null);
   const [usageRequested, setUsageRequested] = useState(false);
+  const confirming = Boolean(awaitPlan) && !checkoutLanded(billing, awaitPlan, since);
+  const checkoutSettled = Boolean(paymentFailed || (awaitPlan && (!confirming || timedOut)));
+  useEffect(() => {
+    if (session && checkoutSettled) stripCheckoutParams();
+  }, [session, checkoutSettled]);
   useEffect(() => {
     if (chosenPlanId && session) plansRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [chosenPlanId, session]);
-  if (!session) return <LoginPage handoff={false} session={null} authError="Sign in to view your account." nextPath={`/account/billing${window.location.search}`}/>;
+  if (!session) return <LoginPage handoff={false} session={null} authError="Sign in to view your account." nextPath={`/account/billing${search}`}/>;
   const paid = Boolean(billing && billing.plan.id !== 'free');
   const endsOn = billing ? new Date(billing.period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
   const autoRenew = renewsOnPaidPlan(billing);
   const cancelled = billing?.status === 'cancelled';
   const oneTimePass = Boolean(paid && !cancelled && !autoRenew);
   const manageUrl = billing?.subscription?.manage_url ?? null;
-  const confirming = Boolean(awaitPlan) && !checkoutLanded(billing, awaitPlan, since);
   // `since` with the same plan id means they renewed the plan they were already on.
   const renewedSamePlan = Boolean(since && billing && billing.plan.id === awaitPlan);
   const notice = paymentFailed
@@ -420,12 +462,14 @@ export function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
   const [path, setPath] = useState(() => window.location.pathname);
+  const [search, setSearch] = useState(() => window.location.search);
   const handoff = isHandoff();
 
   useEffect(() => {
-    const transitionTo = (nextPath: string, hash?: string) => {
+    const transitionTo = (nextPath: string, nextSearch = '', hash?: string) => {
       const applyUpdate = () => {
         setPath(nextPath);
+        setSearch(nextSearch);
       };
 
       const scrollToTarget = (instant = false) => {
@@ -482,10 +526,10 @@ export function App() {
 
       event.preventDefault();
       window.history.pushState({}, '', destination.href);
-      transitionTo(destination.pathname, destination.hash);
+      transitionTo(destination.pathname, destination.search, destination.hash);
     };
 
-    const onPopState = () => transitionTo(window.location.pathname, window.location.hash);
+    const onPopState = () => transitionTo(window.location.pathname, window.location.search, window.location.hash);
 
     document.addEventListener('click', onClick);
     window.addEventListener('popstate', onPopState);
@@ -536,9 +580,11 @@ export function App() {
     const userId = session?.user?.id ?? null;
     if (userId && prevUserIdRef.current !== userId) {
       identifyUser(userId);
+      setSentryUser(userId);
       prevUserIdRef.current = userId;
     } else if (!userId && prevUserIdRef.current !== null) {
       resetAnalytics();
+      setSentryUser(null);
       prevUserIdRef.current = null;
     }
   }, [session?.user?.id]);
@@ -577,7 +623,7 @@ export function App() {
     );
   }
   else if (path === '/account/preferences') page = session ? <><Navigation session={session} currentPath={path}/><PreferencesPage session={session}/></> : <LoginPage handoff={false} session={null} authError="Sign in to manage your preferences." nextPath={`/account/preferences${window.location.hash}`}/>;
-  else if (path === '/account/billing') page = <><Navigation session={session} currentPath={path}/><BillingPage session={session}/><SiteFooter/></>;
+  else if (path === '/account/billing') page = <><Navigation session={session} currentPath={path}/><BillingPage session={session} search={search}/><SiteFooter/></>;
   else page = <><Navigation session={session} currentPath={path}/><HomePage session={session}/><SiteFooter/></>;
 
   const routeKey = libraryRoute.isLibrary ? '/library' : path;

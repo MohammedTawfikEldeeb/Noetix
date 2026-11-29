@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@sentry/browser": "^11.20.0",
     "@supabase/supabase-js": "^2.119.0",
     "lucide-react": "^1.75.0",
     "pdfjs-dist": "^5.7.284",

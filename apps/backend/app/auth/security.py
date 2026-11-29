@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config.settings import settings
 from app.db.models import Profile, RevokedAuthSession
 from app.db.session import get_user_session
+from app.observability.sentry import set_sentry_user
 from app.utils.http import shared_client
 
 logger = logging.getLogger("noetix.auth")
@@ -170,6 +171,7 @@ async def get_current_user(authorization: str | None = Header(default=None)) -> 
     if not has_profile or is_revoked:
         logger.warning("auth.failure", extra={"auth_failure": "inactive_session"})
         raise HTTPException(status_code=401, detail="Session is no longer active.", headers={"WWW-Authenticate": "Bearer"})
+    set_sentry_user(user_id)
     return AuthenticatedUser(id=user_id, claims=claims, access_token=token)
 
 

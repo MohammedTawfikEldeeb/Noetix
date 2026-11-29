@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Profile, ProviderEvent, Subscription
 from app.db.session import get_system_session
+from app.observability.sentry import capture_exception
 from app.services import analytics
 from app.services.billing.registry import Catalog, catalog_cache
 from app.services.billing.subscriptions import apply_event, lock_user
@@ -251,6 +252,7 @@ async def process_webhook(provider: PaymentProvider, delivery: WebhookDelivery, 
             await _finish(session, provider.name, delivery.id, status, user_id, note)
     except Exception as error:
         logger.exception("Payment webhook %s failed", delivery.id)
+        capture_exception(error, tags={"provider": provider.name, "delivery_id": delivery.id})
         async with get_system_session() as session:
             await _record_failure(session, provider.name, delivery, f"{type(error).__name__}: {error}")
         raise

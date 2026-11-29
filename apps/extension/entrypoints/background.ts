@@ -1,4 +1,5 @@
 import { ContentCacheCoordinator } from '../features/content/cache/content-cache.coordinator';
+import { attachExtensionErrorHandlers } from '../shared/observability/sentry';
 import type { PageHighlightsResponse } from '../features/content/cache/content-cache.messages';
 import { exchangeSignInCode, needsWebsiteSession, storePendingAuthSession } from '../features/auth/session/auth-handoff';
 import { isHighlightColor, normalizeAnchor } from '../features/highlights/utils/highlight.utils';
@@ -42,6 +43,7 @@ async function closePanelIfNavigated(tabId: number, windowId: number | undefined
 }
 
 export default defineBackground(() => {
+  attachExtensionErrorHandlers('background');
   // Single writers for shared local data (see each class for guarantees).
   const contentCache = new ContentCacheCoordinator();
   const guestPages = new GuestPageStore();

@@ -1,5 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { attachExtensionErrorHandlers } from '../../shared/observability/sentry';
 import { SidePanel } from './sidepanel';
 import '../../styles/style.css';
 import '../../styles/auth.css';
@@ -13,6 +14,8 @@ import '../../styles/settings.css';
 import '../../styles/export.css';
 import '../../styles/unified.css';
 import '../../styles/pdf.css';
+
+attachExtensionErrorHandlers('sidepanel');
 
 const rootElement = document.getElementById('root');
 

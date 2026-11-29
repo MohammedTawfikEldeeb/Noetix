@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from app.auth.security import warm_jwks
 from app.config.settings import settings
 from app.db.session import dispose_engine, get_system_session
+from app.observability.sentry import init_sentry
 from app.routes import api_router
 from app.services.analytics import init_analytics, shutdown_analytics
 from app.services.billing.errors import BillingError
@@ -62,6 +63,7 @@ async def lifespan(_: FastAPI):
     await dispose_engine()
 
 
+init_sentry()
 docs = {} if not settings.is_production else {"docs_url": None, "redoc_url": None, "openapi_url": None}
 app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan, **docs)
 # Added before CORS so CORS stays outermost and a 413 still carries CORS headers.
