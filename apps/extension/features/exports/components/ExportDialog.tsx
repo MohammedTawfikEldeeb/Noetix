@@ -1,10 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState, useCallback, type ReactNode } from 'react';
 import { ExternalLink, FileText, FileType2, FolderOpen, Layers, Lock, X } from 'lucide-react';
 import { errorMessage } from '../../../shared/utils/guards';
-import { fetchNotionConnection } from '../../preferences/services/preferences.service';
+import { fetchNotionConnection, subscribeToNotionConnection, syncNotionConnectionCache } from '../../preferences/services/preferences.service';
 import { fetchEntitlements } from '../../models/services/models.service';
 import type { Entitlements } from '../../models/types/models.types';
-import { integrationsUrl, noetixWebBase, openIntegrations } from '../../auth/services/web-app';
+import { integrationsUrl, noetixWebBase, openNotionConnect } from '../../auth/services/web-app';
+import { savePendingExport } from '../services/pending-export.store';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
 import { UpgradeDialog } from '../../models/components/UpgradeDialog';
 import {
@@ -122,9 +123,29 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
     checkNotionStatus();
   }, [destination, userId, checkNotionStatus]);
 
-  // Poll for Notion connection while the user is on the settings page. The
-  // connection is made in another context, so this must bypass the cached
-  // profile or it would keep reading the pre-connection copy.
+  // React immediately when the website finishes connecting Notion (via runtime message or storage snapshot),
+  // plus keep a fallback poll.
+  useEffect(() => {
+    if (!userId || destination !== 'notion') return;
+    const onMessage = (message: unknown) => {
+      if (!message || typeof message !== 'object') return;
+      const msg = message as { type?: string; userId?: string; notion?: { connected?: boolean; workspace_name?: string } };
+      if (msg.type === 'NOETIX_NOTION_STATUS_CHANGED' && msg.userId === userId && msg.notion) {
+        const connected = Boolean(msg.notion.connected);
+        syncNotionConnectionCache(userId, { connected, workspace_name: msg.notion.workspace_name });
+        setNotionStatus(connected ? 'ready' : 'not_connected');
+      }
+    };
+    chrome.runtime.onMessage.addListener(onMessage);
+    const unsubscribeStorage = subscribeToNotionConnection(userId, (notion) => {
+      setNotionStatus(notion.connected ? 'ready' : 'not_connected');
+    });
+    return () => {
+      chrome.runtime.onMessage.removeListener(onMessage);
+      unsubscribeStorage();
+    };
+  }, [userId, destination]);
+
   useEffect(() => {
     if (!waitingForNotion) return;
     const interval = setInterval(() => checkNotionStatus(true), 3000);
@@ -160,10 +181,13 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
       return;
     }
     if (notionBlocked) {
-      // The same tabs API as sign-in; a failure is shown instead of leaving a dead button.
+      // Opens Notion OAuth directly and returns to this tab once connected.
+      // Save the export intent so if the panel swaps views during the tab jump, returning reopens Notion export ready to go.
       setError('');
       setErrorCause(null);
-      void openIntegrations()
+      void savePendingExport({ destination: 'notion', scope, name: plan.name, url: data.url })
+        .catch(() => undefined)
+        .then(() => openNotionConnect())
         .then(() => setWaitingForNotion(true))
         .catch((cause: unknown) => setError(errorMessage(cause, `Could not open ${integrationsUrl}.`)));
       return;

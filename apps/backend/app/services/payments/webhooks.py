@@ -264,7 +264,8 @@ async def _notify_subscription_email(
         if event_type in {"created", "upgraded", "renewed"}:
             msg = subscription_activated_email(display_name, plan_name, provider_name, period_end)
         else:
-            msg = subscription_cancelled_email(display_name, plan_name, period_end)
+            # An expired subscription has no access left, even if its paid period had days to run.
+            msg = subscription_cancelled_email(display_name, plan_name, None if event_type == "expired" else period_end)
         await send_email(
             to=email,
             subject=msg.subject,

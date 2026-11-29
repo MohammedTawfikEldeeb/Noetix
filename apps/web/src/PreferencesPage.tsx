@@ -290,7 +290,9 @@ export function PreferencesPage({ session }: { session: Session }) {
     setTimeout(() => setToast(null), 3800);
   };
 
-  async function fetchNotionStatus() {
+  const notionHandoffHandledRef = useRef(false);
+
+  async function fetchNotionStatus(returnToOrigin = false) {
     const targetApiBase = getApiBase();
     try {
       const res = await fetch(`${targetApiBase}/integrations/notion`, {
@@ -306,6 +308,7 @@ export function PreferencesPage({ session }: { session: Session }) {
             type: 'NOETIX_NOTION_STATUS_CHANGED',
             userId: session.user.id,
             notion: info,
+            returnToOrigin,
           }).catch(() => undefined);
         }
         return info;
@@ -424,6 +427,56 @@ export function PreferencesPage({ session }: { session: Session }) {
     if (loading || window.location.hash !== '#integrations') return;
     requestAnimationFrame(() => document.getElementById('integrations')?.scrollIntoView({ behavior: 'smooth' }));
   }, [loading]);
+
+  // Seamless extension hand-off: either jump straight into Notion OAuth (?connect=notion&handoff=1),
+  // or finish returning from Notion OAuth (?notion_connected=1&handoff=1) and bounce back to the origin tab.
+  useEffect(() => {
+    if (notionHandoffHandledRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const isHandoff = params.get('handoff') === '1';
+    const wantsConnect = params.get('connect') === 'notion';
+    const justConnected = params.get('notion_connected') === '1';
+    const notionError = params.get('notion_error');
+    if (!wantsConnect && !justConnected && !notionError) return;
+
+    notionHandoffHandledRef.current = true;
+    const cleanUrl = `${window.location.pathname}${window.location.hash || '#integrations'}`;
+    window.history.replaceState({}, '', cleanUrl);
+
+    if (notionError) {
+      showToast('Notion connection was cancelled. Click Connect Notion to try again.', 'error');
+      return;
+    }
+
+    if (justConnected) {
+      showToast('Notion workspace connected! Returning to your tab…');
+      void fetchNotionStatus(isHandoff);
+      return;
+    }
+
+    if (wantsConnect) {
+      void (async () => {
+        const info = await fetchNotionStatus(false);
+        if (info?.connected) {
+          if (isHandoff) await fetchNotionStatus(true);
+          return;
+        }
+        try {
+          const res = await fetch(`${getApiBase()}/integrations/notion/connect`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${sessionRef.current.access_token}` },
+          });
+          if (!res.ok) throw new Error('Could not initiate Notion connection.');
+          const data = (await res.json()) as { authorize_url?: string };
+          if (data.authorize_url) {
+            window.location.assign(data.authorize_url);
+          }
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Notion connection failed.', 'error');
+        }
+      })();
+    }
+  }, [session.user.id]);
 
   async function handleConnectNotion() {
     const targetApiBase = getApiBase();

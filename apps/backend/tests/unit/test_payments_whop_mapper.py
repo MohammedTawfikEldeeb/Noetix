@@ -46,6 +46,20 @@ def test_cancelling_keeps_access_until_the_period_ends():
     assert to_event(delivery("membership.updated", status="canceled"), VARIANTS).event.type is EventType.CANCELLED
 
 
+def test_the_cancel_flag_event_cancels_and_resumes_the_subscription():
+    kind = "membership.cancel_at_period_end_changed"
+    assert to_event(delivery(kind, cancel_at_period_end=True), VARIANTS).event.type is EventType.CANCELLED
+    resumed = to_event(delivery(kind, cancel_at_period_end=False), VARIANTS).event
+    assert (resumed.type, resumed.plan_id) == (EventType.RENEWED, "pro")
+
+
+@pytest.mark.parametrize("status", ["canceled", "expired", "past_due", "active"])
+def test_a_deactivated_membership_expires_the_subscription_whatever_its_status(status):
+    # Whop's own sample sends "canceled" with a zero-length period and an unknown variant.
+    event = to_event(delivery("membership.deactivated", status=status, variant_id="plan_unknown", current_period_end=START), VARIANTS).event
+    assert (event.type, event.provider_subscription_id) == (EventType.EXPIRED, "mem_1")
+
+
 @pytest.mark.parametrize("status", ["expired", "completed"])
 def test_a_finished_membership_expires_the_subscription(status):
     assert to_event(delivery("membership.updated", status=status), VARIANTS).event.type is EventType.EXPIRED

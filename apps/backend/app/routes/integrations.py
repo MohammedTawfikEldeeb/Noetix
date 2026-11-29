@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -11,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
+from app.config.settings import settings
 from app.db.models import IntegrationConnection, OAuthState
 from app.db.session import get_system_session, get_user_session
 from app.services.integrations.notion_oauth import build_authorize_url, exchange_code
@@ -42,8 +44,18 @@ async def connect_notion(
 
 @router.get("/callback", response_class=HTMLResponse)
 async def notion_callback(code: str | None = None, state: str | None = None, error: str | None = None) -> HTMLResponse:
+    web_base = settings.web_app_base_url.rstrip("/")
+    cancel_url_js = json.dumps(f"{web_base}/account/preferences?notion_error=cancelled&handoff=1#integrations")
+    success_url_js = json.dumps(f"{web_base}/account/preferences?notion_connected=1&handoff=1#integrations")
+
     if error or not code or not state or len(state) > 256 or len(code) > 4096:
-        return HTMLResponse("<p>Notion connection was cancelled or could not be completed. Return to Noetix and try again.</p>", status_code=400)
+        return HTMLResponse(
+            f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Notion Connection</title></head><body>
+<p>Notion connection was cancelled or could not be completed. Return to Noetix and try again.</p>
+<script>if (!window.opener) {{ window.location.replace({cancel_url_js}); }}</script>
+</body></html>""",
+            status_code=400,
+        )
     async with get_system_session() as session:
         oauth_state = await session.scalar(select(OAuthState).where(
             OAuthState.provider == "notion",
@@ -52,7 +64,13 @@ async def notion_callback(code: str | None = None, state: str | None = None, err
             OAuthState.expires_at > datetime.now(UTC),
         ).with_for_update())
         if oauth_state is None:
-            return HTMLResponse("<p>This Notion connection link has expired or was already used. Return to Noetix and try again.</p>", status_code=400)
+            return HTMLResponse(
+                f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Notion Connection</title></head><body>
+<p>This Notion connection link has expired or was already used. Return to Noetix and try again.</p>
+<script>if (!window.opener) {{ window.location.replace({cancel_url_js}); }}</script>
+</body></html>""",
+                status_code=400,
+            )
         oauth_state.consumed_at = datetime.now(UTC)
         user_id = oauth_state.user_id
 
@@ -79,43 +97,45 @@ async def notion_callback(code: str | None = None, state: str | None = None, err
     )
     async with get_user_session(user_id) as session:
         await session.execute(statement)
-    html_content = """<!DOCTYPE html>
+    html_content = f"""<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
   <title>Notion Connected</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #fcf9f4; color: #1c1c19; }
-    .card { text-align: center; padding: 36px 44px; background: #ffffff; border-radius: 16px; border: 1px solid #e5e2dd; box-shadow: 0 8px 30px rgba(0,0,0,0.06); max-width: 440px; }
-    h2 { margin: 0 0 10px; color: #006c46; font-size: 22px; font-weight: 600; }
-    p { margin: 0 0 16px; color: #434655; font-size: 14px; line-height: 1.5; }
-    .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 99px; background: #dcfce7; color: #15803d; font-size: 12px; font-weight: 600; }
+    body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #fcf9f4; color: #1c1c19; }}
+    .card {{ text-align: center; padding: 36px 44px; background: #ffffff; border-radius: 16px; border: 1px solid #e5e2dd; box-shadow: 0 8px 30px rgba(0,0,0,0.06); max-width: 440px; }}
+    h2 {{ margin: 0 0 10px; color: #006c46; font-size: 22px; font-weight: 600; }}
+    p {{ margin: 0 0 16px; color: #434655; font-size: 14px; line-height: 1.5; }}
+    .badge {{ display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 99px; background: #dcfce7; color: #15803d; font-size: 12px; font-weight: 600; }}
   </style>
 </head>
 <body>
   <div class="card">
     <div style="font-size: 36px; margin-bottom: 12px;">✓</div>
     <h2>Notion Connected!</h2>
-    <p>Your workspace is now securely linked to Noetix. Returning to your settings...</p>
+    <p>Your workspace is now securely linked to Noetix. Returning to Noetix...</p>
     <div class="badge">Connection Active</div>
   </div>
   <script>
-    try {
-      if (window.opener) {
-        window.opener.postMessage({ type: 'NOETIX_NOTION_CONNECTED' }, '*');
-      }
-    } catch(e) {}
-    try {
-      localStorage.setItem('noetix_notion_connected_at', String(Date.now()));
-    } catch(e) {}
-    try {
-      const bc = new BroadcastChannel('noetix_integrations');
-      bc.postMessage({ type: 'NOETIX_NOTION_CONNECTED' });
-      bc.close();
-    } catch(e) {}
-    setTimeout(() => {
-      try { window.close(); } catch(e) {}
-    }, 1200);
+    if (!window.opener) {{
+      window.location.replace({success_url_js});
+    }} else {{
+      try {{
+        window.opener.postMessage({{ type: 'NOETIX_NOTION_CONNECTED' }}, '*');
+      }} catch(e) {{}}
+      try {{
+        localStorage.setItem('noetix_notion_connected_at', String(Date.now()));
+      }} catch(e) {{}}
+      try {{
+        const bc = new BroadcastChannel('noetix_integrations');
+        bc.postMessage({{ type: 'NOETIX_NOTION_CONNECTED' }});
+        bc.close();
+      }} catch(e) {{}}
+      setTimeout(() => {{
+        try {{ window.close(); }} catch(e) {{}}
+      }}, 1200);
+    }}
   </script>
 </body>
 </html>"""

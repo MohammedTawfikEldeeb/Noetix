@@ -5,6 +5,11 @@ store the period), so an active membership maps to CREATED on activation and REN
 later update; the plan comes from the membership's variant, which is what makes upgrades and
 downgrades correct. Whop also delivers membership.activated as a membership.updated, and
 delivery order is not guaranteed; the caller guards against stale periods.
+
+membership.cancel_at_period_end_changed carries the membership too, so its flag says whether
+the subscription is ending or was resumed. membership.deactivated means access is over now,
+whatever status the object reports: it says "canceled" there, which anywhere else still has
+access until the period ends.
 """
 
 import uuid
@@ -15,7 +20,7 @@ from app.services.billing.subscriptions import EventType, SubscriptionEvent
 from app.services.payments.base import IgnoredEvent, ResolvedEvent, WebhookDelivery
 
 PROVIDER = "whop"
-MEMBERSHIP_EVENTS = {"membership.activated", "membership.updated"}
+MEMBERSHIP_EVENTS = {"membership.activated", "membership.updated", "membership.cancel_at_period_end_changed"}
 _LIVE = {"active", "trialing"}
 _ENDED = {"expired", "completed"}
 
@@ -61,6 +66,9 @@ def to_event(delivery: WebhookDelivery, plan_by_variant: dict[str, str]) -> Reso
             event=SubscriptionEvent(EventType.PAYMENT_FAILED, provider=PROVIDER, provider_subscription_id=membership_id),
             user_id=_user_id(metadata),
         )
+
+    if delivery.type == "membership.deactivated":
+        return membership_to_event({**data, "status": "expired"}, False, plan_by_variant)
 
     if delivery.type not in MEMBERSHIP_EVENTS:
         raise IgnoredEvent(f"{delivery.type} carries no plan change.")

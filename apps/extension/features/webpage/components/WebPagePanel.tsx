@@ -897,7 +897,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       onClose={() => setExportRequest(null)}
       onExported={setExportNotice}
       onSignInRequired={(intent) => {
-        void savePendingExport({ ...intent, url: exportData.url }).then(() => openSignIn());
+        void savePendingExport({ ...intent, url: exportData.url }).then(() => openSignIn({ destination: intent.destination, contentType: intent.scope }));
         setExportRequest(null);
         setExportNotice({ message: 'Sign in in the Noetix tab. Your highlights and notes move to your account, and the export dialog reopens here.' });
       }}

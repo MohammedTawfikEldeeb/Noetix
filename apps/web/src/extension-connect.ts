@@ -21,20 +21,28 @@ async function requestSignInCode(session: Session): Promise<string> {
 
 let connecting: { userId: string; done: Promise<void> } | null = null;
 
+export type ConnectExtensionOptions = {
+  /** Ask the extension to focus the tab that started this flow and close this hand-off tab. */
+  returnToOrigin?: boolean;
+};
+
 /**
  * Signs the extension in to this account, with a session of its own. The website's tokens are
  * never sent: sharing them got the session revoked once both sides had refreshed it.
  * Callers that overlap share one attempt, because a newer code cancels the one before it.
  */
-export function connectExtension(session: Session): Promise<void> {
+export function connectExtension(session: Session, options: ConnectExtensionOptions = {}): Promise<void> {
   if (connecting?.userId !== session.user.id) {
-    const attempt = { userId: session.user.id, done: connectOnce(session).finally(() => { if (connecting === attempt) connecting = null; }) };
+    const attempt = {
+      userId: session.user.id,
+      done: connectOnce(session, options).finally(() => { if (connecting === attempt) connecting = null; }),
+    };
     connecting = attempt;
   }
   return connecting.done;
 }
 
-async function connectOnce(session: Session): Promise<void> {
+async function connectOnce(session: Session, options: ConnectExtensionOptions): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   if (!extensionId) throw new Error('The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID in apps/web/.env.development (or .env.production) and restart the website.');
   if (!window.chrome?.runtime?.sendMessage) throw new Error('This page cannot message Chrome extensions. Open Noetix in Chrome or Edge and retry.');
@@ -44,12 +52,32 @@ async function connectOnce(session: Session): Promise<void> {
     reply = (await window.chrome.runtime.sendMessage(extensionId, {
       type: 'NOETIX_AUTH_SUCCESS', tokenHash,
       destination: params.get('destination'), contentType: params.get('contentType'),
+      returnToOrigin: options.returnToOrigin === true,
     })) as Reply;
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : '';
     throw new Error(`Could not connect to the configured extension (${extensionId}). Check the installed extension ID and allow ${window.location.origin} in externally_connectable, then rebuild and reload the extension.${message ? ` Browser detail: ${message}` : ''}`);
   }
   if (reply?.ok !== true) throw new Error(reply?.error || 'The extension rejected the sign-in. Reload the extension and try again.');
+}
+
+/** Pushes the latest Notion connection state to the extension and optionally returns to the origin tab. */
+export async function notifyExtensionNotionStatus(
+  userId: string,
+  notion: { connected: boolean; workspace_name?: string },
+  returnToOrigin = false,
+): Promise<void> {
+  if (!extensionId || !window.chrome?.runtime?.sendMessage) return;
+  try {
+    await window.chrome.runtime.sendMessage(extensionId, {
+      type: 'NOETIX_NOTION_STATUS_CHANGED',
+      userId,
+      notion,
+      returnToOrigin,
+    });
+  } catch {
+    // Extension may not be installed or listening; website flow still succeeds.
+  }
 }
 
 const RETRY_AFTER_MS = 60_000;

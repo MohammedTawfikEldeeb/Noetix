@@ -6,6 +6,7 @@ import {
   clearPreferenceSnapshots,
   DEFAULT_PREFERENCES,
   normalizePreferences,
+  notionStorageKey,
   preferencesStorageKey,
   readNotionSnapshot,
   readPreferencesSnapshot,
@@ -82,15 +83,20 @@ export async function fetchPreferences(apiBase: string, userId: string, force = 
   return request;
 }
 
-/** GET /integrations/notion, with the same caching and `force` semantics. */
+/** Updates the in-memory Notion cache when another context (e.g. background push) writes a newer state. */
+export function syncNotionConnectionCache(userId: string, value: NotionConnectionInfo, cachedAt = Date.now()): void {
+  memoryNotion.set(userId, { value, cachedAt });
+}
+
+/** GET /integrations/notion. Never serves a stale `connected: false` from cache so a newly linked workspace is picked up immediately. */
 export async function fetchNotionConnection(apiBase: string, userId: string, force = false): Promise<NotionConnectionInfo> {
   if (!force) {
-    const memory = memoryNotion.get(userId);
-    if (memory && isFresh(memory.cachedAt)) return memory.value;
     const snapshot = await readNotionSnapshot(userId).catch(() => null);
-    if (snapshot && isFresh(snapshot.cachedAt)) {
-      memoryNotion.set(userId, snapshot);
-      return snapshot.value;
+    const memory = memoryNotion.get(userId);
+    const newest = snapshot && (!memory || snapshot.cachedAt >= memory.cachedAt) ? snapshot : memory;
+    if (newest && isFresh(newest.cachedAt) && newest.value.connected) {
+      memoryNotion.set(userId, newest);
+      return newest.value;
     }
   }
   let request = pendingNotion.get(userId);
@@ -172,6 +178,20 @@ export function subscribeToPreferences(userId: string, onChange: (preferences: U
     const preferences = normalizePreferences(value.preferences);
     memoryPreferences.set(userId, { value: preferences, cachedAt: Date.now() });
     onChange(preferences);
+  };
+  chrome.storage.onChanged.addListener(listener);
+  return () => chrome.storage.onChanged.removeListener(listener);
+}
+
+/** Notifies when this user's Notion connection changes in any context (background push, another panel). */
+export function subscribeToNotionConnection(userId: string, onChange: (notion: NotionConnectionInfo) => void): () => void {
+  const key = notionStorageKey(userId);
+  const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    if (area !== 'local' || !changes[key]?.newValue) return;
+    const raw = changes[key].newValue as { value?: NotionConnectionInfo; cachedAt?: number };
+    if (!raw?.value) return;
+    memoryNotion.set(userId, { value: raw.value, cachedAt: typeof raw.cachedAt === 'number' ? raw.cachedAt : Date.now() });
+    onChange(raw.value);
   };
   chrome.storage.onChanged.addListener(listener);
   return () => chrome.storage.onChanged.removeListener(listener);

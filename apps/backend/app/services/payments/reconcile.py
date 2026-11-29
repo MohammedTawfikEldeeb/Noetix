@@ -54,7 +54,8 @@ def differs(sub: Subscription, resolved: ResolvedEvent) -> bool:
             or sub.current_period_end != event.period_end
         )
     if event.type is EventType.CANCELLED:
-        return sub.status != "cancelled"
+        # An ended subscription stays ended (apply_event), though Whop still calls it "canceled".
+        return sub.status not in ("cancelled", "expired")
     if event.type is EventType.EXPIRED:
         return sub.status != "expired"
     return sub.status != "past_due"

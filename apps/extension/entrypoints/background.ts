@@ -2,6 +2,7 @@ import { ContentCacheCoordinator } from '../features/content/cache/content-cache
 import { attachExtensionErrorHandlers } from '../shared/observability/sentry';
 import type { PageHighlightsResponse } from '../features/content/cache/content-cache.messages';
 import { exchangeSignInCode, needsWebsiteSession, storePendingAuthSession } from '../features/auth/session/auth-handoff';
+import { HANDOFF_RETURN_TAB_KEY, HANDOFF_RETURN_TTL_MS, type HandoffReturnTab, returnToOriginTab } from '../features/auth/services/web-app';
 import { isHighlightColor, normalizeAnchor } from '../features/highlights/utils/highlight.utils';
 import {
   DEFAULT_PREFERENCES,
@@ -94,10 +95,12 @@ export default defineBackground(() => {
     if (message.type === 'NOETIX_NOTION_STATUS_CHANGED') {
       const userId = message.userId;
       if (typeof userId !== 'string' || !USER_ID.test(userId) || !isRecord(message.notion)) return false;
+      const shouldReturn = message.returnToOrigin === true;
       // The website has already saved this to the backend; mirror it locally.
       void writeNotionSnapshot(userId, message.notion as unknown as NotionConnectionInfo).then(() => {
         void chrome.runtime.sendMessage({ type: 'NOETIX_NOTION_STATUS_CHANGED', userId, notion: message.notion }).catch(() => undefined);
         sendResponse({ ok: true });
+        if (shouldReturn) void returnToOriginTab(sender.tab?.id);
       }).catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }));
       return true;
     }
@@ -114,13 +117,17 @@ export default defineBackground(() => {
     if (message.type === 'NOETIX_AUTH_SUCCESS') {
       const { tokenHash, destination, contentType } = message;
       if (typeof tokenHash !== 'string' || !tokenHash) return false;
+      const shouldReturn = message.returnToOrigin === true;
       void exchangeSignInCode(tokenHash)
         .then((tokens) => storePendingAuthSession({
           ...tokens,
           destination: typeof destination === 'string' ? destination : null,
           contentType: typeof contentType === 'string' ? contentType : null,
         }))
-        .then(() => sendResponse({ ok: true }))
+        .then(() => {
+          sendResponse({ ok: true });
+          if (shouldReturn) void returnToOriginTab(sender.tab?.id);
+        })
         .catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }));
       return true;
     }
@@ -265,9 +272,17 @@ export default defineBackground(() => {
   });
 
   chrome.tabs.onActivated.addListener((activeInfo) => {
-    void chrome.storage.session.get(OPENED_FOR_KEY).then(async ({ [OPENED_FOR_KEY]: stored }) => {
-      const openedFor = stored as OpenedFor | undefined;
+    void chrome.storage.session.get([OPENED_FOR_KEY, HANDOFF_RETURN_TAB_KEY]).then(async (stored) => {
+      const openedFor = stored[OPENED_FOR_KEY] as OpenedFor | undefined;
       if (!openedFor || openedFor.tabId === activeInfo.tabId) return;
+      const handoff = stored[HANDOFF_RETURN_TAB_KEY] as HandoffReturnTab | undefined;
+      const isHandoffTab = Boolean(
+        handoff
+        && handoff.originTabId === openedFor.tabId
+        && Date.now() - handoff.createdAt <= HANDOFF_RETURN_TTL_MS
+        && (handoff.handoffTabId === null || handoff.handoffTabId === activeInfo.tabId),
+      );
+      if (isHandoffTab) return;
       await chrome.storage.session.remove(OPENED_FOR_KEY);
       void chrome.sidePanel.close({ windowId: activeInfo.windowId }).catch(() => undefined);
     });

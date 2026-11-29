@@ -600,7 +600,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
         </section>
       </>}
       <UpgradeDialog error={aiError}/>
-      {exportScope && exportData && <ExportDialog data={exportData} initialScope={exportScope} apiBase={apiBase} contentId={data?.id || null} userId={session?.user.id ?? null} onClose={() => setExportScope(null)} onExported={setExportNotice} onSignInRequired={() => { setExportScope(null); void openSignIn(); }}/>}
+      {exportScope && exportData && <ExportDialog data={exportData} initialScope={exportScope} apiBase={apiBase} contentId={data?.id || null} userId={session?.user.id ?? null} onClose={() => setExportScope(null)} onExported={setExportNotice} onSignInRequired={(intent) => { setExportScope(null); void openSignIn({ destination: intent.destination, contentType: intent.scope }); }}/>}
       <ModelChip apiBase={apiBase} userId={session?.user.id}/>
       {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void getPdf(apiBase, data.pdf_id).then((fresh) => { if (fresh) { setSummary(fresh.summary?.text ?? ''); applySaved(fresh); } }); }}/>}
     </main>

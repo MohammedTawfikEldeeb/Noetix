@@ -50,7 +50,10 @@ export async function exchangeSignInCode(tokenHash: string): Promise<{ accessTok
   });
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok || !isRecord(body) || typeof body.access_token !== 'string' || typeof body.refresh_token !== 'string') {
-    throw new Error(`The sign-in code was not accepted (${response.status}).`);
+    const detail = isRecord(body)
+      ? (typeof body.msg === 'string' && body.msg) || (typeof body.error_description === 'string' && body.error_description) || (typeof body.error_code === 'string' && body.error_code) || ''
+      : '';
+    throw new Error(detail ? `The sign-in code was not accepted (${response.status}: ${detail}).` : `The sign-in code was not accepted (${response.status}).`);
   }
   return { accessToken: body.access_token, refreshToken: body.refresh_token };
 }

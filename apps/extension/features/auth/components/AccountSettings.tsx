@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Bot, Check, ExternalLink, Languages, LogOut, Settings2, X } from 'lucide-react';
 import { supabase } from '../services/auth.service';
-import { integrationsUrl, noetixWebBase } from '../services/web-app';
+import { noetixWebBase, openNotionConnect } from '../services/web-app';
 import { rememberUserSignOut } from '../session/auth-handoff';
 import { UsageMeter } from '../../models/components/UsageMeter';
 import { ModelSelect } from '../../models/components/ModelSelect';
@@ -10,6 +10,7 @@ import {
   fetchNotionConnection,
   fetchPreferences,
   getCachedNotionSync,
+  subscribeToNotionConnection,
   updatePreferences,
 } from '../../preferences/services/preferences.service';
 import { LanguageSelect } from '../../preferences/components/LanguageSelect';
@@ -64,6 +65,9 @@ export function AccountSettings({
     void fetchNotionConnection(apiBase, userId).then((notionInfo) => {
       setNotion({ connected: Boolean(notionInfo.connected), workspace_name: notionInfo.workspace_name || undefined });
     }).catch(() => undefined);
+    return subscribeToNotionConnection(userId, (notionInfo) => {
+      setNotion({ connected: Boolean(notionInfo.connected), workspace_name: notionInfo.workspace_name || undefined });
+    });
   }, [apiBase, userId]);
 
   async function handleLanguageSelect(code: string) {
@@ -177,15 +181,14 @@ export function AccountSettings({
           ) : (
             <div className="notion-connect-prompt">
               <p>Connect your Notion account in the web app to export notes and summaries.</p>
-              <a
-                href={integrationsUrl}
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
+                onClick={() => void openNotionConnect()}
                 className="connect-external-link"
               >
                 <span>Connect Notion</span>
                 <ExternalLink size={13} />
-              </a>
+              </button>
             </div>
           )}
         </section>
