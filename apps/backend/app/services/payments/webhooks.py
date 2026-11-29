@@ -14,10 +14,12 @@ from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config.settings import settings
 from app.db.models import Profile, ProviderEvent, Subscription
 from app.db.session import get_system_session
 from app.observability.sentry import capture_exception
 from app.services import analytics
+from app.services.email import lookup_user_contact, send_email, subscription_activated_email, subscription_cancelled_email
 from app.services.billing.registry import Catalog, catalog_cache
 from app.services.billing.subscriptions import apply_event, lock_user
 from app.services.payments.base import IgnoredEvent, PaymentProvider, ResolvedEvent, WebhookDelivery
@@ -227,9 +229,46 @@ async def apply_delivery(
         elif resolved.manage_url:
             sub.provider_manage_url = resolved.manage_url
     if analytics_out is not None:
+        plan_id = resolved.event.plan_id or (sub.plan_id if sub is not None else None)
+        plan_obj = catalog.plans.get(plan_id) if isinstance(plan_id, str) and hasattr(catalog, "plans") else None
         analytics_out["event_type"] = resolved.event.type.value
-        analytics_out["plan_id"] = resolved.event.plan_id
+        analytics_out["plan_id"] = plan_id
+        analytics_out["plan_name"] = plan_obj.name if plan_obj is not None else (str(plan_id).title() if plan_id else "Noetix")
+        analytics_out["period_end"] = sub.current_period_end if sub is not None else resolved.event.period_end
     return "applied", user_id, None
+
+
+async def _notify_subscription_email(
+    user_id: uuid.UUID,
+    provider_name: str,
+    delivery_id: str,
+    meta: dict[str, object],
+) -> None:
+    """Send a best-effort transactional email after a subscription webhook commits."""
+    if not (settings.resend_api_key or "").strip():
+        return
+    event_type = meta.get("event_type")
+    if event_type not in {"created", "upgraded", "renewed", "cancelled", "expired"}:
+        return
+    try:
+        email, display_name = await lookup_user_contact(user_id)
+        if not email:
+            return
+        plan_name = str(meta.get("plan_name") or "Noetix")
+        period_end = meta.get("period_end") if isinstance(meta.get("period_end"), datetime) else None
+        if event_type in {"created", "upgraded", "renewed"}:
+            msg = subscription_activated_email(display_name, plan_name, provider_name, period_end)
+        else:
+            msg = subscription_cancelled_email(display_name, plan_name, period_end)
+        await send_email(
+            to=email,
+            subject=msg.subject,
+            html=msg.html,
+            text=msg.text,
+            idempotency_key=f"webhook:{provider_name}:{delivery_id}",
+        )
+    except Exception:
+        logger.warning("payments.email_notification_failed", extra={"delivery_id": delivery_id}, exc_info=True)
 
 
 async def process_webhook(provider: PaymentProvider, delivery: WebhookDelivery, now: datetime) -> str:
@@ -257,5 +296,14 @@ async def process_webhook(provider: PaymentProvider, delivery: WebhookDelivery, 
             await _record_failure(session, provider.name, delivery, f"{type(error).__name__}: {error}")
         raise
     if status == "applied" and user_id is not None:
-        analytics.capture(user_id, "subscription_changed", {"provider": provider.name, **analytics_meta})
+        analytics.capture(
+            user_id,
+            "subscription_changed",
+            {
+                "provider": provider.name,
+                "event_type": analytics_meta.get("event_type"),
+                "plan_id": analytics_meta.get("plan_id"),
+            },
+        )
+        await _notify_subscription_email(user_id, provider.name, delivery.id, analytics_meta)
     return status

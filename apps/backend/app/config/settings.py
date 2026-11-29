@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     sentry_dsn: str | None = None
     sentry_traces_sample_rate: float = Field(default=0.1, ge=0.0, le=1.0)
     sentry_release: str | None = None
+    resend_api_key: str | None = None
+    email_from_address: str = "Noetix <hello@noetixhub.com>"
+    email_reply_to: str | None = "support@noetixhub.com"
 
     # Cloudflare R2 (S3-compatible) for optional cloud PDF sync across devices.
     # Disabled cleanly when credentials are unset (PDFs stay local-only in IndexedDB).
