@@ -139,10 +139,13 @@ Backend env (`apps/backend/.env.example`): `PAYMENTS_PROVIDER`, `PAYMENTS_PROVID
 2. One product with four **renewal** variants (Starter $3, Pro $7, Max $15, Ultimate $20; 30-day
    period; USD); note each `plan_…` id.
 3. Turn on **Accept local currency payments** (adaptive pricing) on the checkout link settings.
-4. Create an API key with checkout configuration create and membership read permissions.
+4. Create an API key with checkout configuration create, membership read **and `membership:cancel`** permissions.
+   Without `membership:cancel` every upgrade webhook answers 500 (the buyer stays on the old plan and keeps
+   both memberships) and deleting a paid account fails. Seen on the sandbox key on 2026-11-29.
 5. Add a webhook to `https://<api host>/api/v1/billing/webhooks/whop` for `membership.activated`,
    `membership.updated`, `payment.succeeded`, `payment.failed`. Copy the `ws_…` secret (shown once).
-6. Local development: Whop rejects `localhost`; use a tunnel (ngrok, Cloudflare Tunnel).
+6. Local development: Whop rejects `localhost` webhooks; use a tunnel (ngrok, Cloudflare Tunnel). It also
+   rejects a non-https checkout `redirect_url`, so the API leaves it out when the website is on http.
 
 ## Known gaps to verify against a real sandbox delivery
 

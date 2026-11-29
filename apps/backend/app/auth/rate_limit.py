@@ -5,7 +5,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, Request
-from sqlalchemy import case, or_, update
+from sqlalchemy import case, delete, or_, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.auth.security import session_hash
@@ -193,12 +193,19 @@ async def limit_guest_ai(request: Request, route: str) -> str:
 
 async def refund_guest_ai(bucket: str) -> None:
     """Give back a use the model produced nothing for: a failure must not cost the free try."""
+    key = session_hash(bucket)
     async with get_system_session() as session:
-        await session.execute(
-            update(AuthRateLimit)
-            .where(AuthRateLimit.bucket_hash == session_hash(bucket), AuthRateLimit.request_count > 0)
-            .values(request_count=AuthRateLimit.request_count - 1)
+        # A row cannot hold zero (ck_auth_rate_limits_positive_count): giving back the last use
+        # removes it. The delete locks the row, so a concurrent hit lands before or after both.
+        removed = await session.execute(
+            delete(AuthRateLimit).where(AuthRateLimit.bucket_hash == key, AuthRateLimit.request_count <= 1)
         )
+        if not removed.rowcount:
+            await session.execute(
+                update(AuthRateLimit)
+                .where(AuthRateLimit.bucket_hash == key, AuthRateLimit.request_count > 1)
+                .values(request_count=AuthRateLimit.request_count - 1)
+            )
 
 
 async def limit_user_questions(user_id) -> None:

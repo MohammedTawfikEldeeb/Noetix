@@ -20,7 +20,7 @@ from app.services.content_store import transcript_for_content
 from app.services.pdf_documents import pdf_for_content, split_pages
 from app.services.pdf_retrieval import is_small_talk, retrieval_query, retrieve_pdf_passages
 from app.services.pdf_summaries import paged_text
-from app.services.language import output_language_instruction
+from app.services.language import chat_language_instruction
 from app.services.llm.base import LLMProviderError
 from app.services.llm.budget import chars_for_tokens, context_budget, estimate_tokens, truncate_to_tokens
 from app.services.retrieval import (
@@ -122,7 +122,12 @@ def _build_chat_messages(
     user_body: str,
     saved_summary: str | None,
 ) -> list[dict[str, str]]:
-    lang_inst = output_language_instruction(output_language, source_kind=source_kind)  # type: ignore[arg-type]
+    # The source decides only when the question is too short to tell; the saved overview stands
+    # in when this turn carries no passages (small talk about a long PDF).
+    lang_inst = chat_language_instruction(
+        output_language, user_body, source_kind=source_kind, source_text=selection.text or saved_summary or "",
+        earlier_questions=tuple(turn["content"] for turn in history_messages if turn["role"] == "user"),
+    )
     if not selection.truncated:
         system_content = f"{page_prompt}{lang_inst}\n\nSource title: {title}\n{source_label}:\n{selection.text}"
         messages: list[dict[str, str]] = [{"role": "system", "content": system_content}]
@@ -132,7 +137,7 @@ def _build_chat_messages(
 
     # Long source: keep the system prompt prefix static across turns so provider-side prompt
     # caching still applies, and attach the per-question retrieved passages to the user turn.
-    system_content = f"{page_prompt}{lang_inst}\n\nSource title: {title}"
+    system_content = f"{page_prompt}\n\nSource title: {title}"
     if saved_summary:
         overview = truncate_to_tokens(saved_summary.strip(), SAVED_SUMMARY_TOKENS)
         if overview:
@@ -142,6 +147,7 @@ def _build_chat_messages(
         f"{source_label} (long source: only the passages most relevant to this question are included; "
         f"[…] marks omitted parts):\n{selection.text}\n\nUser question:\n{user_body}"
     ) if selection.text else user_body
+    user_content += f"\n\n({lang_inst.strip()})"
     messages = [{"role": "system", "content": system_content}]
     messages.extend(history_messages)
     messages.append({"role": "user", "content": user_content})

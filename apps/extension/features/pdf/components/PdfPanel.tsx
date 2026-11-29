@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, BookOpen, Check, Download, FileText, FileUp, FolderOpen, Highlighter, LockKeyhole, MessageCircle, Plus, RefreshCw, Send, Settings2, Sparkles, StickyNote, WandSparkles, Trash2, Quote, X } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
+import { UploadPdfButton } from '../../../shared/components/UploadPdfButton';
 import { openSignIn } from '../../auth/services/web-app';
 import { signInRequiredError } from '../../auth/guest/guest-limits';
+import { readGuestPdfSummary, saveGuestPdfSummary } from '../services/guest-pdf-summary.store';
 import { streamGuestChat, streamGuestWebpageSummary } from '../../auth/guest/guest.api';
 import { ChatMessageRow, ChatThinkingRow } from '../../chat/components/ChatMessage';
 import { ChatStarterList, PAGE_STARTERS } from '../../chat/components/ChatStarters';
@@ -142,7 +144,13 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
       const extracted = await extractPdf(page.url, (done, total) => setReading({ done, total }));
       setLocal(extracted);
       setReading(null);
-      if (!session) return;
+      if (!session) {
+        // The guest's one free summary comes back with the file.
+        const kept = await readGuestPdfSummary(extracted.fileSha256).catch(() => null);
+        if (kept?.summary) { setSummary(kept.summary); setSummaryLanguage('auto'); }
+        if (kept?.selectionSummaries) setSelectionSummaries(kept.selectionSummaries);
+        return;
+      }
       setStatus('Saving to your library…');
       // Same bytes mean the same text, so a PDF already in the library is never re-uploaded.
       const saved = await getPdf(apiBase, extracted.fileSha256) ?? await savePdf(apiBase, {
@@ -279,6 +287,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
         ? await streamWebpageSummary(apiBase, { contentId: data.id, selectionText: selection, summaryType, forceRegenerate: false, userId: session.user.id }, onDelta)
         : await streamGuestWebpageSummary(apiBase, { title, url: isLocalFile ? '' : viewerUrl, text: selection, selectionText: selection, summaryType }, onDelta);
       setSelectionSummaries((rows) => rows.map((row) => (row.id === pendingId ? { ...row, id: `saved-${Date.now()}`, text: result } : row)));
+      if (!session && local) await saveGuestPdfSummary(local.fileSha256, { selection: { id: `local-summary-${Date.now()}`, selected_text: selection, text: result } }).catch(() => undefined);
     } catch (error) {
       setSelectionSummaries((rows) => rows.filter((row) => row.id !== pendingId));
       setStatus(errorMessage(error, 'Could not summarize this text.')); setAiError(error);
@@ -344,6 +353,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
         ? await streamPdfSummary(apiBase, { contentId: data.id, summaryType, forceRegenerate: force, userId: session.user.id }, { onDelta, onStage: setSummaryStage })
         : await streamGuestWebpageSummary(apiBase, { title, url: isLocalFile ? '' : viewerUrl, text: pagedText(local.pages).slice(0, GUEST_MAX_CHARS), summaryType }, onDelta);
       setSummary(result); setSummaryLanguage(outputLanguage);
+      if (!session) await saveGuestPdfSummary(local.fileSha256, { summary: result }).catch(() => undefined);
       if (data) setData({ ...data, summary: { id: data.summary?.id ?? `saved-${Date.now()}`, text: result, output_language: outputLanguage === 'auto' ? null : outputLanguage } });
     } catch (error) {
       setStatus(errorMessage(error, 'Could not summarize this PDF.')); setAiError(error);
@@ -437,7 +447,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
 
   return <PageJumpContext.Provider value={jumpToPage}>
     <main className="shell webpage-shell pdf-shell">
-      <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Upload PDF" aria-label="Upload PDF" onClick={() => void openReaderHome(true)}><FileUp size={17}/></button><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save PDFs'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
+      <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save PDFs'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
       <SourceHeader origin={origin} title={title}>
         <p>{statusLine}</p>
         {indexStatus === 'indexing' && <span className="pdf-index-pill indexing"><i className="button-spinner"/>Indexing for deep Q&amp;A…</span>}

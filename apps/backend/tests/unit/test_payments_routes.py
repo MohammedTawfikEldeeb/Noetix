@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.auth.security import AuthenticatedUser, get_current_user
+from app.config.settings import settings
 from app.db.models import Subscription
 from app.main import app
 from tests.billing_factories import catalog as make_catalog, plan
@@ -39,6 +40,13 @@ CATALOG = make_catalog(
         "nomap": plan("nomap", 3, price_usd=9),
     },
 )
+
+
+@pytest.fixture(autouse=True)
+def _https_website(monkeypatch):
+    # As in production. Without it these tests would depend on the developer's .env file, and
+    # an http website has no redirect_url (Whop refuses one).
+    monkeypatch.setattr(settings, "web_app_base_url", "https://noetixhub.com")
 
 
 class FakeDb:

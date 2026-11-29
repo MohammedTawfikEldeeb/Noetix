@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Sparkles, Search, Download, FileText, FileUp, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, WandSparkles, Settings2, Send, LockKeyhole, Check, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
+import { UploadPdfButton } from '../../../shared/components/UploadPdfButton';
 import { configuredApiBase, ensureOriginPermission, getApiBase, hasOriginPermission } from '../../auth/services/auth.service';
 import { openSignIn } from '../../auth/services/web-app';
 import { signInRequiredError, spendGuestUse } from '../../auth/guest/guest-limits';
@@ -35,7 +36,7 @@ import { openReaderHome, readerUrl } from '../../pdf/reader/reader-bridge';
 import { saveLocalPdf } from '../../pdf/services/local-pdf.store';
 import { showableVideoSummary, cacheVideoSummary, cacheVideoTranscript, cacheYoutubeContent, videoResourceKey } from '../cache/video-cache';
 import { latestConversation } from '../../content/cache/content-cache.selectors';
-import { clearPendingGuestResult, guestResultVideoId, readGuestVideo, saveGuestNotes, saveGuestSummary, saveGuestVideo } from '../guest/guest-video.store';
+import { clearPendingGuestResult, guestResultVideoId, readGuestVideo, savedGuestSummary, saveGuestNotes, saveGuestSummary, saveGuestVideo } from '../guest/guest-video.store';
 import { normalizePanelAction, subscribePendingSources } from '../services/panel-actions';
 import { readCurrentVideoTime, seekVideo } from '../services/youtube-player.client';
 import type { PanelTab } from '../types/video.types';
@@ -687,6 +688,15 @@ export function VideoPanel({ session }: { session: Session | null }) {
     // Guests get one summary of their free video; regenerating needs an account (the API refuses it too).
     if (forceRegenerate && !session) { void openSignIn(); return; }
     summaryInFlight.current = true;
+    if (!session) {
+      // Reopening the free video shows the saved summary; it never asks for another one.
+      const saved = await savedGuestSummary(youtubeVideoId(page.url)).catch(() => null);
+      if (saved) {
+        setSummary(saved); setSummaryError(''); setSummaryCause(null);
+        summaryInFlight.current = false;
+        return;
+      }
+    }
     // A failed attempt must not take away the summary that was already there.
     const previous = { text: summary, language: summaryLanguage };
     setSummaryLanguage(outputLanguage);
@@ -1035,7 +1045,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
     {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => undefined}/>}
   </main>;
   if (page?.type === 'unsupported') return <main className="shell webpage-shell">
-    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Upload PDF" aria-label="Upload PDF" onClick={() => void openReaderHome(false)}><FileUp size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
+    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(false)}/><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
     <section className="content-view webpage-content">
       <StartState
         title={<>Open a page, video, or <mark>PDF</mark></>}
@@ -1047,7 +1057,7 @@ export function VideoPanel({ session }: { session: Session | null }) {
     {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => undefined}/>}
   </main>;
   return <main className="shell webpage-shell">
-    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><button className="icon-button" title="Upload PDF" aria-label="Upload PDF" onClick={() => void openReaderHome(true)}><FileUp size={17}/></button><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
+    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save and export'} onClick={() => { if (session) { setSettingsOpen(true); return; } void openSignIn(); }}>{session ? (session.user.email?.[0]?.toUpperCase() || 'N') : <LockKeyhole size={16}/>}</button></div></header>
     <SourceHeader
       origin={transcript.length ? `YouTube · ${formatTimestamp(transcript[transcript.length - 1]!.start_seconds)}` : 'YouTube'}
       title={page ? displayVideoTitle(page.title) : 'Open a YouTube video'}

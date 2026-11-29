@@ -81,16 +81,17 @@ class WhopProvider:
             raise PaymentError("plan_not_purchasable", "This plan cannot be purchased online.", 400)
         # The buyer is identified by metadata set here, on the server. Client-supplied metadata
         # could be edited by anyone, so the browser only ever receives the resulting URL.
-        body = await self._request(
-            "POST",
-            "/checkout_configurations",
-            json={
-                "account_id": self.account_id,
-                "variant_id": variant_id,
-                "metadata": {"noetix_user_id": str(request.user_id), "noetix_plan_id": request.plan_id},
-                "redirect_url": request.success_url,
-            },
-        )
+        payload: dict[str, Any] = {
+            "account_id": self.account_id,
+            "variant_id": variant_id,
+            "metadata": {"noetix_user_id": str(request.user_id), "noetix_plan_id": request.plan_id},
+        }
+        # Whop refuses the whole checkout (400) for a non-https redirect, which is what local
+        # development has (http://localhost). Without it the buyer stays on Whop's own
+        # confirmation page; production always has https (production_config_problems).
+        if request.success_url.startswith("https://"):
+            payload["redirect_url"] = request.success_url
+        body = await self._request("POST", "/checkout_configurations", json=payload)
         url = body.get("purchase_url")
         if not isinstance(url, str) or not url.startswith("https://"):
             raise PaymentError("payment_provider_error", "The payment provider returned no checkout link.", 502)

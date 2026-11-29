@@ -142,6 +142,11 @@ def stale_reason(sub: Subscription | None, resolved: ResolvedEvent) -> str | Non
             if other_membership:
                 return "Event is about a membership that an early renewal replaced."
             return "Event is older than the stored billing period."
+        # A late or replayed activation of a subscription that has since ended (refunded,
+        # expired) carries the same period; coming back for real starts a new one.
+        if (sub.status == "expired" and not other_membership and event.period_start
+                and event.period_start <= sub.current_period_start):
+            return "Event is about a period that has already ended."
         return None
     if other_membership:
         return "Event is about a membership that is no longer the current one."

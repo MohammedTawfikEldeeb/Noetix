@@ -158,7 +158,10 @@ def test_small_talk_on_a_large_pdf_skips_retrieval(monkeypatch, client):
     monkeypatch.setattr(chat_routes, "retrieve_pdf_passages", must_not_retrieve)
     response = client.post(f"/api/v1/chat/{CONTENT_ID}/messages", json={"body": "thanks!"})
     assert response.status_code == 200
-    assert llm.streamed[0][-1] == {"role": "user", "content": "thanks!"}
+    # No passages are retrieved for small talk: the turn is the message plus the language rule.
+    last = llm.streamed[0][-1]
+    assert last["role"] == "user" and last["content"].startswith("thanks!\n\n(Reply in the language")
+    assert "[Page" not in last["content"]
 
 
 def test_small_pdf_chat_reads_the_whole_text_with_page_marks(monkeypatch, client):

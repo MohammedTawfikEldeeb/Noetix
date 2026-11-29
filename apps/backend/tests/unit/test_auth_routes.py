@@ -100,7 +100,7 @@ def test_guest_summary_stream_does_not_require_login(monkeypatch):
 
         return UnmeteredLLM()
 
-    async def stream_summary(request, _output_language=None, llm=None):
+    async def stream_summary(request, _output_language=None, llm=None, **_extra):
         summarised.extend(segment.text for segment in request.transcript)
         yield "Guest summary"
 

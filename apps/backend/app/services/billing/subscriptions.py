@@ -108,7 +108,10 @@ async def apply_event(
         sub.cancel_at_period_end = event.cancel_at_period_end
         sub.provider = event.provider or sub.provider
         sub.provider_subscription_id = event.provider_subscription_id or sub.provider_subscription_id
-    elif sub is not None:
+    elif sub is not None and (sub.status != "expired" or event.type is EventType.EXPIRED):
+        # An ended subscription stays ended: "cancelled" and "past_due" both keep access until
+        # the period ends, so a late one would hand a refunded plan back. Only a plan change
+        # (a new payment) revives it.
         if event.type is EventType.CANCELLED:
             sub.status = "cancelled"
             sub.cancel_at_period_end = True

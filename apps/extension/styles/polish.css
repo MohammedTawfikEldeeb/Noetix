@@ -7,6 +7,15 @@ body{background:radial-gradient(110% 32% at 50% -12%,#e8edff9c,transparent 75%),
 .topbar-context{border:1px solid #e5e2dd;background:linear-gradient(135deg,#eaf0ff,#f0ede8);color:#38445f}
 .topbar .icon-button,.profile-button{transition:background-color .18s ease,color .18s ease,border-color .18s ease,transform .18s ease}
 .topbar .icon-button:hover,.profile-button:hover{transform:translateY(-1px);border-color:#d7e0f5;background:#edf2ff;color:#1649bd}
+.upload-pdf-trigger{display:inline-flex;align-items:center;gap:7px;padding:0;border:0;background:transparent;cursor:pointer;font:inherit}
+.upload-pdf-trigger:focus-visible{outline:2px solid #2458d3;outline-offset:2px;border-radius:8px}
+.upload-pdf-sign{position:relative;display:inline-flex;align-items:center;height:24px;padding:0 8px;border:1px solid #cddbf8;border-radius:7px;background:linear-gradient(135deg,#f4f7ff,#e9f0ff);color:#1649bd;font-size:10px;font-weight:600;letter-spacing:-.01em;line-height:1;white-space:nowrap;box-shadow:0 1px 4px #1649bd14;transition:background-color .18s ease,border-color .18s ease,color .18s ease,transform .18s ease,box-shadow .18s ease}
+.upload-pdf-sign::after{content:"";position:absolute;top:50%;right:-4px;width:6px;height:6px;border-top:1px solid #cddbf8;border-right:1px solid #cddbf8;background:#eaf0ff;transform:translateY(-50%) rotate(45deg);transition:background-color .18s ease,border-color .18s ease}
+.upload-pdf-icon{width:32px;height:32px;display:grid;place-items:center;border:1px solid transparent;border-radius:8px;color:#4c4e48;transition:background-color .18s ease,color .18s ease,border-color .18s ease,transform .18s ease}
+.upload-pdf-trigger:hover .upload-pdf-sign{transform:translateY(-1px);border-color:#b7ccf7;background:#e3ecff;box-shadow:0 3px 8px #1649bd1f}
+.upload-pdf-trigger:hover .upload-pdf-sign::after{border-color:#b7ccf7;background:#e3ecff}
+.upload-pdf-trigger:hover .upload-pdf-icon{transform:translateY(-1px);border-color:#d7e0f5;background:#edf2ff;color:#1649bd}
+@media (max-width:330px){.upload-pdf-sign{display:none}}
 .tabs{background:linear-gradient(110deg,#f0ede8,#f5f2ed);border:1px solid #efede7}
 .tab{transition:color .18s ease,background-color .18s ease,box-shadow .18s ease,transform .18s ease}
 .tab:hover:not(.active){background:#ffffff88;color:#303d5a}

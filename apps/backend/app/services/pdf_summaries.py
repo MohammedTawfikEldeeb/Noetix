@@ -20,6 +20,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 from dataclasses import dataclass
 
+from app.services.language_detect import detect_language
 from app.services.llm.base import LLMClient
 from app.services.llm.budget import estimate_tokens, truncate_to_tokens
 from app.services.pdf_documents import OutlineEntry, page_label
@@ -65,8 +66,8 @@ def paged_text(pages: list[str], start: int = 1, end: int | None = None) -> str:
     return "\n\n".join(f"[Page {number}]\n{pages[number - 1]}" for number in range(start, end + 1) if pages[number - 1].strip())
 
 
-def pdf_system_prompt(summary_type: str, output_language: str | None) -> str:
-    return _webpage_system_prompt(summary_type, output_language) + PDF_ADDENDUM
+def pdf_system_prompt(summary_type: str, output_language: str | None, source_language: str | None = None) -> str:
+    return _webpage_system_prompt(summary_type, output_language, source_language=source_language) + PDF_ADDENDUM
 
 
 def _sections(pages: list[str], outline: list[OutlineEntry]) -> list[tuple[str | None, int, int]]:
@@ -177,7 +178,7 @@ async def stream_pdf_summary(
     on_stage: Callable[[str], None] | None = None,
 ) -> AsyncIterator[str]:
     """Stream a summary of the whole PDF. `on_part_notes(index, label, notes)` reports new map notes."""
-    system = pdf_system_prompt(summary_type, output_language)
+    system = pdf_system_prompt(summary_type, output_language, detect_language("\n".join(pages)))
     limit = webpage_limit_for(llm)
 
     if fits_single_pass(pages, llm):

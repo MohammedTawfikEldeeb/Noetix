@@ -162,7 +162,7 @@ pound ones (`whop` or `paymob`), `PAYMENTS_PROVIDER` is the default. Today all t
 | Variable | Development (sandbox) | Production (live) |
 |---|---|---|
 | `WHOP_API_BASE` | `https://sandbox-api.whop.com/api/v1` | `https://api.whop.com/api/v1` |
-| `WHOP_API_KEY` | Sandbox dashboard → **Developer → API keys** → company API key | Same page on the live dashboard |
+| `WHOP_API_KEY` | Sandbox dashboard → **Developer → API keys** → company API key. It must be allowed to create checkout configurations, read memberships **and cancel memberships (`membership:cancel`)**; without the last, upgrades and paid account deletion fail. | Same page on the live dashboard |
 | `WHOP_ACCOUNT_ID` | `biz_…` of the sandbox business (dashboard URL / settings) | `biz_…` of the live business |
 | `WHOP_PLAN_VARIANTS` | JSON: Noetix plan id → Whop `plan_…` id, e.g. `{"starter":"plan_…","pro":"plan_…","ultimate":"plan_…"}`. Plan ids are in `app/services/billing/catalog.json`. Copy each Whop plan id from **Products → the plan → ID**. Keep the plans **Hidden** on Whop: a purchase made outside the Noetix checkout carries no user and activates nothing. | Same, with the live plan ids |
 | `WHOP_WEBHOOK_SECRET` | **Developer → Webhooks → Create**: URL = a public tunnel to your local API + `/api/v1/billing/webhooks/whop` (e.g. `cloudflared tunnel --url http://127.0.0.1:8000`). The `ws_…` secret is shown **once**. | URL `https://api.noetixhub.com/api/v1/billing/webhooks/whop`; copy its `ws_…` secret |

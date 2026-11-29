@@ -25,8 +25,17 @@ export function guestResultVideoId(pending: PendingGuestResult | null): string |
   return pending ? youtubeVideoId(pending.source_url) : undefined;
 }
 
+/** Saving the same video again (a transcript refresh) keeps the summary and notes made on it. */
 export async function saveGuestVideo(videoId: string, result: PendingGuestResult): Promise<void> {
-  await chromeStorage.set({ [GUEST_VIDEO_ID_KEY]: videoId, [PENDING_GUEST_RESULT_KEY]: result });
+  const { pending } = await readGuestVideo();
+  const kept = pending && guestResultVideoId(pending) === videoId ? pending : null;
+  await chromeStorage.set({ [GUEST_VIDEO_ID_KEY]: videoId, [PENDING_GUEST_RESULT_KEY]: { ...kept, ...result } });
+}
+
+/** The free summary this guest already has for the video, if any. Asking the API again would only be refused. */
+export async function savedGuestSummary(videoId: string | undefined): Promise<string | null> {
+  const { pending } = await readGuestVideo();
+  return videoId && pending?.summary && guestResultVideoId(pending) === videoId ? pending.summary : null;
 }
 
 export async function saveGuestSummary(summary: string): Promise<void> {

@@ -101,7 +101,10 @@ def runtime_database(monkeypatch):
     from app.services.billing.registry import catalog_cache
 
     # Some tests pin a plan's limits on the cached catalog; never let that reach the next test.
+    import asyncio
+
     catalog_cache.invalidate()
+    monkeypatch.setattr(catalog_cache, "_lock", asyncio.Lock())
     db_session.get_session_factory.cache_clear()
     yield
     catalog_cache.invalidate()
@@ -144,8 +147,17 @@ class TestUser:
 
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def client(monkeypatch) -> Iterator[TestClient]:
+    from app import main
     from app.main import app
+
+    async def no_warmup(**_kwargs) -> None:
+        return None
+
+    # TestClient runs the app on its own event loop. The startup warm-up would fill the catalog
+    # cache there while an async test uses it on pytest's loop, and an asyncio.Lock cannot be
+    # shared between loops (a real server has only one).
+    monkeypatch.setattr(main, "_warm_startup", no_warmup)
 
     with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client

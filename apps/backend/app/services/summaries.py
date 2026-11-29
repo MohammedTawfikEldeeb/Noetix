@@ -6,7 +6,8 @@ import logging
 import re
 
 from app.schemas.summaries import CreateSummaryRequest
-from app.services.language import output_language_instruction
+from app.services.language import output_language_instruction, source_language_name
+from app.services.language_detect import detect_language
 from app.services.llm.base import LLMClient, LLMProviderError
 from app.services.llm.budget import chars_for_tokens, context_budget, estimate_tokens, truncate_to_tokens
 from app.utils.timestamps import format_timestamp
@@ -66,6 +67,17 @@ A concise, accurate synthesis of the passage's main claim and context.
 3–6 specific bullets unpacking the reasoning, definitions, numbers, or examples in the passage, each starting with a bold label.
 
 Match the length proportionally to the passage—thorough and clear without padding. Do not mention that you are an AI."""
+
+
+# Thin material (a music video, small talk) made the model apologise instead of summarising,
+# which spent the user's one action on nothing.
+SUMMARISE_ANYTHING = (
+    "\n\nAlways summarize what the source actually contains. Never refuse, apologize, or ask for different "
+    "content because it is short, informal, repetitive or not educational (song lyrics, a music video, small "
+    "talk, a live chat). In that case say in one sentence what kind of content it is, then describe its "
+    "subject, structure and tone in your own words. Keep only the sections that apply, make the summary as "
+    "short as the material deserves, and never pad or invent to fill a section. Do not copy long passages or lyrics."
+)
 
 
 # Source budgets, in tokens (see app.services.llm.budget). Without a known context window the
@@ -255,10 +267,15 @@ async def stream_video_summary(
     *,
     llm: LLMClient,
     on_stage: Callable[[str], None] | None = None,
+    source_language: str | None = None,
 ) -> AsyncIterator[str]:
+    """`source_language` is the transcript's language code; it decides the summary's language
+    when the user has not chosen one."""
     lines = transcript_lines(request.transcript)
     transcript_text = "\n".join(lines)
     source_label = "Transcript"
+    if source_language_name(source_language) is None:
+        source_language = detect_language(" ".join(segment.text for segment in request.transcript))
     limit = single_pass_limit_for(llm)
 
     if estimate_tokens(transcript_text) > limit:
@@ -295,13 +312,13 @@ async def stream_video_summary(
             transcript_text = "\n\n".join(notes)
             source_label = "Study notes for each consecutive part of the video (timestamps are from the original transcript)"
             async for text in _stream_final_video_summary(
-                request, transcript_text, source_label, output_language, llm=llm
+                request, transcript_text, source_label, output_language, llm=llm, source_language=source_language
             ):
                 yield text
         return
 
     async for text in _stream_final_video_summary(
-        request, transcript_text, source_label, output_language, llm=llm
+        request, transcript_text, source_label, output_language, llm=llm, source_language=source_language
     ):
         yield text
 
@@ -313,6 +330,7 @@ async def _stream_final_video_summary(
     output_language: str | None,
     *,
     llm: LLMClient,
+    source_language: str | None = None,
 ) -> AsyncIterator[str]:
     system_prompt = SYSTEM_PROMPT if request.summary_type == "detailed" else (
         "You are Noetix, an accurate video learning assistant. Use only claims supported by the transcript. Never invent names, claims, examples, chapters, or timestamps. "
@@ -320,7 +338,9 @@ async def _stream_final_video_summary(
         + SUMMARY_STYLE_INSTRUCTIONS[request.summary_type]
     )
     messages = [
-        {"role": "system", "content": system_prompt + output_language_instruction(output_language, source_kind="transcript")},
+        {"role": "system", "content": system_prompt + SUMMARISE_ANYTHING + output_language_instruction(
+            output_language, source_kind="transcript", source_language=source_language,
+        )},
         {"role": "user", "content": f"Video title: {request.video_title}\nVideo URL: {request.source_url}\n\n{source_label}:\n{transcript_text}"},
     ]
     async with aclosing(llm.stream_chat(messages)) as stream:
@@ -328,8 +348,12 @@ async def _stream_final_video_summary(
             yield text
 
 
-def _webpage_system_prompt(summary_type: str, output_language: str | None, *, selected: bool = False) -> str:
-    lang_inst = output_language_instruction(output_language, source_kind="webpage")
+def _webpage_system_prompt(
+    summary_type: str, output_language: str | None, *, selected: bool = False, source_language: str | None = None,
+) -> str:
+    lang_inst = SUMMARISE_ANYTHING + output_language_instruction(
+        output_language, source_kind="webpage", source_language=source_language,
+    )
     if selected:
         return WEBPAGE_SELECTION_PROMPT + lang_inst
     if summary_type == "detailed":
@@ -375,7 +399,9 @@ async def stream_webpage_summary_style(
         raise ValueError(problem)
 
     target = "the selected passage" if selected else "the webpage"
-    system = _webpage_system_prompt(summary_type, output_language, selected=selected)
+    system = _webpage_system_prompt(
+        summary_type, output_language, selected=selected, source_language=detect_language(source_text),
+    )
     limit = webpage_limit_for(llm)
 
     if estimate_tokens(source_text) > limit:
@@ -450,7 +476,7 @@ async def suggest_video_questions(
                 "For each question, set context to 2–6 consecutive words copied exactly from the transcript that prove the question is grounded. "
                 "Use the same spelling for names and companies as the transcript. "
                 "Good forms include ‘Who is …?’, ‘Why did …?’, and ‘What caused …?’; fill them only with verified video details. "
-                + output_language_instruction(output_language)
+                + output_language_instruction(output_language, source_language=detect_language(transcript_text))
                 + ' Return only valid JSON in this shape: {"questions":[{"question":"... ?","context":"..."}]}.'
             ),
         },

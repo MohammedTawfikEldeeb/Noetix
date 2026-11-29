@@ -476,6 +476,7 @@ async def create_summary_stream(
     content_id = None
     cached_summary_text = None
     output_language = None
+    source_language = None
     source_hash = None
     if user:
         async with get_user_session(user.id) as session:
@@ -495,6 +496,7 @@ async def create_summary_stream(
             if transcript is None or not rows:
                 raise HTTPException(status_code=409, detail="Load this video's transcript before generating a summary.")
             segments = _segments(rows)
+            source_language = transcript.language
             source_hash = transcript_source_hash(segments)
             # A summary is reused only if it was made from this exact transcript. Rows saved
             # before summaries were fingerprinted (NULL hash) are still accepted.
@@ -526,6 +528,7 @@ async def create_summary_stream(
         title = str(cached.get("title") or request.video_title)
         canonical_url = f"https://www.youtube.com/watch?v={video_id}"
         segments = _segments(cached["segments"])
+        source_language = str(cached.get("language") or "") or None
 
     summary_request = CreateSummaryRequest.model_construct(
         video_title=title,
@@ -563,6 +566,7 @@ async def create_summary_stream(
                         output_language,
                         llm=llm,
                         on_stage=on_stage,
+                        source_language=source_language,
                     ),
                     chunks,
                     initial_stage="Reading this long video in parts…",
@@ -570,7 +574,7 @@ async def create_summary_stream(
                     yield event
             else:
                 yield sse_event({"type": "stage", "message": "Preparing your video summary…"})
-                async with aclosing(stream_video_summary(summary_request, output_language, llm=llm)) as stream:
+                async with aclosing(stream_video_summary(summary_request, output_language, llm=llm, source_language=source_language)) as stream:
                     async for delta in stream:
                         chunks.append(delta)
                         yield sse_event({"type": "delta", "text": delta})

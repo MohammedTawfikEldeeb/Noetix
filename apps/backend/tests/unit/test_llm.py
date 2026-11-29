@@ -693,7 +693,7 @@ async def test_long_arabic_webpage_summarizes_via_map_reduce():
     ]
     assert chunks == ["final webpage summary"]
     assert len(llm.calls) >= 4
-    assert "page's dominant language" in llm.calls[-1][0]["content"]
+    assert "Respond entirely in Arabic." in llm.calls[-1][0]["content"]
     assert stages[-1] == "Combining notes into your summary…"
 
 
