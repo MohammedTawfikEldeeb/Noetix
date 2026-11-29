@@ -17,8 +17,9 @@ const integrations = getDefaultIntegrations({}).filter(
 let scope: Scope | null = null;
 let handlersAttached = false;
 
-/** Initialize an isolated Sentry client & scope for extension-owned surfaces (never content scripts). */
+/** Initialize an isolated Sentry client & scope in production builds only (never content scripts). */
 export function initExtensionSentry(surface: ExtensionSurface): Scope | null {
+  if (!import.meta.env.PROD) return null;
   if (scope) return scope;
   const dsn = (import.meta.env.VITE_SENTRY_DSN as string | undefined)?.trim();
   if (!dsn) return null;

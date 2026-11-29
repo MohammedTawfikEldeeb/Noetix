@@ -47,8 +47,8 @@ def _before_send(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any] 
 
 
 def init_sentry() -> None:
-    """Initialize Sentry SDK when `SENTRY_DSN` is configured."""
-    if not settings.sentry_dsn:
+    """Initialize Sentry SDK only in production when `SENTRY_DSN` is configured."""
+    if not settings.is_production or not settings.sentry_dsn:
         return
     try:
         sentry_sdk.init(

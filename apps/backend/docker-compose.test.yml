@@ -1,0 +1,24 @@
+# Local PostgreSQL for the integration tests: the same image Supabase Cloud runs (PostgreSQL 17,
+# pgvector, the auth schema, anon/authenticated roles), so RLS and migrations behave as in production.
+# Data lives in tmpfs: every `up` starts from an empty database. Never point this at real data.
+#
+#   docker compose -f docker-compose.test.yml up -d --wait
+#   uv run python scripts/test_integration.py      # migrates, then runs tests/integration
+#   docker compose -f docker-compose.test.yml down
+services:
+  db-test:
+    image: supabase/postgres:17.11.0.019
+    container_name: noetix-db-test
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "fsync=off", "-c", "full_page_writes=off"]
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:54329:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h localhost"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

@@ -27,6 +27,8 @@ function pdfjsAssetsPlugin(): Plugin {
       });
     },
     closeBundle() {
+      // Vitest runs Vite with a placeholder outDir; there is no bundle to add assets to.
+      if (process.env.VITEST) return;
       for (const folder of folders) {
         const srcDir = join(pkgDir, folder);
         const destDir = join(outDir, 'pdfjs', folder);

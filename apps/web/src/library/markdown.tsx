@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react';
+import { Children, useMemo, type ReactNode } from 'react';
+import Markdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 const INLINE_TOKEN = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|【\d{1,2}:\d{2}(?::\d{2})?】|\[\d{1,3}:\d{2}(?::\d{2})?\]|\((?:pp?|ص)\.?\s?\d{1,4}(?:\s?[–-]\s?\d{1,4})?(?:\s?[,،]\s?\d{1,4})*\))/g;
 
@@ -94,9 +96,55 @@ export function splitTableRow(line: string): string[] {
     .map((cell) => cell.trim());
 }
 
+// Timestamps and page citations are the only inline syntax Markdown does not know.
+const SOURCE_TOKEN = /(【\d{1,3}:\d{2}(?::\d{2})?】|\[\d{1,3}:\d{2}(?::\d{2})?\]|\((?:pp?|ص)\.?\s?\d{1,4}(?:\s?[–-]\s?\d{1,4})?(?:\s?[,،]\s?\d{1,4})*\)|\u2028)/g;
+/** Raw HTML is never rendered, but models put <br> inside table cells; it becomes a real break. */
+const BREAK = '\u2028';
+
+function renderSourceTokens(text: string, key: string, youtubeVideoId?: string | null, onPageJump?: (page: number) => void): ReactNode[] {
+  return text.split(SOURCE_TOKEN).filter(Boolean).map((part, index) => {
+    const partKey = `${key}-${index}`;
+    if (part === BREAK) return <br key={partKey} />;
+    if (/^[【[]\d/.test(part)) {
+      const seconds = parseTimestampSeconds(part);
+      const label = part.slice(1, -1);
+      if (seconds !== null && youtubeVideoId) {
+        return (
+          <a key={partKey} href={`https://www.youtube.com/watch?v=${encodeURIComponent(youtubeVideoId)}&t=${seconds}s`} target="_blank" rel="noreferrer" className="lib-ts-pill">
+            {label}
+          </a>
+        );
+      }
+      return <span key={partKey} className="lib-ts-pill static">{label}</span>;
+    }
+    if (/^\((?:pp?|ص)\.?\s?\d/.test(part)) {
+      const page = onPageJump ? parseCitationPage(part) : null;
+      if (page !== null && onPageJump) {
+        return <button type="button" key={partKey} className="lib-page-pill is-clickable" onClick={() => onPageJump(page)}>{part}</button>;
+      }
+      return <span key={partKey} className="lib-page-pill">{part}</span>;
+    }
+    return part;
+  });
+}
+
+/** Model output tidied so CommonMark reads it the way the model meant it. */
+export function normalizeMarkdown(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .replace(/<br\s*\/?>/gi, BREAK)
+    // "•" is not a Markdown bullet, but models use it as one.
+    .replace(/^(\s*)•\s+/gm, '$1- ');
+}
+
+const REMARK_PLUGINS = [remarkGfm];
+// Images could load trackers from anywhere; answers never need them.
+const DISALLOWED = ['img'];
+
 /**
- * Renders Markdown safely into React elements (zero raw HTML) with automatic RTL direction,
- * clickable YouTube timestamp badges, and styled PDF page citation pills.
+ * Renders model Markdown (CommonMark + GitHub tables, task lists, strikethrough) with no raw
+ * HTML, unsafe URLs stripped, automatic RTL direction, clickable YouTube timestamps and PDF
+ * page citation pills.
  */
 export function MarkdownView({
   text,
@@ -107,139 +155,34 @@ export function MarkdownView({
   youtubeVideoId?: string | null;
   onPageJump?: (page: number) => void;
 }) {
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
-  const blocks: ReactNode[] = [];
-  let index = 0;
+  const components = useMemo<Components>(() => {
+    const withTokens = (children: ReactNode, key: string): ReactNode =>
+      Children.map(children, (child, index) => (typeof child === 'string' ? renderSourceTokens(child, `${key}-${index}`, youtubeVideoId, onPageJump) : child));
+    return {
+      h1: ({ children }) => <h2 dir="auto">{withTokens(children, 'h1')}</h2>,
+      h2: ({ children }) => <h3 dir="auto">{withTokens(children, 'h2')}</h3>,
+      h3: ({ children }) => <h4 dir="auto">{withTokens(children, 'h3')}</h4>,
+      h4: ({ children }) => <h4 dir="auto">{withTokens(children, 'h4')}</h4>,
+      h5: ({ children }) => <h4 dir="auto">{withTokens(children, 'h5')}</h4>,
+      h6: ({ children }) => <h4 dir="auto">{withTokens(children, 'h6')}</h4>,
+      p: ({ children }) => <p dir="auto">{withTokens(children, 'p')}</p>,
+      li: ({ children }) => <li dir="auto">{withTokens(children, 'li')}</li>,
+      strong: ({ children }) => <strong>{withTokens(children, 'b')}</strong>,
+      em: ({ children }) => <em>{withTokens(children, 'i')}</em>,
+      blockquote: ({ children }) => <blockquote dir="auto">{children}</blockquote>,
+      pre: ({ children }) => <pre className="lib-code-block" dir="ltr">{children}</pre>,
+      a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer" className="lib-inline-link">{children}</a>,
+      table: ({ children }) => <div className="lib-table-wrap"><table className="lib-table">{children}</table></div>,
+      th: ({ children, style }) => <th dir="auto" style={style}>{withTokens(children, 'th')}</th>,
+      td: ({ children, style }) => <td dir="auto" style={style}>{withTokens(children, 'td')}</td>,
+    };
+  }, [youtubeVideoId, onPageJump]);
 
-  while (index < lines.length) {
-    const line = lines[index]!;
-    if (!line.trim()) {
-      index += 1;
-      continue;
-    }
-
-    if (line.trim().startsWith('```')) {
-      const codeLines: string[] = [];
-      index += 1;
-      while (index < lines.length && !lines[index]!.trim().startsWith('```')) {
-        codeLines.push(lines[index]!);
-        index += 1;
-      }
-      index += 1;
-      blocks.push(
-        <pre key={`code-${index}`} className="lib-code-block">
-          <code>{codeLines.join('\n')}</code>
-        </pre>,
-      );
-      continue;
-    }
-
-    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
-    if (headingMatch) {
-      const level = headingMatch[1]!.length;
-      const content = renderInline(headingMatch[2]!.trim(), youtubeVideoId, onPageJump);
-      const Tag = level === 1 ? 'h2' : level === 2 ? 'h3' : 'h4';
-      blocks.push(<Tag key={`h-${index}`} dir="auto">{content}</Tag>);
-      index += 1;
-      continue;
-    }
-
-    if (line.includes('|') && index + 1 < lines.length && isTableSeparator(lines[index + 1]!)) {
-      const headers = splitTableRow(line);
-      index += 2;
-      const rows: string[][] = [];
-      while (index < lines.length && lines[index]!.includes('|') && lines[index]!.trim()) {
-        rows.push(splitTableRow(lines[index]!));
-        index += 1;
-      }
-      blocks.push(
-        <div key={`tbl-${index}`} className="lib-table-wrap">
-          <table className="lib-table">
-            <thead>
-              <tr>{headers.map((cell, cellIdx) => <th key={cellIdx} dir="auto">{renderInline(cell, youtubeVideoId, onPageJump)}</th>)}</tr>
-            </thead>
-            <tbody>
-              {rows.map((row, rowIdx) => (
-                <tr key={rowIdx}>
-                  {headers.map((_, cellIdx) => (
-                    <td key={cellIdx} dir="auto">{renderInline(row[cellIdx] ?? '', youtubeVideoId, onPageJump)}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>,
-      );
-      continue;
-    }
-
-    if (/^>\s?/.test(line)) {
-      const quoteLines: string[] = [];
-      while (index < lines.length && /^>\s?/.test(lines[index]!)) {
-        quoteLines.push(lines[index]!.replace(/^>\s?/, ''));
-        index += 1;
-      }
-      blocks.push(
-        <blockquote key={`q-${index}`} dir="auto">
-          {renderInline(quoteLines.join(' '), youtubeVideoId, onPageJump)}
-        </blockquote>,
-      );
-      continue;
-    }
-
-    if (/^\s*[-*•]\s+/.test(line)) {
-      const items: string[] = [];
-      while (index < lines.length && /^\s*[-*•]\s+/.test(lines[index]!)) {
-        items.push(lines[index]!.replace(/^\s*[-*•]\s+/, ''));
-        index += 1;
-      }
-      blocks.push(
-        <ul key={`ul-${index}`}>
-          {items.map((item, idx) => <li key={idx} dir="auto">{renderInline(item, youtubeVideoId, onPageJump)}</li>)}
-        </ul>,
-      );
-      continue;
-    }
-
-    if (/^\s*\d+[.)]\s+/.test(line)) {
-      const items: string[] = [];
-      while (index < lines.length && /^\s*\d+[.)]\s+/.test(lines[index]!)) {
-        items.push(lines[index]!.replace(/^\s*\d+[.)]\s+/, ''));
-        index += 1;
-      }
-      blocks.push(
-        <ol key={`ol-${index}`}>
-          {items.map((item, idx) => <li key={idx} dir="auto">{renderInline(item, youtubeVideoId, onPageJump)}</li>)}
-        </ol>,
-      );
-      continue;
-    }
-
-    if (/^\s*---+\s*$/.test(line)) {
-      blocks.push(<hr key={`hr-${index}`} />);
-      index += 1;
-      continue;
-    }
-
-    const paraLines: string[] = [];
-    while (
-      index < lines.length
-      && lines[index]!.trim()
-      && !lines[index]!.trim().startsWith('```')
-      && !/^(#{1,4})\s+/.test(lines[index]!)
-      && !/^>\s?/.test(lines[index]!)
-      && !/^\s*[-*•]\s+/.test(lines[index]!)
-      && !/^\s*\d+[.)]\s+/.test(lines[index]!)
-    ) {
-      paraLines.push(lines[index]!);
-      index += 1;
-    }
-    blocks.push(
-      <p key={`p-${index}`} dir="auto">
-        {renderInline(paraLines.join(' '), youtubeVideoId, onPageJump)}
-      </p>,
-    );
-  }
-
-  return <div className="lib-markdown">{blocks}</div>;
+  return (
+    <div className="lib-markdown">
+      <Markdown remarkPlugins={REMARK_PLUGINS} components={components} disallowedElements={DISALLOWED} unwrapDisallowed skipHtml>
+        {normalizeMarkdown(text)}
+      </Markdown>
+    </div>
+  );
 }

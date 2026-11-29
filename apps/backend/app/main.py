@@ -6,8 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.auth.security import warm_jwks
-from app.config.settings import settings
+from app.config.settings import production_config_problems, settings
 from app.db.session import dispose_engine, get_system_session
+from app.observability.logging import RequestIdMiddleware, configure_logging
 from app.observability.sentry import init_sentry
 from app.routes import api_router
 from app.services.analytics import init_analytics, shutdown_analytics
@@ -48,6 +49,9 @@ async def _warm_startup(warm_db: bool) -> None:
 async def lifespan(_: FastAPI):
     init_analytics()
     if settings.is_production:
+        problems = production_config_problems(settings)
+        if problems:
+            raise RuntimeError("Production configuration is incomplete: " + "; ".join(problems) + ".")
         # Fail the deploy rather than serve unlimited quotas from an unseeded catalog.
         await _require_seeded_catalog()
     run_jobs = settings.run_maintenance_jobs if settings.run_maintenance_jobs is not None else settings.is_production
@@ -63,10 +67,12 @@ async def lifespan(_: FastAPI):
     await dispose_engine()
 
 
+configure_logging()
 init_sentry()
 docs = {} if not settings.is_production else {"docs_url": None, "redoc_url": None, "openapi_url": None}
 app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan, **docs)
 # Added before CORS so CORS stays outermost and a 413 still carries CORS headers.
+app.add_middleware(RequestIdMiddleware)
 app.add_middleware(BodySizeLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,

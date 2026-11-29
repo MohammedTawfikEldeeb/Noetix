@@ -1,15 +1,32 @@
+import os
+import re
+from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _EXTENSION_ORIGIN = r"chrome-extension://[a-p]{32}"
 _DEV_ORIGINS = r"http://localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?"
-_PROD_ORIGINS = r"https://noetix\.app"
+_PROD_ORIGINS = r"https://(www\.)?noetixhub\.com"
+
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+
+
+def env_file_for(mode: str | None = None) -> Path:
+    """The one file a mode reads: apps/backend/.env.development or .env.production.
+
+    The mode comes from NOETIX_ENV in the process environment (default development). Only that
+    file is read, so production can never inherit a development value. Real environment
+    variables always win over the file, which is how a hosting platform configures production.
+    """
+    return BACKEND_DIR / f".env.{mode or os.environ.get('NOETIX_ENV') or 'development'}"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=env_file_for(), env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "Noetix API"
     app_version: str = "0.1.0"
@@ -60,7 +77,7 @@ class Settings(BaseSettings):
     paymob_hmac_secret: str | None = None
     paymob_integration_ids: list[int] = []
     paymob_pass_days: int = Field(default=30, ge=1, le=366)
-    web_app_base_url: str = "https://noetix.app"
+    web_app_base_url: str = "https://noetixhub.com"
     # How many reverse proxies (load balancer, CDN) sit in front of the API and append to
     # X-Forwarded-For. 0 trusts only the socket address; never set it higher than the real
     # number of proxies, or clients can forge their IP and dodge per-IP limits.
@@ -105,6 +122,62 @@ class Settings(BaseSettings):
             return self.cors_origin_regex
         origins = [_EXTENSION_ORIGIN, _PROD_ORIGINS] if self.is_production else [_EXTENSION_ORIGIN, _DEV_ORIGINS, _PROD_ORIGINS]
         return f"^({'|'.join(origins)})$"
+
+
+def _is_public_https(url: str | None) -> bool:
+    if not url:
+        return False
+    parts = urlsplit(url)
+    return parts.scheme == "https" and parts.hostname not in {None, "localhost", "127.0.0.1", "::1"}
+
+
+def production_config_problems(config: Settings) -> list[str]:
+    """Settings that would let a production deploy boot and then fail on real users.
+
+    Checked once at startup in production, so a missing secret or a leftover development value
+    fails the deploy with every problem listed, instead of surfacing as 500s, refused webhooks
+    or CORS errors after launch.
+    """
+    problems: list[str] = []
+
+    def require(name: str, value: object) -> None:
+        if not value:
+            problems.append(f"{name.upper()} is not set")
+
+    require("database_url", config.database_url)
+    require("supabase_url", config.supabase_url)
+    require("supabase_publishable_key", config.supabase_publishable_key)
+    require("supabase_secret_key", config.supabase_secret_key)
+    require("auth_session_hash_secret", config.auth_session_hash_secret)
+    require("sovereigneg_api_key", config.sovereigneg_api_key)
+
+    if not _is_public_https(config.web_app_base_url):
+        problems.append(f"WEB_APP_BASE_URL must be the public https site, not {config.web_app_base_url!r}")
+    else:
+        web_origin = "{0.scheme}://{0.netloc}".format(urlsplit(config.web_app_base_url))
+        if not re.fullmatch(config.cors_origins, web_origin):
+            problems.append(f"CORS does not allow the website origin {web_origin}; set CORS_ORIGIN_REGEX")
+
+    providers = {config.payments_provider, config.payments_provider_usd, config.payments_provider_egp}
+    if "whop" in providers:
+        require("whop_api_key", config.whop_api_key)
+        require("whop_webhook_secret", config.whop_webhook_secret)
+        if "sandbox" in config.whop_api_base:
+            problems.append(f"WHOP_API_BASE points at the sandbox ({config.whop_api_base})")
+    if "paymob" in providers:
+        require("paymob_secret_key", config.paymob_secret_key)
+        require("paymob_hmac_secret", config.paymob_hmac_secret)
+        require("paymob_integration_ids", config.paymob_integration_ids)
+        if not _is_public_https(config.api_public_base_url):
+            problems.append("API_PUBLIC_BASE_URL must be the public https API (Paymob calls back to it)")
+
+    if config.notion_client_id:
+        require("notion_client_secret", config.notion_client_secret)
+        require("notion_token_encryption_key", config.notion_token_encryption_key)
+        if not _is_public_https(config.notion_redirect_uri):
+            problems.append(f"NOTION_REDIRECT_URI must be a public https URL, not {config.notion_redirect_uri!r}")
+
+    return problems
 
 
 settings = Settings()

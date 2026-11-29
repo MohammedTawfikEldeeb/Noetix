@@ -19,7 +19,7 @@ from app.services.transcripts import (
     load_youtube_transcript,
     normalize_language_code,
 )
-from app.utils.sse import sse_event
+from app.utils.sse import guarded_stream, sse_event
 
 router = APIRouter(prefix="/transcripts", tags=["transcripts"])
 
@@ -195,4 +195,4 @@ async def get_youtube_transcript_stream(
             result["content_id"] = str(content_id)
         yield sse_event({"type": "result", "data": result})
 
-    return StreamingResponse(fetch_and_stream_events(), media_type="text/event-stream", headers=SSE_HEADERS)
+    return StreamingResponse(guarded_stream(fetch_and_stream_events()), media_type="text/event-stream", headers=SSE_HEADERS)

@@ -49,14 +49,15 @@ export default defineBackground(() => {
   const guestPages = new GuestPageStore();
 
   const allowedOrigins = new Set(
-    ((import.meta.env.VITE_NOETIX_WEB_ORIGINS as string | undefined) || 'http://localhost:5173,http://127.0.0.1:5173,https://noetix.app')
+    ((import.meta.env.VITE_NOETIX_WEB_ORIGINS as string | undefined) || (import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || '')
       .split(',').map((value) => value.trim()).filter(Boolean).map((value) => new URL(value).origin),
   );
 
   const isNoetixWebApp = (rawUrl?: string): boolean => {
     try {
       const url = new URL(rawUrl || '');
-      return allowedOrigins.has(url.origin) || url.hostname === 'noetix.app' || url.hostname === 'www.noetix.app';
+      // Only the configured website origins (.env.development / .env.production) are trusted.
+      return allowedOrigins.has(url.origin);
     } catch {
       return false;
     }

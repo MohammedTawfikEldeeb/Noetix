@@ -1,3 +1,10 @@
+import os
+
+# Settings read apps/backend/.env at import time. Blank the third-party keys first so a test run
+# never sends real Sentry events, PostHog captures or Resend emails (env vars beat .env).
+for _key in ("SENTRY_DSN", "POSTHOG_API_KEY", "RESEND_API_KEY"):
+    os.environ[_key] = ""
+
 import pytest
 
 
@@ -14,7 +21,3 @@ def _guest_trial_open(monkeypatch, request):
 
     monkeypatch.setattr("app.routes.summaries.require_guest_video", allow)
     monkeypatch.setattr("app.routes.transcripts.claim_guest_video", allow)
-
-
-def pytest_configure(config):
-    config.addinivalue_line("markers", "guest_trial: run the real guest one-video trial checks")

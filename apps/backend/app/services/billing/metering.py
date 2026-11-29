@@ -38,6 +38,7 @@ from app.services.billing.registry import (
 )
 from app.services.llm.base import DEFAULT_TEMPERATURE, TokenUsage
 from app.services.llm.factory import get_llm_provider
+from app.utils.sse import guarded_stream
 
 logger = logging.getLogger("noetix.billing")
 
@@ -392,9 +393,8 @@ class ReleaseIfUnstarted:
     def wrap(self, events: AsyncIterator[str]) -> AsyncIterator[str]:
         async def run() -> AsyncIterator[str]:
             self.started = True
-            async with aclosing(events) as stream:
-                async for item in stream:
-                    yield item
+            async for item in guarded_stream(events):
+                yield item
 
         return run()
 

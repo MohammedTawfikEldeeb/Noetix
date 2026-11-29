@@ -258,26 +258,83 @@ def subscription_activated_email(
     greeting = _greeting(display_name)
     end_str = _format_date(period_end)
     provider_label = "Paymob" if provider == "paymob" else "Whop" if provider == "whop" else provider.title()
+    billing_mode = "30-day pass (no auto-renewal)" if provider == "paymob" else "Recurring subscription"
     subject = f"Your Noetix {plan_name} plan is active"
-    period_line = f"Your current billing period runs through {end_str}." if end_str else "Your upgraded allowances are ready to use right away."
+    period_line = f"Active through {end_str}." if end_str else "Your upgraded allowances are ready right away."
     text = (
         f"{greeting}\n\n"
-        f"Thank you for upgrading! Your Noetix {plan_name} plan is now active (billed via {provider_label}).\n"
+        f"Thank you for upgrading! Your Noetix {plan_name} plan is now active.\n\n"
+        f"Plan: Noetix {plan_name}\n"
+        f"Status: Active\n"
+        f"Payment method: {provider_label} ({billing_mode})\n"
         f"{period_line}\n\n"
+        "What's unlocked:\n"
+        "- Higher summary, transcript, and chat allowances\n"
+        "- Advanced & Deep AI models\n"
+        "- Long PDF reading & Q&A (up to 2,000 pages)\n"
+        "- Notion, Obsidian, Markdown & TXT exports\n\n"
         f"View billing & usage: {billing_url}\n\n"
         "— The Noetix Team"
     )
+    period_row = (
+        "<tr>"
+        "<td style=\"padding:8px 0;font-size:13px;color:#6c6a62;border-top:1px solid #e6e0d5;\">Active through</td>"
+        f"<td align=\"right\" style=\"padding:8px 0;font-size:13px;font-weight:600;color:#1c1c19;border-top:1px solid #e6e0d5;\">{escape(end_str)}</td>"
+        "</tr>"
+        if end_str
+        else ""
+    )
     body_html = (
         f"<p style=\"margin:0 0 12px;\">{escape(greeting)}</p>"
-        f"<p style=\"margin:0 0 12px;\">Thank you for upgrading! Your <strong>Noetix {escape(plan_name)}</strong> plan is now active "
-        f"(billed via {escape(provider_label)}).</p>"
-        f"<p style=\"margin:0;color:#6c6a62;\">{escape(period_line)}</p>"
+        f"<p style=\"margin:0 0 20px;color:#6c6a62;\">Thank you for upgrading. Your <strong>Noetix {escape(plan_name)}</strong> "
+        "plan is live and your allowances have been updated immediately.</p>"
+        # Receipt / Plan Summary Card
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
+        "style=\"background:#f6f1e6;border:1px solid #e6e0d5;border-radius:12px;margin-bottom:16px;\">"
+        "<tr><td style=\"padding:18px 20px;\">"
+        "<div style=\"font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;font-weight:600;"
+        "letter-spacing:0.06em;text-transform:uppercase;color:#1f5ff3;margin-bottom:10px;\">PLAN RECEIPT</div>"
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">"
+        "<tr>"
+        "<td style=\"padding:6px 0;font-size:13px;color:#6c6a62;\">Plan</td>"
+        f"<td align=\"right\" style=\"padding:6px 0;font-size:13px;font-weight:700;color:#1c1c19;\">Noetix {escape(plan_name)}</td>"
+        "</tr>"
+        "<tr>"
+        "<td style=\"padding:8px 0;font-size:13px;color:#6c6a62;border-top:1px solid #e6e0d5;\">Status</td>"
+        "<td align=\"right\" style=\"padding:8px 0;border-top:1px solid #e6e0d5;\">"
+        "<span style=\"display:inline-block;background:#b5ebcb;color:#1c1c19;font-family:'JetBrains Mono',ui-monospace,monospace;"
+        "font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;\">Active</span>"
+        "</td>"
+        "</tr>"
+        "<tr>"
+        "<td style=\"padding:8px 0;font-size:13px;color:#6c6a62;border-top:1px solid #e6e0d5;\">Billed via</td>"
+        f"<td align=\"right\" style=\"padding:8px 0;font-size:13px;font-weight:600;color:#1c1c19;border-top:1px solid #e6e0d5;\">{escape(provider_label)} &middot; {escape(billing_mode)}</td>"
+        "</tr>"
+        f"{period_row}"
+        "</table>"
+        "</td></tr></table>"
+        # Unlocked features box
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
+        "style=\"background:#fffdf9;border:1.5px solid #1c1c19;border-radius:12px;\">"
+        "<tr><td style=\"padding:16px 20px;\">"
+        "<div style=\"font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;font-weight:600;"
+        "letter-spacing:0.06em;text-transform:uppercase;color:#1f5ff3;margin-bottom:8px;\">WHAT&rsquo;S UNLOCKED</div>"
+        "<div style=\"font-size:13px;line-height:1.75;color:#1c1c19;\">"
+        "&#10003;&nbsp; Higher summary, YouTube transcript, and chat allowances<br/>"
+        "&#10003;&nbsp; Access to Advanced &amp; Deep AI models<br/>"
+        "&#10003;&nbsp; Deep PDF reading &amp; Q&amp;A (up to 2,000 pages)<br/>"
+        "&#10003;&nbsp; Expanded Notion &amp; Obsidian exports"
+        "</div>"
+        "</td></tr></table>"
+    )
+    heading_html = (
+        f"Your <span style=\"background:#ffe27a;padding:0 6px;border-radius:5px;\">{escape(plan_name)} plan</span> is active."
     )
     return EmailMessage(
         subject=subject,
         html=_wrap_html(
-            kicker="PLAN ACTIVATED",
-            heading_html=f"Your {escape(plan_name)} plan is active",
+            kicker="PAYMENT CONFIRMED",
+            heading_html=heading_html,
             body_html=body_html,
             cta_label="View billing & usage",
             cta_url=billing_url,
@@ -309,10 +366,37 @@ def subscription_cancelled_email(
         f"You can renew or switch plans any time at: {billing_url}\n\n"
         "— The Noetix Team"
     )
+    until_row = (
+        "<tr>"
+        "<td style=\"padding:8px 0;font-size:13px;color:#6c6a62;border-top:1px solid #e6e0d5;\">Access until</td>"
+        f"<td align=\"right\" style=\"padding:8px 0;font-size:13px;font-weight:600;color:#1c1c19;border-top:1px solid #e6e0d5;\">{escape(until_str)}</td>"
+        "</tr>"
+        if until_str
+        else ""
+    )
     body_html = (
         f"<p style=\"margin:0 0 12px;\">{escape(greeting)}</p>"
-        f"<p style=\"margin:0 0 12px;\">Your <strong>Noetix {escape(plan_name)}</strong> subscription has been cancelled.</p>"
-        f"<p style=\"margin:0;color:#6c6a62;\">{escape(access_line)}</p>"
+        f"<p style=\"margin:0 0 18px;color:#6c6a62;\">Your <strong>Noetix {escape(plan_name)}</strong> subscription has been cancelled.</p>"
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
+        "style=\"background:#f6f1e6;border:1px solid #e6e0d5;border-radius:12px;margin-bottom:14px;\">"
+        "<tr><td style=\"padding:16px 20px;\">"
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">"
+        "<tr>"
+        "<td style=\"padding:4px 0;font-size:13px;color:#6c6a62;\">Plan</td>"
+        f"<td align=\"right\" style=\"padding:4px 0;font-size:13px;font-weight:700;color:#1c1c19;\">Noetix {escape(plan_name)}</td>"
+        "</tr>"
+        "<tr>"
+        "<td style=\"padding:8px 0;font-size:13px;color:#6c6a62;border-top:1px solid #e6e0d5;\">Status</td>"
+        "<td align=\"right\" style=\"padding:8px 0;border-top:1px solid #e6e0d5;\">"
+        "<span style=\"display:inline-block;background:#ffc9d9;color:#1c1c19;font-family:'JetBrains Mono',ui-monospace,monospace;"
+        "font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;\">Cancelled</span>"
+        "</td>"
+        "</tr>"
+        f"{until_row}"
+        "</table>"
+        "</td></tr></table>"
+        f"<p style=\"margin:0;font-size:13px;line-height:1.6;color:#6c6a62;\">{escape(access_line)} "
+        "All of your saved summaries, highlights, and notes stay safe in your Library.</p>"
     )
     return EmailMessage(
         subject=subject,

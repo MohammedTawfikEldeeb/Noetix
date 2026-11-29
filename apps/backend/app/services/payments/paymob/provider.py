@@ -113,7 +113,7 @@ class PaymobProvider:
             "billing_data": {
                 "first_name": first_name,
                 "last_name": last_name,
-                "email": request.customer_email or "billing@noetix.app",
+                "email": request.customer_email or "billing@noetixhub.com",
                 "phone_number": request.customer_phone or "+201000000000",
                 "apartment": "NA",
                 "floor": "NA",

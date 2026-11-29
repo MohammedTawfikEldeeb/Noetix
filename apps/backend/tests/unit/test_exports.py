@@ -51,8 +51,25 @@ class FakeNotion:
             has_more = start + size < len(ids)
             results = [{"id": pid, "type": "child_page", "child_page": {"title": self.pages[pid]["title"]}} for pid in window]
             return httpx.Response(200, json={"results": results, "has_more": has_more, "next_cursor": str(start + size) if has_more else None})
+        if request.method == "POST" and path == "/search":
+            # Mirrors an internal integration shared with ROOT: search sees ROOT and its subtree.
+            query = (_json(request).get("query") or "").strip().lower()
+            results = [
+                {
+                    "id": pid,
+                    "archived": page["archived"],
+                    "parent": {"type": "workspace"} if page["parent"] is None else {"type": "page_id", "page_id": page["parent"]},
+                    "properties": {"title": {"title": [{"plain_text": page["title"]}]}},
+                }
+                for pid, page in self.pages.items()
+                if not query or query in str(page["title"]).lower()
+            ]
+            return httpx.Response(200, json={"results": results, "has_more": False})
         if request.method == "POST" and path == "/pages":
             body = _json(request)
+            if body["parent"].get("type") == "workspace":
+                # Internal integrations cannot create workspace-level pages.
+                return httpx.Response(400, json={"message": "Can't create workspace pages."})
             title = body["properties"]["title"]["title"][0]["text"]["content"]
             page_id = self.add_page(body["parent"]["page_id"], title)
             self.pages[page_id]["children"] = list(body.get("children", []))
@@ -179,7 +196,7 @@ async def test_notion_errors_raise_export_error():
     def handler(_request):
         return httpx.Response(401, json={"message": "API token is invalid."})
 
-    with pytest.raises(notion.NotionExportError, match="API token is invalid"):
+    with pytest.raises(notion.NotionExportError, match="Re-connect Notion"):
         await export_to_notion(
             name="x", source_type="youtube", source_url="https://example.com", documents=[("summary", "s")],
             token="bad", parent_page_id=ROOT, transport=httpx.MockTransport(handler),
@@ -315,8 +332,8 @@ def test_route_returns_404_when_content_is_not_owned(monkeypatch):
     assert response.status_code == 404
 
 
-@pytest.mark.parametrize("connection", [None, SimpleNamespace(target_page_id=None)])
-def test_route_returns_409_without_connection_or_target(monkeypatch, connection):
+@pytest.mark.parametrize("connection", [None])
+def test_route_returns_409_without_connection(monkeypatch, connection):
     content = SimpleNamespace(id=uuid4(), source_type="youtube", source_url="https://example.com")
     client, _ = _client_with_session(monkeypatch, [content, connection])
     response = client.post("/api/v1/exports/notion", json=_request())

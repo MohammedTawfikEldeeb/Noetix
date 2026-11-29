@@ -184,3 +184,54 @@ async def test_process_webhook_sends_email_and_tolerates_email_failures(monkeypa
 
     monkeypatch.setattr(webhooks, "send_email", broken_send)
     assert await webhooks.process_webhook(provider, delivery, datetime.now(timezone.utc)) == "applied"
+
+
+@pytest.mark.asyncio
+async def test_maybe_send_welcome_email_sends_once_and_skips_when_already_sent(monkeypatch):
+    from app.auth.security import AuthenticatedUser
+    from app.routes import auth as auth_routes
+
+    monkeypatch.setattr(settings, "resend_api_key", "re_live_test")
+    uid = uuid4()
+    user = AuthenticatedUser(
+        id=uid,
+        claims={"sub": str(uid), "email": "new@example.com", "user_metadata": {"full_name": "Nadia"}},
+        access_token="tok",
+    )
+
+    claimed_rows: list[tuple[str | None] | None] = [("Nadia",), None]
+
+    class FakeResult:
+        def __init__(self, row):
+            self._row = row
+
+        def first(self):
+            return self._row
+
+    class FakeSession:
+        async def execute(self, _stmt):
+            return FakeResult(claimed_rows.pop(0))
+
+    @asynccontextmanager
+    async def fake_user_session(_uid):
+        yield FakeSession()
+
+    sent: list[dict[str, object]] = []
+
+    async def fake_send(**kwargs):
+        sent.append(kwargs)
+        return True
+
+    monkeypatch.setattr(auth_routes, "get_user_session", fake_user_session)
+    monkeypatch.setattr(auth_routes, "send_email", fake_send)
+
+    # First login claims the NULL welcome_email_sent_at column and sends the welcome email.
+    await auth_routes._maybe_send_welcome_email(user)
+    assert len(sent) == 1
+    assert sent[0]["to"] == "new@example.com"
+    assert sent[0]["idempotency_key"] == f"welcome:{uid}"
+    assert "Welcome to Noetix" in str(sent[0]["subject"])
+
+    # Second login sees no row returned from UPDATE ... WHERE welcome_email_sent_at IS NULL and skips.
+    await auth_routes._maybe_send_welcome_email(user)
+    assert len(sent) == 1

@@ -26,3 +26,8 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "integration: needs the migrated local Supabase PostgreSQL (scripts/test_integration.py)",
+    "guest_trial: run the real guest one-video trial checks",
+]

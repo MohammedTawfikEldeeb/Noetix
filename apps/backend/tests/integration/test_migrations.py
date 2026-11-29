@@ -41,7 +41,7 @@ def test_clean_database_upgrade_downgrade_and_reupgrade():
                     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
                 END $$;
             """)
-        backend_dir = os.path.dirname(os.path.dirname(__file__))
+        backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
         env = os.environ.copy()
         env["MIGRATION_DATABASE_URL"] = migration_url.render_as_string(hide_password=False)
         env["NOETIX_RUNTIME_DB_PASSWORD"] = env.get("NOETIX_RUNTIME_DB_PASSWORD", "migration-round-trip-runtime-password-123456789")

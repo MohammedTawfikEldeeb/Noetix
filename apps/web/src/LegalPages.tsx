@@ -1,6 +1,6 @@
 import { Mail, MapPin, Clock, ShieldCheck } from 'lucide-react';
 
-const SUPPORT_EMAIL = (import.meta.env.VITE_SUPPORT_EMAIL as string | undefined) || 'support@noetix.app';
+const SUPPORT_EMAIL = (import.meta.env.VITE_SUPPORT_EMAIL as string | undefined) || 'support@noetixhub.com';
 const SUPPORT_PHONE = (import.meta.env.VITE_SUPPORT_PHONE as string | undefined) || '';
 
 function LegalShell({ kicker, title, updated, children }: { kicker: string; title: string; updated: string; children: React.ReactNode }) {

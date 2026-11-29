@@ -10,5 +10,5 @@ class SovereignEGProvider(OpenAICompatibleProvider):
             api_key=settings.sovereigneg_api_key,
             model=settings.sovereigneg_model,
             provider_name="sovereigneg",
-            missing_key_message="Add SOVEREIGNEG_API_KEY to apps/backend/.env.",
+            missing_key_message="Add SOVEREIGNEG_API_KEY to apps/backend/.env.development (or .env.production).",
         )

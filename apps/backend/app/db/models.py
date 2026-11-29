@@ -51,6 +51,7 @@ class Profile(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("auth.users.id", ondelete="CASCADE"), primary_key=True)
     display_name: Mapped[str | None] = mapped_column(String(120))
+    welcome_email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     preferences: Mapped[UserPreference | None] = relationship(back_populates="profile", cascade="all, delete-orphan")
 

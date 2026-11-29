@@ -27,6 +27,20 @@ def test_init_sentry_is_noop_when_dsn_unset(monkeypatch):
     assert called is False
 
 
+def test_init_sentry_is_noop_in_development_even_with_dsn(monkeypatch):
+    called = False
+
+    def fake_init(**_kwargs):
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr(sentry_obs.sentry_sdk, "init", fake_init)
+    monkeypatch.setattr(settings, "environment", "development")
+    monkeypatch.setattr(settings, "sentry_dsn", "https://public@example.ingest.sentry.io/1")
+    sentry_obs.init_sentry()
+    assert called is False
+
+
 def test_init_sentry_passes_expected_options(monkeypatch):
     captured_kwargs: dict[str, object] = {}
 
@@ -34,13 +48,14 @@ def test_init_sentry_passes_expected_options(monkeypatch):
         captured_kwargs.update(kwargs)
 
     monkeypatch.setattr(sentry_obs.sentry_sdk, "init", fake_init)
+    monkeypatch.setattr(settings, "environment", "production")
     monkeypatch.setattr(settings, "sentry_dsn", "https://public@example.ingest.sentry.io/1")
     monkeypatch.setattr(settings, "sentry_traces_sample_rate", 0.25)
     monkeypatch.setattr(settings, "sentry_release", "noetix@1.2.3")
 
     sentry_obs.init_sentry()
     assert captured_kwargs["dsn"] == "https://public@example.ingest.sentry.io/1"
-    assert captured_kwargs["environment"] == settings.environment
+    assert captured_kwargs["environment"] == "production"
     assert captured_kwargs["release"] == "noetix@1.2.3"
     assert captured_kwargs["send_default_pii"] is False
     assert captured_kwargs["traces_sample_rate"] == 0.25

@@ -4,7 +4,7 @@ FastAPI API for the Noetix web app and YouTube assistant extension. Google sign-
 
 ## Local setup
 
-1. Copy `.env.example` to `.env` and fill the Supabase, Postgres, LLM, and transcript provider values described in [the setup guide](../../docs/auth-and-database-setup.md).
+1. Copy `.env.development.example` to `.env.development` and fill the Supabase, Postgres, LLM, and transcript provider values described in [the setup guide](../../docs/auth-and-database-setup.md). The API reads `.env.<NOETIX_ENV>` only (development by default); production values go in `.env.production` locally or in the host's environment variables (template: `.env.production.example`).
 2. Apply Alembic migrations using the administrator-only `MIGRATION_DATABASE_URL` and `NOETIX_RUNTIME_DB_PASSWORD`.
 3. Set the API's `DATABASE_URL` to the restricted `noetix_runtime` database user.
 4. Start the API from this directory:
@@ -31,4 +31,15 @@ Set `SOVEREIGNEG_API_KEY` to connect to SovereignEG. `SOVEREIGNEG_MODEL` selects
 
 ## Tests and implementation notes
 
-Run `uv run pytest -q` from this directory. PostgreSQL integration tests use `TEST_DATABASE_URL` and `TEST_ADMIN_DATABASE_URL`; setup details are in the [auth and database guide](../../docs/auth-and-database-setup.md). Schema findings and decisions are recorded in the [database/auth review](../../docs/database-auth-review.md).
+Tests live in two folders:
+
+- `tests/unit`: no database or network. `uv run pytest tests/unit -q`.
+- `tests/integration`: the real app against a migrated local copy of the Supabase database
+  (`supabase/postgres` 17, the image Supabase Cloud runs, with pgvector, the `auth` schema and the
+  `anon`/`authenticated` roles). Requests go through real token checks, RLS as `noetix_runtime`,
+  the seeded billing catalog and the quota ledger. With Docker Desktop running:
+  `uv run python scripts/test_integration.py` (add `--down` to stop the container afterwards).
+  It only targets `127.0.0.1:54329`, never the cloud project. Without the database, `uv run pytest`
+  runs everything and skips this folder.
+
+More setup detail is in the [auth and database guide](../../docs/auth-and-database-setup.md). Schema findings and decisions are recorded in the [database/auth review](../../docs/database-auth-review.md).

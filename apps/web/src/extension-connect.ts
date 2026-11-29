@@ -36,7 +36,7 @@ export function connectExtension(session: Session): Promise<void> {
 
 async function connectOnce(session: Session): Promise<void> {
   const params = new URLSearchParams(window.location.search);
-  if (!extensionId) throw new Error('The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID in apps/web/.env and restart the website.');
+  if (!extensionId) throw new Error('The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID in apps/web/.env.development (or .env.production) and restart the website.');
   if (!window.chrome?.runtime?.sendMessage) throw new Error('This page cannot message Chrome extensions. Open Noetix in Chrome or Edge and retry.');
   const tokenHash = await requestSignInCode(session);
   let reply: Reply;

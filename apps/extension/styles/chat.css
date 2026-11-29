@@ -598,6 +598,95 @@
   border-right: 2px solid var(--chat-accent);
 }
 
+.chat-blockquote > .chat-paragraph {
+  font-size: inherit;
+  color: inherit;
+}
+
+/* Loose lists (items separated by blank lines) wrap each item in a paragraph. */
+.chat-list-item > .chat-paragraph {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.chat-list-item > .chat-paragraph + .chat-paragraph,
+.chat-list-item > .chat-list {
+  margin-top: 4px;
+}
+
+.chat-pre {
+  margin: 2px 0;
+  padding: 9px 11px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--chat-deep);
+  border: 1px solid var(--chat-rule);
+  text-align: left;
+}
+
+.chat-pre .chat-code {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 10.8px;
+  line-height: 1.55;
+  white-space: pre;
+}
+
+.chat-link {
+  color: var(--chat-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.chat-rule {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--chat-rule);
+}
+
+.chat-del {
+  color: var(--chat-muted);
+}
+
+/* Wide tables scroll inside the bubble instead of stretching the side panel. */
+.chat-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--chat-rule);
+  border-radius: 6px;
+}
+
+.chat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.4px;
+  line-height: 1.5;
+  color: var(--chat-body);
+}
+
+.chat-table th,
+.chat-table td {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--chat-rule);
+  text-align: start;
+  vertical-align: top;
+  min-width: 72px;
+}
+
+.chat-table th {
+  background: var(--chat-tint);
+  color: var(--chat-ink);
+  font-weight: 650;
+}
+
+.chat-table tr:last-child td {
+  border-bottom: 0;
+}
+
 /* Tactile Timestamp Marker (matching Summary & Transcript) */
 .chat-timestamp {
   display: inline-flex;

@@ -223,6 +223,9 @@ async def _find_noetix_root(client: httpx.AsyncClient, headers: dict[str, str]) 
         headers=headers,
         json={"query": ROOT_FOLDER_TITLE, "filter": {"property": "object", "value": "page"}, "page_size": 20},
     )
+    if response.status_code in (401, 403):
+        # Revoked or expired access: every later call would fail the same way.
+        raise NotionExportError("Noetix no longer has access to your Notion workspace. Re-connect Notion from Settings.")
     if response.is_error:
         return None
     for result in response.json().get("results", []):

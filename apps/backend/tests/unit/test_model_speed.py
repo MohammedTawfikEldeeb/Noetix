@@ -8,7 +8,7 @@ import pytest
 from app.services.llm import base
 from app.services.llm.speed import _NO_THINKING, _THINKING, REASONING_EFFORT, model_speed
 
-CATALOG = json.loads((Path(__file__).parent.parent / "app/services/billing/catalog.json").read_text(encoding="utf-8"))
+CATALOG = json.loads((Path(__file__).parents[2] / "app/services/billing/catalog.json").read_text(encoding="utf-8"))
 
 
 def test_every_labelled_model_is_one_the_catalog_sells():

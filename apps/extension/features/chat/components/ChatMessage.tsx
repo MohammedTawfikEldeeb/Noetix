@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { Children, useMemo, useState, type ReactNode } from 'react';
+import Markdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { Check, ChevronDown, ChevronUp, Copy, Quote } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import brandMark from '../../../../../assets/n_icon_withoutbackground.png';
@@ -22,39 +24,26 @@ export {
   parseUserMessage,
 };
 
-function renderInline(text: string, keyPrefix: string, onTimestamp?: (seconds: number) => void): ReactNode[] {
-  const pattern = /(\*\*[^*]+?\*\*|__[^_]+?__|`[^`]+?`|\*[^*\n]+?\*|【\d{1,3}:\d{2}(?::\d{2})?】|\[\d{1,3}:\d{2}(?::\d{2})?\]|\((?:pp?|ص)\.?\s?\d{1,4}(?:\s?[–-]\s?\d{1,4})?(?:\s?[,،]\s?\d{1,4})*\))/g;
-  const parts = text.split(pattern).filter(Boolean);
+// Timestamps and page citations are the only inline syntax Markdown does not know: the model
+// writes 【12:34】 or [12:34] for a moment in the video and (p. 12) for a page in a PDF.
+const SOURCE_TOKEN = /(【\d{1,3}:\d{2}(?::\d{2})?】|\[\d{1,3}:\d{2}(?::\d{2})?\]|\((?:pp?|ص)\.?\s?\d{1,4}(?:\s?[–-]\s?\d{1,4})?(?:\s?[,،]\s?\d{1,4})*\)|\u2028)/g;
+/** Raw HTML is never rendered, but models put <br> inside table cells; it becomes a real break. */
+const BREAK = '\u2028';
 
-  return parts.map((part, index) => {
+function renderSourceTokens(text: string, keyPrefix: string, onTimestamp?: (seconds: number) => void): ReactNode[] {
+  return text.split(SOURCE_TOKEN).filter(Boolean).map((part, index) => {
     const key = `${keyPrefix}-${index}`;
-    if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) {
-      const inner = part.slice(2, -2);
-      return <strong key={key} className="chat-strong">{renderInline(inner, `${key}-inner`, onTimestamp)}</strong>;
-    }
-    if (part.startsWith('`') && part.endsWith('`')) {
-      return <code key={key} className="chat-code">{part.slice(1, -1)}</code>;
-    }
-    if (part.startsWith('*') && part.endsWith('*')) {
-      return <em key={key} className="chat-em">{part.slice(1, -1)}</em>;
-    }
+    if (part === BREAK) return <br key={key} />;
     const citedPage = citationPage(part);
     if (citedPage !== null) return <PageCitation key={key} label={part} page={citedPage} />;
-    const timeMatch = part.match(/^[【\[]((?:\d{1,3}:)?\d{1,3}:\d{2})[】\]]$/);
+    const timeMatch = part.match(/^[【[]((?:\d{1,3}:)?\d{1,3}:\d{2})[】\]]$/);
     if (timeMatch) {
-      // The model writes 【12:34】; the brackets are only how the time is recognised.
+      // The brackets are only how the time is recognised; the chip shows the time alone.
       const label = timeMatch[1]!;
-      const seconds = timestampSeconds(timeMatch[1]!);
+      const seconds = timestampSeconds(label);
       if (seconds !== null && onTimestamp) {
         return (
-          <button
-            key={key}
-            type="button"
-            className="chat-timestamp"
-            title={`Play from ${label}`}
-            dir="ltr"
-            onClick={() => onTimestamp(seconds)}
-          >
+          <button key={key} type="button" className="chat-timestamp" title={`Play from ${label}`} dir="ltr" onClick={() => onTimestamp(seconds)}>
             {label}
           </button>
         );
@@ -65,6 +54,43 @@ function renderInline(text: string, keyPrefix: string, onTimestamp?: (seconds: n
   });
 }
 
+/** Model output tidied so CommonMark reads it the way the model meant it. */
+export function normalizeAssistantMarkdown(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .replace(/<br\s*\/?>/gi, BREAK)
+    // "•" is not a Markdown bullet, but models use it as one.
+    .replace(/^(\s*)•\s+/gm, '$1- ');
+}
+
+function markdownComponents(onTimestamp?: (seconds: number) => void): Components {
+  const withTokens = (children: ReactNode, key: string): ReactNode =>
+    Children.map(children, (child, index) => (typeof child === 'string' ? renderSourceTokens(child, `${key}-${index}`, onTimestamp) : child));
+  const heading = ({ children }: { children?: ReactNode }) => <h4 className="chat-heading" dir="auto">{withTokens(children, 'h')}</h4>;
+  return {
+    h1: heading, h2: heading, h3: heading, h4: heading, h5: heading, h6: heading,
+    p: ({ children }) => <p className="chat-paragraph" dir="auto">{withTokens(children, 'p')}</p>,
+    ul: ({ children }) => <ul className="chat-list bullet">{children}</ul>,
+    ol: ({ children, start }) => <ol className="chat-list ordered" start={start}>{children}</ol>,
+    li: ({ children }) => <li className="chat-list-item" dir="auto">{withTokens(children, 'li')}</li>,
+    strong: ({ children }) => <strong className="chat-strong">{withTokens(children, 'b')}</strong>,
+    em: ({ children }) => <em className="chat-em">{withTokens(children, 'i')}</em>,
+    del: ({ children }) => <del className="chat-del">{children}</del>,
+    blockquote: ({ children }) => <blockquote className="chat-blockquote">{children}</blockquote>,
+    code: ({ children, className }) => <code className={className ? `chat-code ${className}` : 'chat-code'}>{children}</code>,
+    pre: ({ children }) => <pre className="chat-pre" dir="ltr">{children}</pre>,
+    hr: () => <hr className="chat-rule" />,
+    a: ({ children, href }) => <a className="chat-link" href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+    table: ({ children }) => <div className="chat-table-wrap"><table className="chat-table">{children}</table></div>,
+    th: ({ children, style }) => <th dir="auto" style={style}>{withTokens(children, 'th')}</th>,
+    td: ({ children, style }) => <td dir="auto" style={style}>{withTokens(children, 'td')}</td>,
+  };
+}
+
+const REMARK_PLUGINS = [remarkGfm];
+// Images could load trackers from anywhere; the chat never needs them.
+const DISALLOWED = ['img'];
+
 export function ChatAssistantMarkdown({
   text,
   onTimestamp,
@@ -73,112 +99,16 @@ export function ChatAssistantMarkdown({
   onTimestamp?: (seconds: number) => void;
 }) {
   const isArabic = containsArabic(text);
-  const rawLines = text.replace(/\r/g, '').split('\n');
-  const nodes: ReactNode[] = [];
-  let i = 0;
-
-  while (i < rawLines.length) {
-    const line = rawLines[i] ?? '';
-    const trimmed = line.trim();
-
-    if (!trimmed) {
-      i += 1;
-      continue;
-    }
-
-    // Markdown Heading: ## Heading or ### Heading
-    const mdHeading = trimmed.match(/^#{1,4}\s+(.+)$/);
-    if (mdHeading) {
-      nodes.push(
-        <h4 key={`h-${i}`} className="chat-heading">
-          {renderInline(mdHeading[1]!.replace(/^\*\*|\*\*$/g, ''), `h-${i}`, onTimestamp)}
-        </h4>,
-      );
-      i += 1;
-      continue;
-    }
-
-    // Bold Heading on its own line: **Heading** or **Heading:**
-    const boldHeading = trimmed.match(/^\*{2}([^*]+?)\*{2}:?$/);
-    if (boldHeading) {
-      nodes.push(
-        <h4 key={`bh-${i}`} className="chat-heading">
-          {renderInline(boldHeading[1]!, `bh-${i}`, onTimestamp)}
-        </h4>,
-      );
-      i += 1;
-      continue;
-    }
-
-    // Bullet List
-    const isBullet = (l: string) => /^\s*[-*•]\s+/.test(l);
-    const isNumber = (l: string) => /^\s*\d+[.)]\s+/.test(l);
-
-    if (isBullet(trimmed)) {
-      const items: string[] = [];
-      while (i < rawLines.length && isBullet(rawLines[i] ?? '')) {
-        const itemLine = (rawLines[i] ?? '').trim().replace(/^[-*•]\s+/, '');
-        items.push(itemLine);
-        i += 1;
-      }
-      nodes.push(
-        <ul key={`ul-${i}`} className="chat-list bullet">
-          {items.map((item, itemIdx) => (
-            <li key={itemIdx} className="chat-list-item">
-              {renderInline(item, `li-${i}-${itemIdx}`, onTimestamp)}
-            </li>
-          ))}
-        </ul>,
-      );
-      continue;
-    }
-
-    if (isNumber(trimmed)) {
-      const items: string[] = [];
-      while (i < rawLines.length && isNumber(rawLines[i] ?? '')) {
-        const itemLine = (rawLines[i] ?? '').trim().replace(/^\d+[.)]\s+/, '');
-        items.push(itemLine);
-        i += 1;
-      }
-      nodes.push(
-        <ol key={`ol-${i}`} className="chat-list ordered">
-          {items.map((item, itemIdx) => (
-            <li key={itemIdx} className="chat-list-item">
-              {renderInline(item, `oli-${i}-${itemIdx}`, onTimestamp)}
-            </li>
-          ))}
-        </ol>,
-      );
-      continue;
-    }
-
-    // Blockquote
-    if (trimmed.startsWith('>')) {
-      nodes.push(
-        <blockquote key={`bq-${i}`} className="chat-blockquote">
-          {renderInline(trimmed.replace(/^>\s?/, ''), `bq-${i}`, onTimestamp)}
-        </blockquote>,
-      );
-      i += 1;
-      continue;
-    }
-
-    // Regular paragraph
-    nodes.push(
-      <p key={`p-${i}`} className="chat-paragraph">
-        {renderInline(trimmed, `p-${i}`, onTimestamp)}
-      </p>,
-    );
-    i += 1;
-  }
-
+  const components = useMemo(() => markdownComponents(onTimestamp), [onTimestamp]);
   return (
     <div
       className={`chat-assistant-content ${isArabic ? 'is-rtl' : ''}`}
       dir={isArabic ? 'rtl' : 'ltr'}
       lang={isArabic ? 'ar' : undefined}
     >
-      {nodes}
+      <Markdown remarkPlugins={REMARK_PLUGINS} components={components} disallowedElements={DISALLOWED} unwrapDisallowed skipHtml>
+        {normalizeAssistantMarkdown(text)}
+      </Markdown>
     </div>
   );
 }

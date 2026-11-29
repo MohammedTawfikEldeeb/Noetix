@@ -8,7 +8,8 @@
     "build": "wxt build",
     "zip": "wxt zip",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:dev": "wxt build --mode development"
   },
   "dependencies": {
     "@sentry/browser": "^11.20.0",
@@ -16,7 +17,9 @@
     "lucide-react": "^1.75.0",
     "pdfjs-dist": "^5.7.284",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.7",

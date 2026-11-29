@@ -6,8 +6,9 @@ from typing import Literal
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
+from sqlalchemy import func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.rate_limit import limit_extension_connects
@@ -16,6 +17,7 @@ from app.config.settings import settings
 from app.db.models import Profile, RevokedAuthSession, Subscription, UserPreference
 from app.db.session import get_system_session, get_user_session
 from app.services import analytics
+from app.services.email import send_email, welcome_email
 from app.services.payments.base import PaymentError
 from app.services.payments.registry import get_provider
 
@@ -114,14 +116,56 @@ async def update_preferences(
     return _preferences_payload(preference)
 
 
+async def _maybe_send_welcome_email(user: AuthenticatedUser) -> None:
+    """Send the welcome email once per account, claimed atomically on `profiles.welcome_email_sent_at`."""
+    if not (settings.resend_api_key or "").strip():
+        return
+    email = user.claims.get("email")
+    if not isinstance(email, str) or not email.strip():
+        return
+    try:
+        async with get_user_session(user.id) as db:
+            claimed = (
+                await db.execute(
+                    update(Profile)
+                    .where(Profile.id == user.id, Profile.welcome_email_sent_at.is_(None))
+                    .values(welcome_email_sent_at=func.now())
+                    .returning(Profile.display_name)
+                )
+            ).first()
+        if claimed is None:
+            return
+        display_name = claimed[0]
+        if not display_name:
+            meta = user.claims.get("user_metadata")
+            if isinstance(meta, dict):
+                raw = meta.get("full_name") or meta.get("name")
+                if isinstance(raw, str) and raw.strip():
+                    display_name = raw.strip()
+        msg = welcome_email(display_name)
+        await send_email(
+            to=email.strip(),
+            subject=msg.subject,
+            html=msg.html,
+            text=msg.text,
+            idempotency_key=f"welcome:{user.id}",
+        )
+    except Exception:
+        logger.debug("auth.welcome_email_skipped", extra={"user_id": str(user.id)}, exc_info=True)
+
+
 @router.post("/session")
-async def record_login_event(user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, str]:
+async def record_login_event(
+    background_tasks: BackgroundTasks,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, str]:
     app_metadata = user.claims.get("app_metadata")
     auth_method = app_metadata.get("provider") if isinstance(app_metadata, dict) else "unknown"
     if auth_method not in {"google", "phone"}:
         auth_method = "unknown"
     logger.info("auth.login", extra={"user_id": str(user.id), "auth_method": auth_method})
     analytics.capture(user.id, "user_logged_in", {"auth_method": auth_method})
+    background_tasks.add_task(_maybe_send_welcome_email, user)
     return {"status": "active"}
 
 

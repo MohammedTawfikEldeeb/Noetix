@@ -2,13 +2,47 @@
 import { readdirSync } from 'node:fs';
 // @ts-expect-error Same.
 import { fileURLToPath } from 'node:url';
+import { loadEnv } from 'vite';
 import { defineConfig } from 'wxt';
 
-const buildEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
-const externalWebOrigins: string[] = (buildEnv?.NOETIX_WEB_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173,https://noetix.app')
-  .split(',')
-  .map((origin) => origin.trim().replace(/\/$/, ''))
-  .filter(Boolean);
+const extensionRoot = fileURLToPath(new URL('./', import.meta.url));
+
+/**
+ * The same VITE_* values the extension code is built with: `.env`, then `.env.<mode>`
+ * (`wxt build`/`wxt zip` use mode "production", so `.env.production` holds the release URLs).
+ */
+const buildEnv = (mode: string) => loadEnv(mode, extensionRoot, 'VITE_');
+
+const originOf = (url: string | undefined): string | null => {
+  try {
+    return url ? new URL(url).origin : null;
+  } catch {
+    return null;
+  }
+};
+
+const isLocal = (origin: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+
+/** Origins the extension calls on its own: granted at install, so users never see a prompt for them. */
+function apiHostPermissions(env: Record<string, string>): string[] {
+  return [env.VITE_NOETIX_API_BASE, env.VITE_SUPABASE_URL]
+    .map(originOf)
+    .filter((origin): origin is string => Boolean(origin))
+    .map((origin) => `${origin}/*`);
+}
+
+/**
+ * Pages allowed to message the extension (the website hands sign-in sessions over this way).
+ * Local dev servers are dropped from production builds: any local page could otherwise talk to it.
+ */
+function webOrigins(env: Record<string, string>, mode: string): string[] {
+  const listed = (env.VITE_NOETIX_WEB_ORIGINS || env.VITE_NOETIX_WEB_URL || 'https://noetixhub.com')
+    .split(',')
+    .map((origin) => originOf(origin.trim()))
+    .filter((origin): origin is string => Boolean(origin));
+  const kept = mode === 'production' ? listed.filter((origin) => !isLocal(origin)) : listed;
+  return [...new Set(kept)];
+}
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
@@ -22,20 +56,36 @@ export default defineConfig({
         }
       }
     },
+    // A store package must talk to the real services; a local-API zip would ship broken.
+    'zip:start': (wxt) => {
+      const env = buildEnv(wxt.config.mode);
+      const problems = [
+        ['VITE_NOETIX_API_BASE', env.VITE_NOETIX_API_BASE],
+        ['VITE_NOETIX_WEB_URL', env.VITE_NOETIX_WEB_URL],
+        ['VITE_SUPABASE_URL', env.VITE_SUPABASE_URL],
+      ].filter(([, value]) => !value || !value.startsWith('https://') || isLocal(originOf(value) ?? ''))
+        .map(([name, value]) => `${name}=${value || '(unset)'}`);
+      if (problems.length) {
+        throw new Error(`Refusing to zip a release that points at non-production URLs: ${problems.join(', ')}. Set them in apps/extension/.env.production.`);
+      }
+    },
   },
-  manifest: {
-    name: 'Noetix',
-    description: 'Understand more. Remember better.',
-    version: '0.1.0',
-    permissions: ['sidePanel', 'activeTab', 'storage', 'clipboardWrite', 'identity', 'scripting', 'contextMenus'],
-    externally_connectable: { matches: externalWebOrigins.map((origin) => `${origin}/*`) },
-    host_permissions: ['http://127.0.0.1:8000/*'],
-    // file:///* lets Noetix read a PDF opened from this computer (Chrome also asks the user to
-    // turn on "Allow access to file URLs" for the extension).
-    optional_host_permissions: ['http://*/*', 'https://*/*', 'file:///*'],
-    // Requested on the first Markdown/TXT export, to save into Downloads/Noetix/… folders.
-    optional_permissions: ['downloads'],
-    action: { default_title: 'Open Noetix' },
-    side_panel: { default_path: 'sidepanel.html' },
+  manifest: ({ mode }) => {
+    const env = buildEnv(mode);
+    return {
+      name: 'Noetix',
+      description: 'Understand more. Remember better.',
+      version: '0.1.0',
+      permissions: ['sidePanel', 'activeTab', 'storage', 'clipboardWrite', 'identity', 'scripting', 'contextMenus'],
+      externally_connectable: { matches: webOrigins(env, mode).map((origin) => `${origin}/*`) },
+      host_permissions: apiHostPermissions(env),
+      // file:///* lets Noetix read a PDF opened from this computer (Chrome also asks the user to
+      // turn on "Allow access to file URLs" for the extension).
+      optional_host_permissions: ['http://*/*', 'https://*/*', 'file:///*'],
+      // Requested on the first Markdown/TXT export, to save into Downloads/Noetix/… folders.
+      optional_permissions: ['downloads'],
+      action: { default_title: 'Open Noetix' },
+      side_panel: { default_path: 'sidepanel.html' },
+    };
   },
 });

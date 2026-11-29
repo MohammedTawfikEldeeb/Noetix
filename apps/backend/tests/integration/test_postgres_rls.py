@@ -55,7 +55,9 @@ async def test_user_rls_hides_another_users_content_and_composite_fk_blocks_idor
     async with session_factory() as session:
         async with session.begin():
             await _set_user_claims(session, user_one)
-            current_uid = await session.scalar(text("select auth.uid()"))
+            # On Supabase the runtime role may run auth.uid() inside policies (EXECUTE) but cannot
+            # name the auth schema in its own SQL (no USAGE), so the claim is read directly.
+            current_uid = await session.scalar(text("select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid"))
             visible_profiles = list((await session.scalars(select(Profile.id))).all())
             assert current_uid == user_one
             context = await session.execute(text("select current_user, current_setting('request.jwt.claim.sub'), current_setting('request.jwt.claims'), row_security_active('public.profiles')"))

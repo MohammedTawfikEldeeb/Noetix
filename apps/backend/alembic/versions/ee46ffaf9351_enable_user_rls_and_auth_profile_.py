@@ -40,7 +40,16 @@ def upgrade() -> None:
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'noetix_runtime') THEN
-                EXECUTE format('ALTER ROLE noetix_runtime WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS', current_setting('noetix.runtime_db_password'));
+                -- Roles are cluster-wide, so a re-run (downgrade/upgrade, a second database) lands
+                -- here. Only the password is set: on Supabase `postgres` is not a superuser and may
+                -- not restate attributes such as BYPASSRLS. A role that gained one is refused.
+                IF EXISTS (
+                    SELECT 1 FROM pg_roles WHERE rolname = 'noetix_runtime'
+                    AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolinherit OR rolbypassrls)
+                ) THEN
+                    RAISE EXCEPTION 'noetix_runtime exists with privileges it must not have (superuser, createdb, createrole, inherit or bypassrls)';
+                END IF;
+                EXECUTE format('ALTER ROLE noetix_runtime WITH LOGIN PASSWORD %L', current_setting('noetix.runtime_db_password'));
             ELSE
                 EXECUTE format('CREATE ROLE noetix_runtime LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS', current_setting('noetix.runtime_db_password'));
             END IF;
