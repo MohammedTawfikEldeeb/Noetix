@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import './preferences.css';
+import { DeleteAccountSection } from './DeleteAccountSection';
 
 /** Only a video has timestamps, so only a video can be broken down by them. */
 export type VideoSummaryStyle = 'quick' | 'detailed' | 'transcript';
@@ -886,6 +887,8 @@ export function PreferencesPage({ session }: { session: Session }) {
                 </div>
               </div>
             </section>
+
+            {!isWelcome && <DeleteAccountSection session={session} apiBase={getApiBase()} />}
           </div>
 
           {/* Account footer */}

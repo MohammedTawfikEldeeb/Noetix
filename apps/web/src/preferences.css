@@ -832,3 +832,19 @@
   .pref-notion-row { flex-direction: column; }
   .pref-notion-actions { align-self: flex-start; }
 }
+
+/* ── Delete account ────────────────────────────────────────────────────── */
+.pref-panel.pref-danger { border-color: #f0d3cf; padding: 18px 20px; }
+.pref-danger-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
+.pref-danger h3 { margin: 0 0 3px; font-size: 14px; color: #8f2f27; }
+.pref-danger p { margin: 0; font-size: 13px; line-height: 1.5; color: #5f6058; }
+.pref-danger-head button { display: inline-flex; align-items: center; gap: 6px; }
+.pref-danger-body { margin-top: 14px; padding-top: 14px; border-top: 1px solid #f3e1de; display: grid; gap: 10px; }
+.pref-danger-body ul { margin: 0; padding-inline-start: 18px; font-size: 13px; line-height: 1.7; color: #3f403a; }
+.pref-danger .pref-danger-notice { padding: 9px 11px; border-radius: 8px; background: #fff7e6; color: #6b4e0f; }
+.pref-danger-field { display: grid; gap: 6px; max-width: 260px; font-size: 13px; color: #3f403a; }
+.pref-danger-field input { height: 34px; padding: 0 10px; border: 1px solid #ddd9d2; border-radius: 8px; font: inherit; background: #fff; color: #1a1a17; }
+.pref-danger-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pref-btn-danger { min-height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: #b3362c; color: #fff; font: 600 13px inherit; cursor: pointer; }
+.pref-btn-danger:disabled { opacity: .45; cursor: not-allowed; }
+.pref-danger .pref-danger-error { margin-top: 10px; padding: 9px 11px; border-radius: 8px; background: #fff1ef; color: #93352c; }

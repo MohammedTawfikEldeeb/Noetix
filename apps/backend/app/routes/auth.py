@@ -328,14 +328,36 @@ async def _delete_cloud_files(user_id: UUID) -> None:
         raise failure
 
 
+# Deleting an account needs a Google sign-in this recent. Only "oauth" counts: the extension's
+# sessions come from a one-time code ("otp") that any signed-in website session can ask for, so
+# counting it would let an old session approve its own deletion.
+REAUTH_WINDOW_SECONDS = 300
+REAUTH_METHOD = "oauth"
+
+
+def signed_in_recently(claims: dict[str, object], now: float) -> bool:
+    """Reads Supabase's `amr` claim: how and when this session was authenticated. A token
+    refresh keeps the original timestamps, so only a new sign-in moves them."""
+    methods = claims.get("amr")
+    if not isinstance(methods, list):
+        return False
+    return any(
+        isinstance(entry, dict)
+        and entry.get("method") == REAUTH_METHOD
+        and isinstance(entry.get("timestamp"), (int, float))
+        and now - entry["timestamp"] <= REAUTH_WINDOW_SECONDS
+        for entry in methods
+    )
+
+
 @router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
     request: DeleteAccountRequest,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> None:
-    auth_time = int(user.claims.get("auth_time", 0))
-    if datetime.now(UTC).timestamp() - auth_time > 300:
-        raise HTTPException(status_code=401, detail="Reauthenticate before deleting your account.")
+    # 403, not 401: the session is valid, so the client must not treat this as being signed out.
+    if not signed_in_recently(user.claims, datetime.now(UTC).timestamp()):
+        raise HTTPException(status_code=403, detail="Sign in with Google again to confirm deleting your account.")
     await _cancel_paid_subscription(user.id)
     await _delete_cloud_files(user.id)
     await _supabase_admin_request("DELETE", f"admin/users/{user.id}")

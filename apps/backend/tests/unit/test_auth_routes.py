@@ -125,7 +125,7 @@ def test_account_deletion_removes_supabase_user(monkeypatch):
     now = int(datetime.now(UTC).timestamp())
     user = AuthenticatedUser(
         id=user_id,
-        claims={"sub": str(user_id), "session_id": str(session_id), "auth_time": now, "exp": now + 300},
+        claims={"sub": str(user_id), "session_id": str(session_id), "amr": [{"method": "oauth", "timestamp": now}], "exp": now + 300},
         access_token="supabase-token",
     )
     app.dependency_overrides[get_current_user] = lambda: user

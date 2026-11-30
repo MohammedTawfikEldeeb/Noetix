@@ -59,3 +59,16 @@ async def test_without_cloud_storage_only_a_recorded_upload_blocks_deletion(monk
     with pytest.raises(HTTPException):
         await auth_routes._delete_cloud_files(USER_ID)
     assert deleted == []
+
+
+@pytest.mark.parametrize(("claims", "allowed"), [
+    ({"amr": [{"method": "oauth", "timestamp": 1_000}]}, True),
+    ({"amr": [{"method": "oauth", "timestamp": 600}]}, False),  # signed in too long ago
+    ({"amr": [{"method": "otp", "timestamp": 1_000}]}, False),  # an extension session, however new
+    ({"amr": [{"method": "otp", "timestamp": 1_000}, {"method": "oauth", "timestamp": 100}]}, False),
+    ({"auth_time": 1_000}, False),  # Supabase tokens do not carry this claim
+    ({"amr": ["oauth"]}, False),
+    ({}, False),
+])
+def test_only_a_recent_google_sign_in_confirms_deletion(claims, allowed):
+    assert auth_routes.signed_in_recently(claims, now=1_000) is allowed
