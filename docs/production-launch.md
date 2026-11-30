@@ -21,15 +21,13 @@
 
 | # | المشكلة | تأثيرها |
 |---|---|---|
-| 1 | `WHOP_API_KEY` و `WHOP_WEBHOOK_SECRET` فاضيين في البرودكشن | الـ API **مش هيقوم** |
-| 2 | متغيرات `R2_*` مش موجودة خالص | مزامنة الـ PDF مقفولة، مع إن الخطط المدفوعة بتعرض مساحة سحابية |
-| 3 | `FREETRANSCRIPT_API_KEY` فاضي (dev و prod) | ترانسكريبت اليوتيوب ممكن يقف على حدود الاستخدام من غير مفتاح. الـ API **مش** بيفحصه وقت التشغيل |
-| 4 | `VITE_CHROME_EXTENSION_ID` هو نفسه في dev و prod | تسجيل الدخول مش هيوصل لنسخة الستور لو الـ ID بتاعها مختلف |
-| 5 | `VITE_CHROME_WEB_STORE_URL` فاضي | يتملى بعد ما الإكستنشن ياخد لينك |
-| 6 | مفاتيح Paymob في البرودكشن مفاتيح **test** | مش مستخدمة دلوقتي (EGP رايح على Whop). امسحها أو حط live لما تفعّل Paymob |
-| 7 | مفاتيح SovereignEG و Resend و Notion هي نفسها في dev و prod | اعمل مفاتيح منفصلة لـ SovereignEG و Resend. Notion ممكن تفضل واحدة لو فيها الـ redirect URI للاتنين |
-| 8 | صفحة الخصوصية ناقصة (التفاصيل في المرحلة 9) | سبب شائع لرفض الإكستنشن |
-| 9 | تعديلات إلغاء وضع الزائر، ومعاها تعديلاتك القديمة في `youtube.content/index.ts` و `VideoPanel.tsx`، لسه من غير commit | Cloudflare و Railway بيبنوا من GitHub |
+| 1 | `WHOP_API_KEY` و `WHOP_WEBHOOK_SECRET` (شوف ترتيبهم في المرحلة 6) | الـ API **مش هيقوم** من غيرهم |
+| 2 | `VITE_CHROME_EXTENSION_ID` هو نفسه في dev و prod | تسجيل الدخول مش هيوصل لنسخة الستور لو الـ ID بتاعها مختلف |
+| 3 | `VITE_CHROME_WEB_STORE_URL` فاضي | يتملى بعد ما الإكستنشن ياخد لينك |
+| 4 | مفاتيح Paymob في البرودكشن مفاتيح **test** | مش مستخدمة دلوقتي (EGP رايح على Whop) |
+| 5 | صفحة الخصوصية ناقصة (التفاصيل في المرحلة 9) | سبب شائع لرفض الإكستنشن |
+
+**خلص (30 نوفمبر):** الدومين على Cloudflare، واستقبال الإيميل، و Resend Verified، و Google OAuth، و R2 (متجرب برفع وتنزيل ومسح و CORS)، ومفتاح الترانسكريبت (متجرب). مفتاح SovereignEG مشترك بين dev و prod بقرار صاحب المشروع.
 
 ---
 
@@ -127,13 +125,18 @@ cd D:\Mohamed\Projects\chrome-extention\Noetix\apps\backend; $env:NOETIX_ENV="pr
 
 ## المرحلة 6: Whop live
 
-اعملها **قبل** الـ deploy، لأن الـ API مش هيقوم من غير المفتاح وسر الـ webhook. وتقدر تعمل الـ webhook قبل ما الـ API يشتغل.
+الـ API مش هيقوم من غير `WHOP_API_KEY` و `WHOP_WEBHOOK_SECRET`، و Whop **مش بيقبل** webhook على لينك مش شغال. فالترتيب:
+
+1. اعمل الخطط والـ API key.
+2. حط في `WHOP_WEBHOOK_SECRET` قيمة **عشوائية طويلة** مؤقتة. متكتبش قيمة سهلة، لأن اللي يخمنها يقدر يبعت webhook مزيف يفعّل خطة.
+3. ارفع الـ API واربط `api.noetixhub.com` (المرحلة 7).
+4. اعمل الـ webhook، وبدّل القيمة المؤقتة بالـ `ws_...` الحقيقي في Railway وفي الملف، واعمل redeploy.
 
 - [ ] اعمل منتج فيه 3 خطط تجديد كل 30 يوم بالدولار: Starter $5 و Pro $15 و Ultimate $26. (`docs/architecture/payments.md` فيه أسعار قديمة، فمتعتمدش عليه في الأسعار.)
 - [ ] خلّي الخطط **Hidden**. الشراء من برّه Noetix مش بيتربط بمستخدم.
 - [ ] فعّل **Accept local currency payments**.
 - [ ] API key بصلاحيات: إنشاء checkout configuration، وقراءة memberships، و **`membership:cancel`**.
-- [ ] Webhook على `https://api.noetixhub.com/api/v1/billing/webhooks/whop` بالأحداث: `membership.activated` و `membership.updated` و `payment.succeeded` و `payment.failed`.
+- [ ] **(بعد المرحلة 7)** Webhook على `https://api.noetixhub.com/api/v1/billing/webhooks/whop` بالأحداث: `membership.activated` و `membership.updated` و `payment.succeeded` و `payment.failed`.
 - [ ] انسخ سر `ws_...` فوراً، لأنه بيظهر مرة واحدة.
 - [ ] تأكد إن `WHOP_ACCOUNT_ID` و `WHOP_PLAN_VARIANTS` قيمهم من حساب **live**. آخر فحص مسجل (28 نوفمبر) كان الحساب الـ live مفيهوش منتجات، فغالباً لازم تحدّث الـ IDs.
 - [ ] اتأكد إنك تقدر تسحب أرباحك لحساب مصري. الوثائق العامة مش بتأكد ده، فاسأل دعم Whop.
