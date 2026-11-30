@@ -1366,6 +1366,8 @@ a.lib-ts-pill:hover { translate: 0 -1px; background: var(--ink); color: #fff; }
   color: var(--soft);
 }
 .lib-pdf-local-banner strong { color: var(--ink); }
+.lib-confirm-delete { flex-wrap: wrap; }
+.lib-confirm-note { max-width: 260px; font-size: 11.5px; line-height: 1.4; color: var(--soft); }
 
 .lib-pdf-index-pill {
   display: inline-flex;

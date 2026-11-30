@@ -7,7 +7,8 @@ const render = (included: boolean) => renderToStaticMarkup(<CloudSyncNotice incl
 describe('what saving a PDF to the cloud tells the user', () => {
   it('explains the button on a plan with cloud storage', () => {
     const html = render(true);
-    expect(html).toContain('only on this device');
+    expect(html).toContain('only in this browser');
+    expect(html).toContain('keep your own copy');
     expect(html).toContain('open it on your other devices');
     expect(html).toContain('Save to cloud');
   });

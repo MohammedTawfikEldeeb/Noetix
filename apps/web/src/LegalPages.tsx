@@ -69,43 +69,146 @@ export function TermsPage() {
 }
 
 export function PrivacyPage() {
+  const mail = <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>;
   return (
-    <LegalShell kicker="LEGAL" title="Privacy Policy" updated="November 28, 2026">
+    <LegalShell kicker="LEGAL" title="Privacy Policy" updated="November 30, 2026">
       <section>
-        <h2>1. What We Collect</h2>
+        <h2>1. Overview</h2>
+        <p>
+          This policy covers the Noetix Chrome extension, the website noetixhub.com and the services behind them.
+          Noetix is operated from Cairo, Egypt. Questions and privacy requests: {mail}.
+        </p>
+        <p>
+          In short: Noetix works on the videos, pages and PDFs you open it on, saves that work to your account so you can
+          return to it, and sends the text it needs to AI services to answer you. We do not sell your data, use it for
+          advertising, or train AI models on your content. You need an account to use Noetix.
+        </p>
+      </section>
+
+      <section>
+        <h2>2. What we collect</h2>
         <ul>
-          <li><strong>Account information:</strong> Name, email address, and profile details from Google OAuth when you sign in.</li>
-          <li><strong>User-saved content:</strong> Transcripts, summaries, highlights, notes, chat messages, and preferences you create inside Noetix.</li>
-          <li><strong>Usage &amp; billing metadata:</strong> Plan tier, billing period dates, feature usage counts, and payment provider transaction identifiers. We never store your full card number or CVV.</li>
+          <li><strong>Account details:</strong> your name, email address and profile picture link from Google when you sign in. We never receive your Google password.</li>
+          <li><strong>YouTube videos:</strong> when the Noetix panel works on a video, we save its ID, address, title and transcript to your library.</li>
+          <li><strong>Web pages:</strong> when you give Noetix access to a page and open the panel on it, the page’s address, title and readable text are saved to your account. This happens when the panel loads the page, before you ask for a summary.</li>
+          <li><strong>PDF documents:</strong> when Noetix opens a PDF, including one from your computer, we save its extracted text, file name, outline, a fingerprint of the file and, for a PDF from the web, its address. The file itself is covered in section 5.</li>
+          <li><strong>What you create:</strong> summaries, notes, highlights and the text you select, chat messages, and your settings.</li>
+          <li><strong>Connections and exports:</strong> if you connect Notion, an access token (stored encrypted) and your workspace name; and a history of your exports.</li>
+          <li><strong>Plan and usage:</strong> your plan, billing dates, how much of each allowance you used, and technical records of AI requests (feature, model, size and cost).</li>
+          <li><strong>Payments:</strong> our payment processor takes your card or wallet details; we do not receive your full card number or security code. The payment notifications it sends us can include your email address, phone number, billing address, IP address, browser details, payment method type and transaction references.</li>
+          <li><strong>Product analytics:</strong> on our website, which pages you visit and a few actions such as opening pricing, with device and browser information. Our servers also record events such as signing in, creating a summary, sending a chat message or exporting, with the type of source but not its content. Signed-in events are linked to your account ID, not your name or email.</li>
+          <li><strong>Errors and server logs:</strong> error reports (the error, technical details, the page or request address and your account ID) and server logs of requests, which our hosting providers may record with IP addresses.</li>
         </ul>
       </section>
+
       <section>
-        <h2>2. What We Do Not Collect</h2>
+        <h2>3. What the extension can see</h2>
         <p>
-          Noetix does <strong>not</strong> track or store your general browsing history or YouTube watch history. We
-          only process the specific video, web page, or PDF that you actively choose to open in the extension.
+          Noetix does not send us your browsing history or your YouTube watch history. It reads a page only on sites you
+          allow, and sends a page’s content to us only when you use Noetix on it, as described above. On sites you have
+          allowed, the extension also runs on later visits to show its selection toolbar and your saved highlights; that
+          alone does not send the page to us. On YouTube watch pages it adds Noetix buttons and reads the player’s
+          current time when you take a note. You can remove site access in Chrome’s extension settings at any time.
         </p>
       </section>
+
       <section>
-        <h2>3. How We Use Your Data</h2>
+        <h2>4. How we use it</h2>
         <p>
-          We use your data strictly to authenticate your session, generate AI summaries and chat responses, sync your
-          notes and highlights across sessions, connect optional exports (such as Notion), and manage your plan.
+          We use your data to sign you in; to make summaries, notes, suggested questions and chat answers; to keep your
+          library in sync; to export where you ask; to run plans, payments and usage limits; to send account emails such
+          as the welcome and subscription messages; to answer support requests; and to keep the service secure, fix
+          errors and understand how the product is used.
         </p>
       </section>
+
       <section>
-        <h2>4. Third-Party Processors</h2>
+        <h2>5. Where your PDF files are</h2>
+        <ul>
+          <li><strong>In your browser:</strong> a copy of a PDF you add can be kept in the browser’s storage, separately for the website and the extension. Signing out does not remove it, so remove it yourself on a shared computer. Your browser can also delete it, for example when you clear site data, so keep your own copy.</li>
+          <li><strong>In the cloud:</strong> on plans with cloud storage, a PDF you add or save from the website library is uploaded so you can open it on your other devices. This can happen automatically when you add it there.</li>
+          <li><strong>If you cancel or your plan ends:</strong> files already saved to the cloud stay and you can still open them. You cannot add more beyond your plan’s allowance. Delete an item from your library to remove its file.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>6. Who processes your data</h2>
+        <p>We share data with these services only as needed to run Noetix:</p>
+        <ul>
+          <li><strong>Supabase:</strong> sign-in and database.</li>
+          <li><strong>Google:</strong> sign-in. Our website and extension also load fonts from Google, and video thumbnails come from YouTube, so Google receives your IP address with those requests.</li>
+          <li><strong>Railway:</strong> hosting for our servers.</li>
+          <li><strong>Cloudflare:</strong> the website, cloud PDF files and incoming support email.</li>
+          <li><strong>SovereignEG:</strong> AI processing. The text needed for your request (such as a transcript, page or PDF text, your question and chat context) is sent to it, and for large PDFs, text used to make the document searchable. SovereignEG may use the provider of the model you pick (for example Anthropic, OpenAI, Google, Meta, Mistral, Qwen or Z.ai) to produce the answer.</li>
+          <li><strong>FreeTranscriptAPI:</strong> receives the ID of a YouTube video, and the caption language if one is chosen, to fetch its transcript.</li>
+          <li><strong>Whop:</strong> checkout, payments and subscriptions.</li>
+          <li><strong>Resend:</strong> sending account emails.</li>
+          <li><strong>PostHog:</strong> product analytics.</li>
+          <li><strong>Sentry:</strong> error reports.</li>
+          <li><strong>Notion:</strong> only if you connect it; what you export is created in your workspace.</li>
+        </ul>
         <p>
-          We rely on trusted infrastructure providers for authentication, database hosting, AI model inference, and
-          payment processing. Payment details are handled directly by our PCI-compliant payment providers.
+          Obsidian and file exports are made on your device. These services may process data in countries other than
+          yours, including in the European Union and the United Kingdom. We may also disclose data when the law requires
+          it, or to protect people and the service from abuse. We do not sell your data.
         </p>
       </section>
+
       <section>
-        <h2>5. Data Deletion &amp; Rights</h2>
+        <h2>7. Chrome Web Store: Limited Use</h2>
         <p>
-          You can delete your account and associated data at any time from your account preferences, or email{' '}
-          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> for privacy requests.
+          The use of information received by the Noetix extension adheres to the{' '}
+          <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq" target="_blank" rel="noreferrer">Chrome Web Store User Data Policy</a>,
+          including the Limited Use requirements. We use it only to provide and improve Noetix’s features. We do not
+          sell it, use or transfer it for personalised or other advertising, or use it to decide creditworthiness. People
+          do not read it, except with your permission, for security or abuse investigations, to comply with the law, or
+          when it has been aggregated and anonymised.
         </p>
+      </section>
+
+      <section>
+        <h2>8. Storage on your device</h2>
+        <p>
+          The extension keeps your sign-in session, settings and a cache of recent content in Chrome’s storage, and PDFs
+          you upload in its own browser storage. Signing out clears your cached content and settings, not those PDF files;
+          remove them in the Noetix reader, or uninstall the extension. The website keeps your sign-in session,
+          preferences and layout choices in browser storage, and our analytics service uses cookies or similar storage.
+        </p>
+      </section>
+
+      <section>
+        <h2>9. How long we keep it, and deleting it</h2>
+        <ul>
+          <li><strong>Your library and account</strong> are kept until you delete them. Deleting a library item removes its summaries, notes, highlights and chats, and we remove its cloud file.</li>
+          <li><strong>Deleting your account</strong> (at the bottom of <a href="/account/preferences#delete-account">your settings</a>) cancels a paid subscription and permanently removes your account, library, cloud PDF files and Notion connection from our live service. Copies may remain in backups until they expire. Pages you exported to Notion, Obsidian or files stay with you.</li>
+          <li><strong>So that deleting does not reset the free allowance,</strong> we keep a scrambled (keyed hash) form of your email with how much of the free allowance you had used, until that allowance would have reset, at most about a month, and then remove it.</li>
+          <li><strong>Payment records</strong> are kept after deletion for accounting, disputes and fraud prevention. They are unlinked from the deleted account, but can still contain the payment details listed in section 2.</li>
+          <li><strong>Public video transcripts</strong> are also kept in a shared cache that is not linked to any user, so a video is not fetched again for each person.</li>
+          <li><strong>Analytics, error reports, logs and emails</strong> are held by the services above for their retention periods, and may outlast your account.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>10. Security</h2>
+        <p>
+          Data is sent over encrypted connections, access to your records is limited to your account, and Notion tokens
+          are encrypted where we store them. No system is perfectly secure; tell us at {mail} if you find a problem.
+        </p>
+      </section>
+
+      <section>
+        <h2>11. Your choices and rights</h2>
+        <p>
+          You can view and delete your content in the library, disconnect Notion in your settings and delete your
+          account. Depending on where you live, you may also have the right to ask for a copy of your data, to correct or
+          delete it, or to object to or limit how we use it, including payment records and analytics. Email {mail} from
+          your account address. You may also complain to your local data protection authority.
+        </p>
+      </section>
+
+      <section>
+        <h2>12. Changes</h2>
+        <p>We will update this page when our practices change, and change the date above. We will tell you about significant changes.</p>
       </section>
     </LegalShell>
   );
@@ -125,6 +228,7 @@ export function RefundPage() {
         <h2>2. Cancellations</h2>
         <ul>
           <li><strong>Recurring monthly subscriptions:</strong> You can cancel at any time from your billing page. Cancellation stops future renewals while keeping your paid access active until the end of the current billing period.</li>
+          <li><strong>Cloud PDF files:</strong> files you already saved stay available after you cancel or your plan ends. You cannot add more beyond your plan’s allowance.</li>
           <li><strong>30-day passes (non-renewing):</strong> These plans do not auto-renew and expire automatically at the end of the 30-day period.</li>
         </ul>
       </section>

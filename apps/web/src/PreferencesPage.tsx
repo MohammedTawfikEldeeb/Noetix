@@ -852,10 +852,10 @@ export function PreferencesPage({ session }: { session: Session }) {
                     <Shield size={18} />
                   </div>
                   <div className="pref-isolation-body">
-                    <h3>Strict Isolation Principle</h3>
+                    <h3>How your content is used</h3>
                     <p>
-                      Your video transcripts, notes, and reading habits are never used to train public AI models.
-                      Content is processed in isolated inference pipelines and never shared.
+                      We don’t sell your content or train AI models on it. To answer you, the text a request needs is
+                      sent to our AI providers. <a href="/privacy">Read the Privacy Policy</a>.
                     </p>
                   </div>
                 </div>

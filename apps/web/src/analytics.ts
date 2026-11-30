@@ -1,4 +1,5 @@
 import posthog from 'posthog-js';
+import { redactProperties } from './analytics-redact';
 
 let initialized = false;
 
@@ -12,6 +13,12 @@ export function initAnalytics(): void {
     capture_pageview: false,
     capture_pageleave: true,
     person_profiles: 'identified_only',
+    // Only the page views and named events this file sends: clicks would carry the titles of
+    // library items, and recordings would carry their text. See the privacy policy.
+    autocapture: false,
+    disable_session_recording: true,
+    capture_heatmaps: false,
+    before_send: (event) => (event ? { ...event, properties: redactProperties(event.properties) } : event),
   });
   initialized = true;
 }

@@ -9,7 +9,8 @@ export function CloudSyncNotice({ included, busy, error, onSave }: { included: b
   return (
     <div className="lib-pdf-local-banner">
       <p>
-        <strong>This PDF file is only on this device.</strong>{' '}
+        <strong>This PDF file is only in this browser.</strong>{' '}
+        Clearing this site’s data removes it, so keep your own copy.{' '}
         {included
           ? 'Save it to the cloud to open it on your other devices. Your summary, notes and highlights are already saved to your account.'
           : 'Your summary, notes and highlights are saved to your account. Opening the file itself on your other devices needs cloud storage, included in paid plans.'}

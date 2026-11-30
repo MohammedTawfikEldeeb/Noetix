@@ -949,6 +949,11 @@ export function ItemDetailView({
             </button>
           ) : (
             <div className="lib-confirm-delete">
+              <span className="lib-confirm-note">
+                {detail.source_type === 'pdf'
+                  ? 'Removes its summary, notes, highlights, chats, and the file copies in the cloud and this browser.'
+                  : 'Removes its summary, notes, highlights and chats.'}
+              </span>
               <button
                 type="button"
                 className="lib-confirm-yes"
@@ -998,7 +1003,7 @@ export function ItemDetailView({
         <div className="lib-pdf-local-banner">
           <input ref={localPdfInputRef} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => void handleAttachLocalPdf(e)} />
           <p>
-            <strong>Open the PDF pages side-by-side:</strong> choose this PDF file from your device to highlight and jump to citations.
+            <strong>The PDF file isn’t in this browser.</strong> Your summary, notes and highlights are saved. Choose the same file from your device to see its pages, highlight and jump to citations.
           </p>
           <button
             type="button"
