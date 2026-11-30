@@ -47,6 +47,8 @@ import {
 } from './library.api';
 import { exportToObsidian } from './obsidian-export';
 import { CloudSyncNotice } from './CloudSyncNotice';
+import { ModelPicker } from './ModelPicker';
+import { writeModelChoice } from './model-choice';
 import type {
   ChatMessage,
   LibraryItemDetail,
@@ -231,6 +233,8 @@ export function ItemDetailView({
 
   function captureError(cause: unknown, setInline: (msg: string) => void, fallback: string) {
     if (isBillingError(cause)) {
+      // The picked model left the plan: the next try runs the plan default.
+      if (cause.code === 'model_not_in_plan') writeModelChoice('auto');
       setBillingError(cause);
       setInline('');
     } else {
@@ -1075,6 +1079,17 @@ export function ItemDetailView({
           );
         })}
       </nav>
+
+      {/* Only where this page asks the AI for something. */}
+      {(tab === 'Chat'
+        || (tab === 'Summary' && detail.source_type === 'pdf')
+        || (tab === 'Notes' && detail.source_type !== 'youtube')) && (
+        <ModelPicker
+          token={token}
+          quotaKey={tab === 'Chat' ? 'chat_messages' : tab === 'Notes' ? 'note_drafts' : 'basic_summaries'}
+          busy={summaryBusy || chatBusy || noteDrafting}
+        />
+      )}
 
       <div className="lib-tab-body">
         {tab === 'Summary' && (

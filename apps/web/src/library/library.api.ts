@@ -1,5 +1,6 @@
 import { getApiBase } from '../PreferencesPage';
 import { parseStreamError, parseWebApiError } from '../billing/billing-errors';
+import { modelHeaders } from './model-choice';
 import type {
   ChatMessage,
   HighlightColor,
@@ -215,6 +216,7 @@ export async function streamChatMessage(
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
+      ...modelHeaders(),
     },
     body: JSON.stringify({
       body: input.body,
@@ -246,6 +248,7 @@ export async function streamPdfSummary(
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
+      ...modelHeaders(),
     },
     body: JSON.stringify({
       content_id: input.contentId,
@@ -276,6 +279,7 @@ export async function streamSelectionSummary(
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
+      ...modelHeaders(),
     },
     body: JSON.stringify({
       content_id: input.contentId,
@@ -318,6 +322,7 @@ export async function draftWebpageNote(
     '/content/webpage-note-draft',
     {
       method: 'POST',
+      headers: modelHeaders(),
       body: JSON.stringify({
         content_id: input.contentId,
         selected_text: input.selectedText,
@@ -360,6 +365,16 @@ export async function getBillingEntitlements(
   token: string,
 ): Promise<{ plan_id: string; quotas: BillingEntitlementQuota[] }> {
   return apiJson(token, '/billing/entitlements', {}, 'Could not load usage');
+}
+
+/** The raw bodies of what the model picker shows; the picker checks their shape. */
+export async function getModelData(token: string): Promise<{ models: unknown; usage: unknown }> {
+  const [models, usage] = await Promise.all([
+    apiJson<unknown>(token, '/models', {}, 'Could not load AI models'),
+    // Without the allowances the list still works; only "what is left" is missing.
+    apiJson<unknown>(token, '/billing/entitlements', {}, 'Could not load usage').catch(() => null),
+  ]);
+  return { models, usage };
 }
 
 export async function updateNote(token: string, noteId: string, body: string): Promise<LibraryNote> {
