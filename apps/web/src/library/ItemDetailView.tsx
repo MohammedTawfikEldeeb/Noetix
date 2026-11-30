@@ -370,6 +370,20 @@ export function ItemDetailView({
     list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
   }, [messages, chatBusy, tab]);
 
+  // Asked only when there is a file on this device that is not in the cloud yet.
+  // Above the early returns below: hooks must run on every render.
+  const canOfferCloud = Boolean(detail && detail.source_type === 'pdf' && pdfBytes && !detail.has_cloud_file && detail.cloud_storage_configured);
+  useEffect(() => {
+    if (!canOfferCloud) return;
+    let active = true;
+    void getBillingEntitlements(token)
+      .then(({ quotas }) => {
+        if (active) setCloudIncluded(quotas.find((quota) => quota.key === 'pdf_cloud_storage_mb')?.included ?? true);
+      })
+      .catch(() => { if (active) setCloudIncluded(true); });
+    return () => { active = false; };
+  }, [canOfferCloud, token]);
+
   if (loading) {
     return (
       <div className="lib-detail-state">
@@ -793,19 +807,6 @@ export function ItemDetailView({
       setChatBusy(false);
     }
   }
-
-  // Asked only when there is a file on this device that is not in the cloud yet.
-  const canOfferCloud = Boolean(detail && detail.source_type === 'pdf' && pdfBytes && !detail.has_cloud_file && detail.cloud_storage_configured);
-  useEffect(() => {
-    if (!canOfferCloud) return;
-    let active = true;
-    void getBillingEntitlements(token)
-      .then(({ quotas }) => {
-        if (active) setCloudIncluded(quotas.find((quota) => quota.key === 'pdf_cloud_storage_mb')?.included ?? true);
-      })
-      .catch(() => { if (active) setCloudIncluded(true); });
-    return () => { active = false; };
-  }, [canOfferCloud, token]);
 
   async function handleCloudSync() {
     if (!detail || detail.source_type !== 'pdf' || !pdfBytes || cloudSyncBusy) return;
