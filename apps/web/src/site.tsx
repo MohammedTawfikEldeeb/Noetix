@@ -15,6 +15,7 @@ import { ContactPage, PrivacyPage, RefundPage, TermsPage } from './LegalPages';
 import { useCheckout } from './checkout';
 import { priceText, useCurrency } from './currency';
 import { watchForRemoteSignOut } from './session-watch';
+import { recordSignIn } from './record-sign-in';
 import { LibraryPage } from './library/LibraryPage';
 import type { SourceType } from './library/library.types';
 
@@ -616,6 +617,9 @@ export function App() {
 
   useEffect(() => watchForRemoteSignOut(), []);
   useExtensionSync(session, path !== '/login');
+  useEffect(() => {
+    if (session) void recordSignIn(session, getApiBase());
+  }, [session?.user.id, session?.user.last_sign_in_at]);
 
   const prevUserIdRef = useRef<string | null>(null);
   useEffect(() => {
