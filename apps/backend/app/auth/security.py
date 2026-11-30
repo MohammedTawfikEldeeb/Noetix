@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.settings import settings
 from app.db.models import Profile, RevokedAuthSession
-from app.db.session import get_user_session
+from app.db.session import get_system_session, get_user_session
 from app.observability.sentry import set_sentry_user
 from app.utils.http import shared_client
 
@@ -160,9 +160,10 @@ async def get_current_user(authorization: str | None = Header(default=None)) -> 
                 select(
                     exists(select(Profile.id).where(Profile.id == user_id)),
                     exists(select(RevokedAuthSession.session_id_hash).where(RevokedAuthSession.session_id_hash == sess_hash)),
+                    exists(select(Profile.id).where(Profile.id == user_id, Profile.usage_restored_at.is_(None))),
                 )
             )).one()
-            has_profile, is_revoked = bool(row[0]), bool(row[1])
+            has_profile, is_revoked, is_new = bool(row[0]), bool(row[1]), bool(row[2])
     except HTTPException:
         raise
     except Exception as error:
@@ -171,8 +172,25 @@ async def get_current_user(authorization: str | None = Header(default=None)) -> 
     if not has_profile or is_revoked:
         logger.warning("auth.failure", extra={"auth_failure": "inactive_session"})
         raise HTTPException(status_code=401, detail="Session is no longer active.", headers={"WWW-Authenticate": "Bearer"})
+    if is_new:
+        await _apply_carried_over_usage(user_id, claims)
     set_sentry_user(user_id)
     return AuthenticatedUser(id=user_id, claims=claims, access_token=token)
+
+
+async def _apply_carried_over_usage(user_id: UUID, claims: dict[str, Any]) -> None:
+    """Runs before a new account's first request does anything. A failure refuses the request
+    (the client retries) rather than letting it spend a freshly reset allowance."""
+    # Imported here: the billing service itself imports this module.
+    from app.services.billing.carryover import restore_usage
+
+    email = claims.get("email")
+    try:
+        async with get_system_session(user_id) as session:
+            await restore_usage(session, user_id, email if isinstance(email, str) else None, datetime.now(UTC))
+    except Exception as error:
+        logger.exception("auth.usage_restore_failed")
+        raise HTTPException(status_code=503, detail="Authentication is temporarily unavailable.") from error
 
 
 async def get_optional_user(authorization: str | None = Header(default=None)) -> AuthenticatedUser | None:

@@ -93,6 +93,7 @@ export function DeleteAccountSection({ session, apiBase }: { session: Session; a
               <li>PDF files saved to the cloud, and the PDF copies kept in this browser.</li>
               <li>Your Notion connection. Pages already exported to Notion or Obsidian stay where they are.</li>
               <li>A paid subscription is cancelled, and any time left on it is lost.</li>
+              <li>Signing up again doesn’t reset the free allowance: we keep a scrambled form of your email and how much you used, until that allowance would have reset (a month at most).</li>
             </ul>
             {notice && <p className="pref-danger-notice" role="status">{notice}</p>}
             {stage === 'confirm' ? (

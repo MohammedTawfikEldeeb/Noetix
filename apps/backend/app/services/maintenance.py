@@ -31,6 +31,7 @@ from sqlalchemy import delete
 from app.auth.rate_limit import _consume as consume_window
 from app.db.models import AuthRateLimit
 from app.db.session import get_system_session
+from app.services.billing.carryover import purge_expired as purge_expired_carryover
 
 logger = logging.getLogger("noetix.maintenance")
 
@@ -45,6 +46,8 @@ async def purge_expired_rate_limits(now: datetime | None = None) -> int:
     now = now or datetime.now(UTC)
     async with get_system_session() as session:
         result = await session.execute(delete(AuthRateLimit).where(AuthRateLimit.expires_at < now))
+        # Usage kept from deleted accounts goes as soon as its window has ended.
+        await purge_expired_carryover(session, now)
     return int(result.rowcount or 0)
 
 

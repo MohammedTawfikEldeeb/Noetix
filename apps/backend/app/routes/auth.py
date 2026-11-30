@@ -18,6 +18,7 @@ from app.config.settings import settings
 from app.db.models import PdfContent, Profile, RevokedAuthSession, Subscription, UserPreference
 from app.db.session import get_system_session, get_user_session
 from app.services import analytics
+from app.services.billing.carryover import remember_usage
 from app.services.email import send_email, welcome_email
 from app.services.payments.base import PaymentError
 from app.services.payments.registry import get_provider
@@ -328,6 +329,16 @@ async def _delete_cloud_files(user_id: UUID) -> None:
         raise failure
 
 
+async def _remember_usage(user: AuthenticatedUser) -> None:
+    """The counters go with the account, so what was spent is noted first; otherwise deleting
+    and signing up again would reset the free plan."""
+    email = user.claims.get("email")
+    if not isinstance(email, str) or not email.strip():
+        return
+    async with get_system_session(user.id) as session:
+        await remember_usage(session, user.id, email, datetime.now(UTC))
+
+
 # Deleting an account needs a Google sign-in this recent. Only "oauth" counts: the extension's
 # sessions come from a one-time code ("otp") that any signed-in website session can ask for, so
 # counting it would let an old session approve its own deletion.
@@ -360,6 +371,7 @@ async def delete_account(
         raise HTTPException(status_code=403, detail="Sign in with Google again to confirm deleting your account.")
     await _cancel_paid_subscription(user.id)
     await _delete_cloud_files(user.id)
+    await _remember_usage(user)
     await _supabase_admin_request("DELETE", f"admin/users/{user.id}")
     logger.info("auth.account_deleted", extra={"user_id": str(user.id)})
     analytics.capture(user.id, "account_deleted")

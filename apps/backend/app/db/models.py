@@ -52,6 +52,8 @@ class Profile(TimestampMixin, Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("auth.users.id", ondelete="CASCADE"), primary_key=True)
     display_name: Mapped[str | None] = mapped_column(String(120))
     welcome_email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # NULL until the first request: usage carried over from a deleted account is applied then.
+    usage_restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     preferences: Mapped[UserPreference | None] = relationship(back_populates="profile", cascade="all, delete-orphan")
 
@@ -563,6 +565,23 @@ class RevokedAuthSession(Base):
     user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class DeletedAccountUsage(Base):
+    """Allowances a deleted account had spent, kept until their window ends so that signing up
+    again does not reset the free plan (`services/billing/carryover`). Server-only."""
+
+    __tablename__ = "deleted_account_usage"
+    __table_args__ = (
+        CheckConstraint("used > 0", name="ck_deleted_account_usage_used_positive"),
+        Index("ix_deleted_account_usage_expiry", "expires_at"),
+    )
+
+    email_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    used: Mapped[int] = mapped_column(Integer, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class AuthRateLimit(Base):
