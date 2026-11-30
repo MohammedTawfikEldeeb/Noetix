@@ -4,7 +4,6 @@ import {
   BookOpen,
   Check,
   Cloud,
-  CloudUpload,
   Copy,
   Download,
   ExternalLink,
@@ -44,7 +43,10 @@ import {
   streamSelectionSummary,
   syncPdfToCloud,
   updateNote,
+  getBillingEntitlements,
 } from './library.api';
+import { exportToObsidian } from './obsidian-export';
+import { CloudSyncNotice } from './CloudSyncNotice';
 import type {
   ChatMessage,
   LibraryItemDetail,
@@ -185,6 +187,8 @@ export function ItemDetailView({
   const [pdfAttachBusy, setPdfAttachBusy] = useState('');
   const [pdfAttachError, setPdfAttachError] = useState('');
   const [cloudSyncBusy, setCloudSyncBusy] = useState(false);
+  /** Whether the plan has cloud PDF storage; `null` until known. */
+  const [cloudIncluded, setCloudIncluded] = useState<boolean | null>(null);
   const localPdfInputRef = useRef<HTMLInputElement>(null);
 
   const [summaryBusy, setSummaryBusy] = useState(false);
@@ -599,6 +603,30 @@ export function ItemDetailView({
     }
   }
 
+  async function handleObsidianExport() {
+    if (!detail || exportBusy) return;
+    setExportBusy(true);
+    setExportFeedback(null);
+    setBillingError(null);
+    setExportOpen(false);
+    try {
+      const path = await exportToObsidian(token, detail);
+      setExportFeedback({ kind: 'success', message: `Opening “${path}” in Obsidian. Allow your browser to open the app if asked.` });
+      onUsageChanged?.();
+    } catch (cause) {
+      if (isBillingError(cause)) {
+        setBillingError(cause);
+      } else {
+        setExportFeedback({
+          kind: 'error',
+          message: cause instanceof Error ? cause.message : 'Could not export to Obsidian.',
+        });
+      }
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
   async function handleDeleteItem() {
     if (!detail || deleteBusy) return;
     setDeleteBusy(true);
@@ -766,6 +794,19 @@ export function ItemDetailView({
     }
   }
 
+  // Asked only when there is a file on this device that is not in the cloud yet.
+  const canOfferCloud = Boolean(detail && detail.source_type === 'pdf' && pdfBytes && !detail.has_cloud_file && detail.cloud_storage_configured);
+  useEffect(() => {
+    if (!canOfferCloud) return;
+    let active = true;
+    void getBillingEntitlements(token)
+      .then(({ quotas }) => {
+        if (active) setCloudIncluded(quotas.find((quota) => quota.key === 'pdf_cloud_storage_mb')?.included ?? true);
+      })
+      .catch(() => { if (active) setCloudIncluded(true); });
+    return () => { active = false; };
+  }, [canOfferCloud, token]);
+
   async function handleCloudSync() {
     if (!detail || detail.source_type !== 'pdf' || !pdfBytes || cloudSyncBusy) return;
     setCloudSyncBusy(true);
@@ -836,22 +877,10 @@ export function ItemDetailView({
 
         <div className="lib-detail-actions">
           {detail.source_type === 'pdf' && detail.has_cloud_file && (
-            <span className="lib-cloud-badge" title="Synced to Cloudflare R2 — available on all your devices">
+            <span className="lib-cloud-badge" title="The PDF file is saved to your account, so it opens on all your devices">
               <Cloud size={13} />
-              <span>Synced</span>
+              <span>Saved to cloud</span>
             </span>
-          )}
-          {detail.source_type === 'pdf' && pdfBytes && !detail.has_cloud_file && detail.cloud_storage_configured && (
-            <button
-              type="button"
-              className="lib-action"
-              disabled={cloudSyncBusy}
-              title="Sync this PDF to cloud storage so it opens on all your devices"
-              onClick={() => void handleCloudSync()}
-            >
-              {cloudSyncBusy ? <Loader2 size={14} className="spin" /> : <CloudUpload size={14} />}
-              <span>{cloudSyncBusy ? 'Syncing…' : 'Sync PDF'}</span>
-            </button>
           )}
           {detail.source_type === 'pdf' && pdfBytes && !readerOpen && (
             <button type="button" className="lib-action" onClick={() => setReaderOpen(true)}>
@@ -899,6 +928,9 @@ export function ItemDetailView({
                 </button>
                 <button type="button" role="menuitem" onClick={() => void handleNotionExport()}>
                   Export to Notion
+                </button>
+                <button type="button" role="menuitem" onClick={() => void handleObsidianExport()}>
+                  Export to Obsidian
                 </button>
               </div>
             )}
@@ -955,6 +987,10 @@ export function ItemDetailView({
         <div style={{ marginTop: 14 }}>
           <QuotaAlert error={billingError} onDismiss={() => setBillingError(null)} />
         </div>
+      )}
+
+      {canOfferCloud && cloudIncluded !== null && (
+        <CloudSyncNotice included={cloudIncluded} busy={cloudSyncBusy} error={pdfAttachError} onSave={() => void handleCloudSync()} />
       )}
 
       {detail.source_type === 'pdf' && !pdfBytes && (

@@ -460,6 +460,16 @@ export async function exportToNotion(token: string, detail: LibraryItemDetail): 
   );
 }
 
+/** Obsidian is a hand-off on the user's machine; the server counts and records it. */
+export async function trackObsidianExport(token: string, input: { contentId: string; scope: string }): Promise<void> {
+  await apiJson<void>(
+    token,
+    '/exports/obsidian',
+    { method: 'POST', body: JSON.stringify({ content_id: input.contentId, scope: input.scope }) },
+    'Could not export to Obsidian',
+  );
+}
+
 function markdownToPlainText(markdown: string): string {
   return markdown
     .replace(/^#{1,6}\s+/gm, '')
