@@ -74,9 +74,9 @@ export default defineConfig({
     const env = buildEnv(mode);
     return {
       name: 'Noetix',
-      description: 'Understand more. Remember better.',
-      version: '0.1.0',
-      permissions: ['sidePanel', 'activeTab', 'storage', 'clipboardWrite', 'identity', 'scripting', 'contextMenus'],
+      description: 'Summarize YouTube videos, web pages and PDFs, ask questions, take notes and highlights, then export them.',
+      version: '0.1.2',
+      permissions: ['sidePanel', 'activeTab', 'storage', 'clipboardWrite', 'scripting', 'contextMenus'],
       externally_connectable: { matches: webOrigins(env, mode).map((origin) => `${origin}/*`) },
       host_permissions: apiHostPermissions(env),
       // file:///* lets Noetix read a PDF opened from this computer (Chrome also asks the user to

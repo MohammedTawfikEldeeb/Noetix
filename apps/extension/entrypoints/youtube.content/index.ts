@@ -1,7 +1,9 @@
 import brandMark from '../../../../assets/n_icon_withoutbackground.png';
 
 export default defineContentScript({
-  matches: ['https://www.youtube.com/watch*'],
+  // All of YouTube, not just /watch: YouTube changes pages without loading them again, so a
+  // script limited to /watch never runs for someone who started on the home page.
+  matches: ['https://www.youtube.com/*'],
   runAt: 'document_idle',
   main() {
     const actions = [
@@ -14,6 +16,11 @@ export default defineContentScript({
     let hoverCollapseTimer = 0;
 
     const attachToolbar = () => {
+      // Buttons belong to watch pages only; the player element can outlive the page it was on.
+      if (location.pathname !== '/watch') {
+        document.querySelectorAll('[data-noetix-toolbar]').forEach((toolbarHost) => toolbarHost.remove());
+        return;
+      }
       const player = document.querySelector<HTMLElement>('#movie_player');
       if (!player || player.querySelector(':scope > [data-noetix-toolbar]')) return;
       const host = document.createElement('div');
@@ -181,7 +188,11 @@ export default defineContentScript({
 
     attachToolbar();
     window.setTimeout(attachToolbar, 500);
-    document.addEventListener('yt-navigate-finish', attachToolbar);
+    document.addEventListener('yt-navigate-finish', () => {
+      attachToolbar();
+      // The player may still be building right after an in-page navigation.
+      window.setTimeout(attachToolbar, 500);
+    });
 
     const getMainVideo = (root: ParentNode = document): HTMLVideoElement | null =>
       root.querySelector<HTMLVideoElement>('ytd-watch-flexy #movie_player video.html5-main-video')

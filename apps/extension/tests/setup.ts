@@ -8,10 +8,6 @@ const defaultChromeMock = {
     },
   },
   permissions: { contains: async () => true, request: async () => true },
-  identity: {
-    getRedirectURL: () => 'https://test-extension.chromiumapp.org/',
-    launchWebAuthFlow: (_options: unknown, callback: (url: string) => void) => callback('https://test-extension.chromiumapp.org/?code=oauth-code'),
-  },
   runtime: { lastError: undefined },
 };
 

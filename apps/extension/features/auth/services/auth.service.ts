@@ -1,6 +1,5 @@
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import { AUTH_STORAGE_KEY } from '../session/auth-handoff';
-import type { OAuthOptions } from '../types/auth.types';
 
 export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
@@ -71,61 +70,6 @@ export async function ensureOriginPermission(url: string): Promise<void> {
   if (await chrome.permissions.contains({ origins: [origin] })) return;
   const granted = await chrome.permissions.request({ origins: [origin] });
   if (!granted) throw new Error(`Allow access to ${new URL(url).host} in the extension permission prompt.`);
-}
-
-function launchWebAuthFlow(url: string): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    chrome.identity.launchWebAuthFlow({ url, interactive: true }, (redirectedTo) => {
-      const error = chrome.runtime.lastError;
-      if (error || !redirectedTo) {
-        reject(new Error(error?.message || 'Sign-in was cancelled.'));
-        return;
-      }
-      resolve(redirectedTo);
-    });
-  });
-}
-
-export async function oauthWithProvider(provider: 'google', options: OAuthOptions = {}): Promise<Session> {
-  if (!supabaseConfigured || !supabaseUrl) {
-    throw new Error('Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in apps/extension/.env, then rebuild the extension.');
-  }
-  const apiBase = await getApiBase();
-  await ensureOriginPermission(apiBase);
-  await ensureOriginPermission(supabaseUrl);
-  const redirectTo = chrome.identity.getRedirectURL();
-  const authResult = options.link
-    ? await supabase.auth.linkIdentity({
-        provider,
-        options: { redirectTo, skipBrowserRedirect: true },
-      })
-    : await supabase.auth.signInWithOAuth({
-        provider,
-        options: { redirectTo, skipBrowserRedirect: true },
-      });
-  if (authResult.error) throw authResult.error;
-  const authorizeUrl = authResult.data.url;
-  if (!authorizeUrl) throw new Error(`Could not start ${provider} sign-in.`);
-  const callbackUrl = new URL(await launchWebAuthFlow(authorizeUrl));
-  const callbackError = callbackUrl.searchParams.get('error_description') || callbackUrl.searchParams.get('error');
-  if (callbackError) throw new Error(callbackError);
-  const code = callbackUrl.searchParams.get('code');
-  let session: Session | null = null;
-  if (code) {
-    const result = await supabase.auth.exchangeCodeForSession(code);
-    if (result.error) throw result.error;
-    session = result.data.session;
-  } else {
-    const fragment = new URLSearchParams(callbackUrl.hash.replace(/^#/, ''));
-    const accessToken = fragment.get('access_token');
-    const refreshToken = fragment.get('refresh_token');
-    if (!accessToken || !refreshToken) throw new Error('The provider returned an incomplete sign-in response.');
-    const result = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-    if (result.error) throw result.error;
-    session = result.data.session;
-  }
-  if (!session) throw new Error('Sign-in did not create a session.');
-  return session;
 }
 
 let refreshInFlight: Promise<Session | null> | null = null;

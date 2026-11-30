@@ -7,8 +7,4 @@ export interface AuthErrorShape {
   message?: string;
 }
 
-export interface OAuthOptions {
-  link?: boolean;
-}
-
 export type { Session };
