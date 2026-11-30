@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Brain, Check, ChevronDown, Lock, Sparkles, Zap } from 'lucide-react';
-// The same list logic as the extension's picker, so both group, order and word models alike.
 import {
   buildModelOptions,
-  normalizeEntitlements,
   normalizeModelCatalog,
+  normalizeQuotas,
   quotaForModel,
   quotaHealth,
   quotaShortText,
   selectedOptionValue,
+  type ModelCatalog,
   type ModelOption,
-} from '../../../extension/features/models/utils/model-options';
-import type { Entitlements, ModelCatalog } from '../../../extension/features/models/types/models.types';
+  type Quota,
+} from './model-options';
 import { getModelData } from './library.api';
 import { readModelChoice, writeModelChoice } from './model-choice';
 
@@ -30,7 +30,7 @@ function Speed({ speed }: { speed: 'fast' | 'thinking' }) {
  */
 export function ModelPicker({ token, quotaKey, busy }: { token: string; quotaKey: string; busy: boolean }) {
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
-  const [entitlements, setEntitlements] = useState<Entitlements | null>(null);
+  const [quotas, setQuotas] = useState<Quota[]>([]);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [choice, setChoice] = useState(() => readModelChoice());
@@ -51,7 +51,7 @@ export function ModelPicker({ token, quotaKey, busy }: { token: string; quotaKey
         writeModelChoice(usable);
         setChoice(usable);
         setCatalog(next);
-        setEntitlements(normalizeEntitlements(usage));
+        setQuotas(normalizeQuotas(usage));
         setFailed(false);
       })
       .catch(() => { if (active) setFailed(true); });
@@ -89,7 +89,7 @@ export function ModelPicker({ token, quotaKey, busy }: { token: string; quotaKey
 
   const value = selectedOptionValue(catalog, choice);
   const current = catalog.models.find((model) => model.id === (value === 'auto' ? catalog.default : value));
-  const quota = quotaForModel(entitlements, current, quotaKey);
+  const quota = quotaForModel(quotas, current, quotaKey);
   const left = quotaShortText(quota);
   const health = quota ? quotaHealth(quota, current?.credits) : 'ok';
   const activeProvider = providers.includes(provider) ? provider : '';
