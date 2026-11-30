@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { cancelSubscription } from './cancel-subscription';
 
-export function CancelSubscription({ token, apiBase, endsOn, onCancelled }: {
-  token: string; apiBase: string; endsOn: string; onCancelled: () => void;
+export function CancelSubscription({ token, apiBase, planName, endsOn, onCancelled }: {
+  token: string; apiBase: string; planName: string; endsOn: string; onCancelled: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -22,14 +22,25 @@ export function CancelSubscription({ token, apiBase, endsOn, onCancelled }: {
   }
 
   if (!confirming) {
-    return <p><button type="button" className="billing-cancel-link" onClick={() => setConfirming(true)}>Cancel subscription</button></p>;
+    return (
+      <div className="billing-cancel">
+        <div className="billing-cancel-copy">
+          <strong>Auto-renewal is on</strong>
+          <span>Cancelling only stops the automatic renewal. Your {planName} plan stays active until {endsOn}.</span>
+        </div>
+        <button type="button" className="billing-cancel-button" onClick={() => setConfirming(true)}>Cancel auto-renewal</button>
+      </div>
+    );
   }
   return (
-    <div className="billing-cancel">
-      <p>You won’t be charged again. Your plan stays active until {endsOn}, then your account moves to Free.</p>
+    <div className="billing-cancel is-confirming" role="group" aria-label="Cancel auto-renewal">
+      <div className="billing-cancel-copy">
+        <strong>Cancel auto-renewal?</strong>
+        <span>You keep everything in your {planName} plan until {endsOn}. You won’t be charged again, and after that date your account moves to Free.</span>
+      </div>
       <div className="billing-cancel-actions">
-        <button type="button" className="billing-cancel-confirm" disabled={busy} onClick={() => void confirm()}>{busy ? 'Cancelling…' : 'Cancel subscription'}</button>
-        <button type="button" className="billing-cancel-keep" disabled={busy} onClick={() => { setConfirming(false); setError(''); }}>Keep my plan</button>
+        <button type="button" className="billing-cancel-confirm" disabled={busy} onClick={() => void confirm()}>{busy ? 'Cancelling…' : 'Yes, cancel auto-renewal'}</button>
+        <button type="button" className="billing-cancel-button" disabled={busy} onClick={() => { setConfirming(false); setError(''); }}>Keep auto-renewal</button>
       </div>
       {error && <p className="billing-cancel-error" role="alert">{error}</p>}
     </div>
