@@ -173,7 +173,7 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
           } else if (change && price(plan) < currentPrice) {
             cta = change.url
               ? <a className={`plan-cta ${tone}`} href={change.url} target="_blank" rel="noreferrer">Switch in your subscription <ArrowRight size={14} /></a>
-              : <span className={`plan-cta ${tone} is-disabled`} aria-disabled="true">Switch in your subscription</span>;
+              : <span className={`plan-cta ${tone} is-disabled`} aria-disabled="true">Cancel first to switch</span>;
           } else {
             cta = checkoutButton(plan, tone, <>{verb} {plan.name} <ArrowRight size={14} /></>);
           }

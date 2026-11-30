@@ -1,4 +1,5 @@
 from decimal import Decimal
+import asyncio
 import base64
 import json
 from contextlib import asynccontextmanager
@@ -113,6 +114,46 @@ def test_checkout_asks_whop_for_a_server_side_configuration_that_names_the_buyer
     assert sent["variant_id"] == "plan_pro" and sent["account_id"] == "biz_1"
     assert sent["metadata"] == {"noetix_user_id": str(USER.id), "noetix_plan_id": "pro"}
     assert sent["redirect_url"].endswith("/account/billing?checkout=success&plan=pro")
+
+
+def whop_answering(*replies):
+    """A provider whose Whop gives these replies in turn."""
+    queue = list(replies)
+    requests: list[httpx.Request] = []
+
+    def handle(request):
+        requests.append(request)
+        return queue.pop(0)
+
+    provider = WhopProvider(api_key="key", api_base="https://api.test/v1", transport=httpx.MockTransport(handle))
+    return provider, requests
+
+
+def test_cancelling_renewal_asks_whop_to_keep_the_paid_period():
+    provider, requests = whop_answering(httpx.Response(200, json={"status": "active", "cancel_at_period_end": True}))
+    asyncio.run(provider.cancel_at_period_end("mem_1"))
+    assert (requests[0].method, requests[0].url.path) == ("POST", "/v1/memberships/mem_1/cancel")
+    assert json.loads(requests[0].content) == {"cancel_at_period_end": True}
+
+
+def test_cancelling_renewal_is_not_reported_done_unless_whop_confirms_it():
+    provider, _ = whop_answering(httpx.Response(200, json={"status": "active", "cancel_at_period_end": False}))
+    with pytest.raises(PaymentError):
+        asyncio.run(provider.cancel_at_period_end("mem_1"))
+
+
+@pytest.mark.parametrize("state, accepted", [
+    ({"status": "active", "cancel_at_period_end": True}, True),
+    ({"status": "canceled"}, True),
+    ({"status": "active", "cancel_at_period_end": False}, False),
+])
+def test_a_refused_cancel_counts_only_when_the_membership_will_not_renew(state, accepted):
+    provider, _ = whop_answering(httpx.Response(409, json={}), httpx.Response(200, json=state))
+    if accepted:
+        asyncio.run(provider.cancel_at_period_end("mem_1"))
+    else:
+        with pytest.raises(PaymentError):
+            asyncio.run(provider.cancel_at_period_end("mem_1"))
 
 
 def test_checkout_needs_a_signed_in_user(monkeypatch):

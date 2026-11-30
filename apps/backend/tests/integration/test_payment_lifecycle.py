@@ -36,13 +36,17 @@ class Whop:
         self.cancelled: list[str] = []
         self.checkouts: list[dict] = []
         self.cancel_fails = False
+        self.cancel_requests: list[dict] = []
 
     async def request(self, provider, method, path, *, missing_ok=False, **kwargs):
         if path.endswith("/cancel"):
             if self.cancel_fails:
                 raise PaymentError("payment_provider_unreachable", "down", 502)
             self.cancelled.append(path.split("/")[2])
-            return {}
+            self.cancel_requests.append(kwargs["json"])
+            return {"status": "active", "cancel_at_period_end": True} if kwargs["json"].get("cancel_at_period_end") else {}
+        if method == "GET" and path.startswith("/memberships/") and self.cancel_fails:
+            return {"status": "active", "cancel_at_period_end": False}  # still set to renew
         if path == "/checkout_configurations":
             self.checkouts.append(kwargs["json"])
             return {"purchase_url": "https://sandbox.whop.com/checkout/ch_test"}
@@ -303,6 +307,48 @@ def test_paying_again_after_expiry_restores_access(make_user, client):
     deliver(client, "membership.updated", membership(user, mid="mem_old", status="expired", start=NOW - timedelta(days=2)))
     deliver(client, "membership.activated", membership(user, "starter", mid="mem_new"))
     assert plan_of(user) == "starter"
+
+
+# ---- cancelling from the billing page ----
+
+def test_a_subscriber_cancels_from_the_site_and_keeps_the_paid_period(make_user, client, admin_engine, whop):
+    user = make_user()
+    deliver(client, "membership.activated", membership(user))
+    assert user.get("/billing/me").json()["can_cancel"] is True
+
+    response = user.post("/billing/cancel", json={})
+
+    assert response.status_code == 200, response.text
+    mid = f"mem_{user.id.hex[:12]}"
+    # Never the immediate form of Whop's cancel.
+    assert (whop.cancelled, whop.cancel_requests) == ([mid], [{"cancel_at_period_end": True}])
+    after = user.get("/billing/me").json()
+    assert (after["plan"]["id"], after["status"], after["can_cancel"], after["auto_renew"]) == ("pro", "cancelled", False, False)
+    # Asking again is not an error and does not call Whop again; its webhook then agrees.
+    assert user.post("/billing/cancel", json={}).status_code == 200
+    assert whop.cancelled == [mid]
+    deliver(client, "membership.cancel_at_period_end_changed", membership(user, cancel=True))
+    assert row(admin_engine, user)["status"] == "cancelled"
+
+
+def test_a_cancellation_whop_does_not_accept_changes_nothing(make_user, client, admin_engine, whop):
+    user = make_user()
+    deliver(client, "membership.activated", membership(user))
+    whop.cancel_fails = True
+
+    assert user.post("/billing/cancel", json={}).status_code == 502
+    stored = row(admin_engine, user)
+    assert (stored["status"], stored["cancel_at_period_end"]) == ("active", False)
+
+
+def test_there_is_nothing_to_cancel_on_the_free_plan_and_nobody_elses_to_cancel(make_user, client, whop):
+    buyer, bystander = make_user(), make_user()
+    deliver(client, "membership.activated", membership(buyer))
+
+    response = bystander.post("/billing/cancel", json={})
+
+    assert (response.status_code, response.json()["error"]["code"]) == (409, "nothing_to_cancel")
+    assert whop.cancelled == [] and buyer.get("/billing/me").json()["can_cancel"] is True
 
 
 # ---- upgrades and replaced memberships ----

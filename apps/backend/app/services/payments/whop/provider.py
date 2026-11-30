@@ -24,9 +24,14 @@ logger = logging.getLogger(__name__)
 TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
 
+def _will_not_renew(membership: dict[str, Any]) -> bool:
+    return bool(membership.get("cancel_at_period_end")) or membership.get("status") in {"canceled", "expired", "completed"}
+
+
 class WhopProvider:
     name = "whop"
     supports_reconciliation = True
+    supports_period_end_cancel = True
 
     def __init__(
         self,
@@ -121,6 +126,21 @@ class WhopProvider:
         if plan_id is not None and plan_id not in catalog.plans:
             raise IgnoredEvent(f"Plan '{plan_id}' is not in the catalog.")
         return resolved
+
+    async def cancel_at_period_end(self, provider_subscription_id: str) -> None:
+        """Stop renewing; what is paid for stays usable. Returns only once Whop confirms it."""
+        path = f"/memberships/{provider_subscription_id}"
+        try:
+            # Without this flag Whop ends the membership at once.
+            data = await self._request("POST", f"{path}/cancel", json={"cancel_at_period_end": True})
+        except PaymentError as refused:
+            # Whop does not say how it answers for one that is already ending (cancelled on
+            # their site, say). What matters is whether it will renew.
+            if not _will_not_renew(await self._request("GET", path)):
+                raise refused
+            return
+        if not _will_not_renew(data):
+            raise PaymentError("payment_provider_error", "The payment provider did not confirm the cancellation.", 502)
 
     async def cancel_subscription(self, provider_subscription_id: str) -> None:
         # No cancel_at_period_end: the membership ends now, so nothing renews after the

@@ -8,14 +8,23 @@ from pydantic import BaseModel, Field
 
 from app.auth.security import AuthenticatedUser, get_current_user
 from app.config.settings import settings
-from app.db.models import Profile
-from app.db.session import get_user_session
+from app.db.models import Profile, Subscription
+from app.db.session import get_system_session, get_user_session
 from app.schemas.errors import error_payload
 from app.services.billing.errors import BillingError
 from app.services.billing.fx import egp_per_usd, egp_price
 from app.services.billing.registry import DEFAULT_PLAN_ID, catalog_cache
-from app.services.billing.subscriptions import effective_plan_id, get_subscription, has_paid_access
+from app.services.billing.subscriptions import (
+    EventType,
+    SubscriptionEvent,
+    apply_event,
+    effective_plan_id,
+    get_subscription,
+    has_paid_access,
+    lock_user,
+)
 from app.services.payments.base import CheckoutRequest, InvalidWebhookError, PaymentError
+from app.services.payments.cancellation import can_cancel_renewal
 from app.services.payments.registry import get_provider, provider_name_for_currency
 from app.services.payments.webhooks import process_webhook
 
@@ -58,7 +67,7 @@ async def start_checkout(body: CheckoutBody, user: AuthenticatedUser = Depends(g
         if plan.price_usd_monthly < current_price:
             raise BillingError(
                 "downgrade_via_subscription",
-                "To move to a cheaper plan, change it from your subscription page; it takes effect when your current period ends.",
+                "To move to a cheaper plan, cancel your subscription first, then choose the new plan when your current period ends.",
                 409,
             )
 
@@ -115,6 +124,36 @@ async def start_checkout(body: CheckoutBody, user: AuthenticatedUser = Depends(g
     except PaymentError as error:
         return _payment_error(error)
     return {"provider": session_.provider, "checkout_url": session_.checkout_url, "plan_id": session_.plan_id}
+
+
+@router.post("/billing/cancel")
+async def cancel_renewal(user: AuthenticatedUser = Depends(get_current_user)):
+    """Stop the caller's subscription from renewing. They keep it until the paid period ends."""
+    now = datetime.now(timezone.utc)
+    async with get_user_session(user.id) as session:
+        sub = await get_subscription(session, user.id)
+    if sub is not None and sub.cancel_at_period_end and has_paid_access(sub, now):
+        return {"status": "cancelled", "access_until": sub.current_period_end.isoformat()}
+    if sub is None or not can_cancel_renewal(sub):
+        raise BillingError("nothing_to_cancel", "You have no subscription that renews.", 409)
+    provider_name, membership_id = sub.provider, sub.provider_subscription_id
+    access_until = sub.current_period_end
+    try:
+        await get_provider(provider_name).cancel_at_period_end(membership_id)
+    except PaymentError as error:
+        return _payment_error(error)
+    # Record it now so the page is right at once; the provider's webhook says the same later.
+    async with get_system_session(user.id) as session:
+        catalog = await catalog_cache.get(session)
+        await lock_user(session, user.id)
+        stored = await session.get(Subscription, user.id, with_for_update=True)
+        if stored is not None and (stored.provider, stored.provider_subscription_id) == (provider_name, membership_id):
+            await apply_event(
+                session, catalog, user.id,
+                SubscriptionEvent(EventType.CANCELLED, provider=provider_name, provider_subscription_id=membership_id),
+                now,
+            )
+    return {"status": "cancelled", "access_until": access_until.isoformat()}
 
 
 @router.post("/billing/webhooks/{provider_name}")

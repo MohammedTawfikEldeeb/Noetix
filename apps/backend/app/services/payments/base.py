@@ -74,6 +74,7 @@ class ResolvedEvent:
 class PaymentProvider(Protocol):
     name: str
     supports_reconciliation: bool
+    supports_period_end_cancel: bool
 
     async def create_checkout(self, request: CheckoutRequest) -> CheckoutSession: ...
 
@@ -89,6 +90,11 @@ class PaymentProvider(Protocol):
 
     async def fetch_state(self, provider_subscription_id: str, catalog: Catalog) -> ResolvedEvent:
         """Current state straight from the provider, for reconciliation after missed webhooks."""
+        ...
+
+    async def cancel_at_period_end(self, provider_subscription_id: str) -> None:
+        """Stop renewing, keeping access until the paid period ends. Only when
+        `supports_period_end_cancel`."""
         ...
 
     async def cancel_subscription(self, provider_subscription_id: str) -> None:

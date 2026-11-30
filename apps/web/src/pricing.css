@@ -215,3 +215,12 @@ a.plan-cta.is-primary:hover { filter: brightness(1.06); }
 .plan-features .plan-models{display:block;margin-top:2px;color:#6b6c66;font-size:11.5px;font-style:normal;line-height:1.45}
 .plan-features li.is-off .plan-models{display:none}
 .comparison-table.plan-compare th[scope="row"] small{display:block;margin-top:2px;color:#8a8b85;font-size:11px;font-weight:450}
+
+.billing-cancel-link { padding: 0; border: 0; background: none; color: #93352c; font-size: 13px; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.billing-cancel { margin-top: 10px; display: grid; gap: 9px; }
+.billing-cancel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.billing-cancel-actions button { min-height: 34px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.billing-cancel-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.billing-cancel-confirm { border: 0; background: #b3362c; color: #fff; }
+.billing-cancel-keep { border: 1px solid #ddd9d2; background: #fff; color: #1a1a17; }
+.billing-current .billing-cancel-error { color: #93352c; }

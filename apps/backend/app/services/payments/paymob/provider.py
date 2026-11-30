@@ -39,6 +39,7 @@ def _split_name(full_name: str | None) -> tuple[str, str]:
 class PaymobProvider:
     name = "paymob"
     supports_reconciliation = False
+    supports_period_end_cancel = False  # one-time passes: nothing renews
 
     def __init__(
         self,

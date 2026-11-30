@@ -15,6 +15,7 @@ from app.services.billing.presentation import FEATURE_COPY, QUOTA_COPY, build_pl
 from app.services.billing.quotas import QUOTA_KEYS, quotas_for
 from app.services.billing.registry import Catalog, ModelSpec, catalog_cache
 from app.services.billing.subscriptions import current_period, effective_plan_id, get_subscription, has_paid_access
+from app.services.payments.cancellation import can_cancel_renewal
 
 router = APIRouter(tags=["billing"])
 
@@ -107,6 +108,7 @@ async def billing_overview(user: AuthenticatedUser = Depends(get_current_user)) 
         else {"provider": subscription.provider, "manage_url": subscription.provider_manage_url},
         "status": subscription.status if subscription else "active",
         "cancel_at_period_end": bool(subscription and subscription.cancel_at_period_end),
+        "can_cancel": can_cancel_renewal(subscription),
         "auto_renew": bool(
             subscription
             and has_paid_access(subscription, now)
