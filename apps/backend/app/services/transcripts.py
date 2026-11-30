@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import logging
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 
 import httpx
 from sqlalchemy import select
@@ -17,6 +18,12 @@ from app.utils.http import shared_client
 logger = logging.getLogger(__name__)
 
 PROVIDER_TIMEOUT = httpx.Timeout(45.0, connect=10.0)
+SUPADATA_URL = "https://api.supadata.ai/v1"
+SUPADATA_POLL_SECONDS = 1.0
+# Whole-call limits in seconds. With a fallback behind it, the primary gets less time.
+PRIMARY_DEADLINE = 45.0
+PRIMARY_DEADLINE_WITH_FALLBACK = 20.0
+FALLBACK_DEADLINE = 60.0
 # Captions on a published video almost never change; refresh occasionally in case they do.
 CACHE_MAX_AGE = timedelta(days=30)
 
@@ -44,6 +51,72 @@ def caption_language_for_preference(preference_language: str | None) -> str | No
 
 
 async def get_youtube_transcript(video_id: str, language: str | None = None) -> dict[str, object]:
+    """A transcript from FreeTranscriptAPI, else from Supadata when a key for it is configured.
+
+    Every primary failure goes to the fallback, "no captions" included: the two services do
+    not fail on the same videos. If the fallback also fails, its answer is reported only when
+    it is a definite "no captions"; otherwise the primary's error is the more useful one.
+    """
+    fallback_enabled = bool(settings.supadata_api_key)
+    try:
+        deadline = PRIMARY_DEADLINE_WITH_FALLBACK if fallback_enabled else PRIMARY_DEADLINE
+        try:
+            async with asyncio.timeout(deadline):
+                return await _from_freetranscript(video_id, language)
+        except TimeoutError as exc:
+            raise TranscriptProviderError("TRANSCRIPT_PROVIDER_ERROR", "The transcript service took too long.", True) from exc
+    except TranscriptProviderError as primary_error:
+        if not fallback_enabled:
+            raise
+        logger.warning("transcripts.primary_failed video=%s code=%s", video_id, primary_error.code, exc_info=True)
+        try:
+            try:
+                async with asyncio.timeout(FALLBACK_DEADLINE):
+                    return await _from_supadata(video_id, language)
+            except TimeoutError as exc:
+                raise TranscriptProviderError("TRANSCRIPT_PROVIDER_ERROR", "The transcript service took too long.", True) from exc
+        except TranscriptProviderError as fallback_error:
+            logger.warning("transcripts.fallback_failed video=%s code=%s", video_id, fallback_error.code, exc_info=True)
+            if fallback_error.code == "TRANSCRIPT_UNAVAILABLE":
+                raise fallback_error
+            raise primary_error
+
+
+def _status_error(status: int) -> TranscriptProviderError:
+    if status == 404:
+        return TranscriptProviderError("TRANSCRIPT_UNAVAILABLE", "Transcript unavailable for this video.")
+    message = "Transcript service limit reached. Try again later." if status in {402, 429} else "Transcript service request failed."
+    return TranscriptProviderError("TRANSCRIPT_PROVIDER_ERROR", message, status == 429 or status >= 500)
+
+
+def _invalid_response() -> TranscriptProviderError:
+    return TranscriptProviderError("INVALID_PROVIDER_RESPONSE", "The transcript service returned invalid data.", True)
+
+
+def _transcript_result(provider: str, title: object, language: object, raw_segments: list[dict[str, object]]) -> dict[str, object]:
+    """Joins short caption lines into readable segments."""
+    if not raw_segments:
+        raise TranscriptProviderError("TRANSCRIPT_UNAVAILABLE", "No transcript is available for this video.")
+    segments: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for item in raw_segments:
+        if current is None:
+            current = {**item}
+            continue
+        combined = f"{str(current['text']).rstrip()} {str(item['text']).lstrip()}"
+        if len(combined) <= 420 and item["start_seconds"] - float(current["start_seconds"]) <= 42:
+            start = float(current["start_seconds"])
+            current["text"] = combined
+            current["duration_seconds"] = max(float(current.get("duration_seconds") or 0), item["start_seconds"] + float(item.get("duration_seconds") or 0) - start)
+        else:
+            segments.append(current)
+            current = {**item}
+    if current:
+        segments.append(current)
+    return {"title": title, "language": language, "segments": segments, "provider": provider}
+
+
+async def _from_freetranscript(video_id: str, language: str | None) -> dict[str, object]:
     headers = {"Authorization": f"Bearer {settings.freetranscript_api_key}"} if settings.freetranscript_api_key else {}
     params = {"video_url": video_id}
     cleaned_language = language.strip() if language else None
@@ -55,33 +128,87 @@ async def get_youtube_transcript(video_id: str, language: str | None = None) -> 
     except httpx.HTTPError as exc:
         raise TranscriptProviderError("TRANSCRIPT_PROVIDER_ERROR", "Could not reach the transcript service.", True) from exc
     if response.status_code >= 400:
-        status = response.status_code
-        message = "Transcript unavailable for this video." if status == 404 else "Transcript service limit reached. Try again later." if status in {402, 429} else "Transcript service request failed."
-        raise TranscriptProviderError("TRANSCRIPT_UNAVAILABLE" if status == 404 else "TRANSCRIPT_PROVIDER_ERROR", message, status == 429 or status >= 500)
+        raise _status_error(response.status_code)
+    try:
+        data = response.json()
+        raw_segments = [{"text": str(item.get("text", "")).strip(), "start_seconds": float(item.get("start", 0)), "duration_seconds": item.get("duration")} for item in data.get("transcript", []) if item.get("text")]
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise _invalid_response() from exc
+    return _transcript_result("freetranscript", data.get("title"), data.get("language"), raw_segments)
+
+
+async def _supadata_get(path: str, params: dict[str, str] | None = None) -> tuple[int, dict]:
+    try:
+        client = shared_client("supadata", timeout=PROVIDER_TIMEOUT)
+        response = await client.get(f"{SUPADATA_URL}{path}", params=params, headers={"x-api-key": str(settings.supadata_api_key)})
+    except httpx.HTTPError as exc:
+        raise TranscriptProviderError("TRANSCRIPT_PROVIDER_ERROR", "Could not reach the transcript service.", True) from exc
+    status = response.status_code
+    if status >= 400:
+        if status in {401, 402, 429}:
+            # A wrong key or spent credits leaves no fallback until someone acts: report it.
+            logger.error("transcripts.fallback_account_problem status=%s body=%s", status, response.text[:300])
+        # Supadata's 404 means an unknown address or job, not a video without captions.
+        raise TranscriptProviderError("TRANSCRIPT_PROVIDER_ERROR", "Transcript service request failed.", status == 429 or status >= 500)
+    if status == 206:
+        raise TranscriptProviderError("TRANSCRIPT_UNAVAILABLE", "No transcript is available for this video.")
     try:
         data = response.json()
     except ValueError as exc:
-        raise TranscriptProviderError("INVALID_PROVIDER_RESPONSE", "The transcript service returned invalid data.", True) from exc
-    raw_segments = [{"text": str(item.get("text", "")).strip(), "start_seconds": float(item.get("start", 0)), "duration_seconds": item.get("duration")} for item in data.get("transcript", []) if item.get("text")]
-    if not raw_segments:
-        raise TranscriptProviderError("TRANSCRIPT_UNAVAILABLE", "No transcript is available for this video.")
-    segments: list[dict[str, object]] = []
-    current: dict[str, object] | None = None
-    for item in raw_segments:
-        if current is None:
-            current = {**item}
-            continue
-        combined = f"{str(current['text']).rstrip()} {item['text'].lstrip()}"
-        if len(combined) <= 420 and item["start_seconds"] - float(current["start_seconds"]) <= 42:
-            start = float(current["start_seconds"])
-            current["text"] = combined
-            current["duration_seconds"] = max(float(current.get("duration_seconds") or 0), item["start_seconds"] + float(item.get("duration_seconds") or 0) - start)
-        else:
-            segments.append(current)
-            current = {**item}
-    if current:
-        segments.append(current)
-    return {"title": data.get("title"), "language": data.get("language"), "segments": segments}
+        raise _invalid_response() from exc
+    if not isinstance(data, dict):
+        raise _invalid_response()
+    return status, data
+
+
+async def _from_supadata(video_id: str, language: str | None) -> dict[str, object]:
+    # `native` only reads captions the video already has (1 credit). The other modes generate
+    # a transcript with AI, billed per minute of video.
+    params = {"url": f"https://www.youtube.com/watch?v={video_id}", "mode": "native"}
+    cleaned_language = normalize_language_code(language)
+    if cleaned_language:
+        params["lang"] = cleaned_language.split("-")[0]
+    status, data = await _supadata_get("/transcript", params)
+    if status == 202:
+        job_id = str(data.get("jobId") or "")
+        if not job_id:
+            raise _invalid_response()
+        while True:  # bounded by FALLBACK_DEADLINE
+            await asyncio.sleep(SUPADATA_POLL_SECONDS)
+            _, data = await _supadata_get(f"/transcript/{quote(job_id, safe='')}")
+            if data.get("status") == "completed":
+                break
+            if data.get("status") == "failed":
+                if "transcript-unavailable" in str(data.get("error")):
+                    raise TranscriptProviderError("TRANSCRIPT_UNAVAILABLE", "No transcript is available for this video.")
+                raise TranscriptProviderError("TRANSCRIPT_PROVIDER_ERROR", "Transcript service request failed.", True)
+    try:
+        # Times arrive in milliseconds.
+        raw_segments = [
+            {
+                "text": " ".join(str(item["text"]).split()),
+                "start_seconds": float(item.get("offset", 0)) / 1000,
+                "duration_seconds": float(item["duration"]) / 1000 if item.get("duration") is not None else None,
+            }
+            for item in data["content"]
+            if str(item.get("text") or "").strip()
+        ]
+    except (KeyError, ValueError, TypeError, AttributeError) as exc:
+        raise _invalid_response() from exc
+    result = _transcript_result("supadata", None, data.get("lang"), raw_segments)
+    result["title"] = await _youtube_title(video_id)
+    return result
+
+
+async def _youtube_title(video_id: str) -> str | None:
+    """Supadata's transcript has no title; YouTube's public oEmbed does. Best effort."""
+    try:
+        client = shared_client("youtube-oembed", timeout=httpx.Timeout(5.0))
+        response = await client.get("https://www.youtube.com/oembed", params={"url": f"https://www.youtube.com/watch?v={video_id}", "format": "json"})
+        response.raise_for_status()
+        return str(response.json()["title"])
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return None
 
 
 def transcript_source_hash(segments: list[dict[str, object]] | list[object]) -> str:

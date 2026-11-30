@@ -141,6 +141,7 @@ export function PrivacyPage() {
           <li><strong>Cloudflare:</strong> the website, cloud PDF files and incoming support email.</li>
           <li><strong>SovereignEG:</strong> AI processing. The text needed for your request (such as a transcript, page or PDF text, your question and chat context) is sent to it, and for large PDFs, text used to make the document searchable. SovereignEG may use the provider of the model you pick (for example Anthropic, OpenAI, Google, Meta, Mistral, Qwen or Z.ai) to produce the answer.</li>
           <li><strong>FreeTranscriptAPI:</strong> receives the ID of a YouTube video, and the caption language if one is chosen, to fetch its transcript.</li>
+          <li><strong>Supadata:</strong> receives the same, only when FreeTranscriptAPI cannot return the transcript.</li>
           <li><strong>Whop:</strong> checkout, payments and subscriptions.</li>
           <li><strong>Resend:</strong> sending account emails.</li>
           <li><strong>PostHog:</strong> product analytics.</li>

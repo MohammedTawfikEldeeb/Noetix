@@ -136,6 +136,7 @@ user name is `<role>.<project-ref>`.
 | `SOVEREIGNEG_API_KEY` | R | Your SovereignEG account (`https://backend.sovereigneg.com`) → API keys. Use a separate key per environment so usage and spend are visible apart. |
 | `SOVEREIGNEG_MODEL` | O | `gpt-oss-20b`. Fallback only; the real model list comes from the billing catalog. |
 | `SOVEREIGNEG_EMBEDDING_MODEL` | O | `multilingual-e5-large`. Must produce 1024-dimension vectors. |
+| `SUPADATA_API_KEY` | Optional | [supadata.ai](https://supadata.ai) dashboard → API key. Fallback when FreeTranscriptAPI fails. |
 | `FREETRANSCRIPT_API_KEY` | R for videos | [freetranscriptapi.com](https://api.freetranscriptapi.com) dashboard → API key. |
 
 #### Notion export

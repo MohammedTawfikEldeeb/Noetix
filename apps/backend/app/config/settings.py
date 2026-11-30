@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     notion_redirect_uri: str | None = None
     notion_token_encryption_key: str | None = None
     freetranscript_api_key: str | None = None
+    # Optional second transcript source, used when the first one fails.
+    supadata_api_key: str | None = None
     sovereigneg_api_key: str | None = None
     sovereigneg_model: str = "gpt-oss-20b"
     # Must produce app.db.models.EMBEDDING_DIMENSIONS-long vectors (1024 for e5-large).

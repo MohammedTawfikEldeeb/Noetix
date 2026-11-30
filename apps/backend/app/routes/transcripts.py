@@ -106,6 +106,7 @@ async def _save_for_user(
     segments: list[dict[str, object]],
     *,
     requested_lang: str | None = None,
+    provider: str = "freetranscript",
 ) -> UUID:
     """Charge one transcript and save it to the user's library, atomically and at most once.
 
@@ -129,7 +130,7 @@ async def _save_for_user(
         if not has_stored:
             await (await quotas_for(db, user.id)).consume("transcripts")
         content_id = await upsert_youtube_content(db, user.id, video_id, title=title)
-        await save_transcript(db, user_id=user.id, content_id=content_id, language=language, provider="freetranscript", segments=segments)
+        await save_transcript(db, user_id=user.id, content_id=content_id, language=language, provider=provider, segments=segments)
         return content_id
 
 
@@ -176,7 +177,10 @@ async def get_youtube_transcript_stream(
         language = str(data.get("language"))[:35] if data.get("language") else resolved_lang
         segments = list(data["segments"])
         try:
-            content_id = await _save_for_user(user, video_id, title, language, segments, requested_lang=lang)
+            content_id = await _save_for_user(
+                user, video_id, title, language, segments,
+                requested_lang=lang, provider=str(data.get("provider") or "freetranscript"),
+            )
         except BillingError as error:
             yield sse_event({"type": "error", **error.payload()["error"]})
             return
