@@ -7,7 +7,6 @@ import {
   findPageOfText,
   flattenOutline,
   isSmallPdf,
-  pagedText,
   pageTextFromItems,
   PAGE_CITATION,
   urlAtPage,
@@ -49,10 +48,6 @@ describe('PDF text', () => {
     const normalPage = 'A normal page line with some words in it for testing. '.repeat(36); // ~500 tokens
     expect(isSmallPdf(Array(5).fill(normalPage))).toBe(true);
     expect(isSmallPdf(Array(15).fill(normalPage))).toBe(false);
-  });
-
-  it('marks pages for prompts and skips empty ones', () => {
-    expect(pagedText(['one', '', 'three'])).toBe('[Page 1]\none\n\n[Page 3]\nthree');
   });
 
   it('flattens the outline depth-first and keeps children of page-less entries', () => {

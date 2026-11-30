@@ -97,7 +97,6 @@ environment still gets its own value.
 | `WEB_APP_BASE_URL` | R | `http://localhost:5173` | `https://noetixhub.com` | Where checkout returns and emails link to. Must be allowed by CORS. |
 | `API_PUBLIC_BASE_URL` | R for Paymob | `http://127.0.0.1:8000` | `https://api.noetixhub.com` | The public address of the API; Paymob calls `…/api/v1/billing/webhooks/paymob` on it. |
 | `CORS_ORIGIN_REGEX` | O | leave unset | leave unset | Only to override the built-in list (extension + noetixhub.com, plus localhost in development). |
-| `TRUSTED_PROXY_HOPS` | R in prod | `0` | number of proxies in front of the API, usually `1` | Ask your host. Too low: all guests share one IP and the free try is used up for everyone. Too high: guests can fake their IP. |
 
 #### Supabase (Project Settings in the Supabase dashboard of *that* environment's project)
 
@@ -377,6 +376,5 @@ replaced by creating a new webhook.
 | Sign-in from the website doesn't reach the extension | `VITE_CHROME_EXTENSION_ID` doesn't match the installed extension, or the site's origin isn't in `VITE_NOETIX_WEB_ORIGINS`. |
 | Google sign-in "redirect_uri_mismatch" | The Supabase callback URL is missing from the Google OAuth client. |
 | Supabase "redirect URL not allowed" | Add the URL to **Authentication → URL Configuration → Redirect URLs**. |
-| Every guest gets "You've used your free try" | `TRUSTED_PROXY_HOPS` is 0 behind a proxy. |
 | Payments succeed but the plan doesn't change | Wrong or missing `WHOP_WEBHOOK_SECRET`, or the webhook URL points at the wrong environment. Check `provider_events` in the database. |
 | `npm run zip` refuses | `.env.production` has a local or non-https URL. |

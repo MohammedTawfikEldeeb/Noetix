@@ -10,8 +10,6 @@ import {
   webpageIdentity,
   webpageResourceKey,
 } from '../features/webpage/cache/webpage-cache';
-import { applyGuestMutation, GuestPageStore } from '../features/webpage/guest/guest-page.store';
-import { guestPageStorageKey } from '../features/webpage/guest/guest-page.types';
 import { canonicalUrl } from '../shared/utils/url';
 import { MemoryStorage } from './helpers/memory-storage';
 
@@ -83,39 +81,5 @@ describe('webpage cache', () => {
   it('treats a page with no backend content id as not current', async () => {
     const hash = await webpageContentHash('text');
     expect(isCachedPageCurrent(null, hash)).toBe(false);
-  });
-});
-
-describe('guest webpage data (device-only user data)', () => {
-  it('serializes concurrent mutations so none are lost', async () => {
-    const storage = new MemoryStorage();
-    const store = new GuestPageStore(storage);
-    const meta = { url: 'https://example.com', title: 'Example' };
-    await Promise.all([
-      store.mutate('p1', meta, { op: 'addNote', note: { id: 'local-1', body: 'one' } }),
-      store.mutate('p1', meta, { op: 'addNote', note: { id: 'local-2', body: 'two' } }),
-      store.mutate('p1', meta, { op: 'addHighlight', highlight: { id: 'local-h', selected_text: 'x', color: 'blue', anchor_data: null } }),
-    ]);
-    const page = await store.read('p1');
-    expect(page?.notes.map((note) => note.id).sort()).toEqual(['local-1', 'local-2']);
-    expect(page?.highlights).toHaveLength(1);
-    // Same key as earlier releases, so existing guest data is read without migration.
-    expect(storage.data[guestPageStorageKey('p1')]).toBeDefined();
-  });
-
-  it('applies color changes, edits, deletions, and deduplicates addHighlight for the same target', () => {
-    const page = { url: '', title: '', notes: [{ id: 'n', body: 'a' }], highlights: [{ id: 'h', selected_text: 'x', color: 'blue' as const, anchor_data: null }] };
-    const colored = applyGuestMutation(page, { op: 'setHighlightColor', highlightId: 'h', color: 'pink' });
-    expect(colored.highlights[0]!.color).toBe('pink');
-    const deduped = applyGuestMutation(colored, { op: 'addHighlight', highlight: { id: 'h2', selected_text: 'x', color: 'yellow', anchor_data: null } });
-    expect(deduped.highlights).toHaveLength(1);
-    expect(deduped.highlights[0]).toMatchObject({ id: 'h', color: 'yellow' });
-    expect(applyGuestMutation(page, { op: 'updateNote', noteId: 'n', body: 'b' }).notes[0]!.body).toBe('b');
-    expect(applyGuestMutation(page, { op: 'removeHighlight', highlightId: 'h' }).highlights).toEqual([]);
-  });
-
-  it('rejects malformed mutations from messaging', async () => {
-    const handlers = new GuestPageStore(new MemoryStorage()).handlers();
-    await expect(handlers.NOETIX_GUEST_PAGE_MUTATE!({ pageId: 'p', url: '', title: '', mutation: { op: 'wipe' } }, {} as chrome.runtime.MessageSender)).rejects.toThrow(/Invalid guest page mutation/);
   });
 });

@@ -42,17 +42,6 @@ export type WebpageContent = {
   conversations: ConversationSummary[];
 };
 
-/** Guest result kept locally until the user signs in and imports it. */
-export type PendingGuestResult = {
-  source_url: string;
-  title: string;
-  author?: string | null;
-  language?: string | null;
-  transcript: Segment[];
-  summary?: string;
-  notes?: Note[];
-};
-
 const RETRY_DELAYS_MS = [800, 2_500];
 
 /**
@@ -105,20 +94,4 @@ export async function saveAndLoadWebpage(apiBase: string, input: { url: string; 
     body: JSON.stringify({ url: input.url, title: input.title, extracted_text: input.extractedText.slice(0, 160_000) }),
   });
   return toWebpage(await readJson<WebpageContent>(response, 'Could not save this page'));
-}
-
-/** POST /content/import — saves a guest video to the signed-in user's library. */
-export async function importGuestVideo(apiBase: string, pending: PendingGuestResult): Promise<{ content_id: string }> {
-  const response = await authenticatedFetch(apiBase, '/content/import', {
-    method: 'POST',
-    body: JSON.stringify({
-      source_url: pending.source_url,
-      title: pending.title,
-      author: pending.author,
-      language: pending.language,
-      transcript: pending.transcript,
-      summary: pending.summary || null,
-    }),
-  });
-  return readJson<{ content_id: string }>(response, 'Could not save this video');
 }

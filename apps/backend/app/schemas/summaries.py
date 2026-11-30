@@ -13,8 +13,8 @@ class CreateSummaryRequest(BaseModel):
     source_url: HttpUrl
     summary_type: Literal["quick", "detailed", "transcript"] = "detailed"
     force_regenerate: bool = False
-    # Ignored by the API: the transcript is always read server-side (the user's library, or the
-    # shared cache for guests). Still accepted, size-capped, so older extension builds keep working.
+    # Ignored by the API: the transcript is always read from the user's library.
+    # Still accepted, size-capped, so older extension builds keep working.
     transcript: list[TranscriptSegment] = Field(default_factory=list, max_length=5000)
 
 

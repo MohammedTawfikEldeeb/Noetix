@@ -1,6 +1,6 @@
 # Noetix backend
 
-FastAPI API for the Noetix web app and YouTube assistant extension. Google sign-in is handled by the web app through Supabase Auth. Guest transcript and summary requests are not persisted; authenticated content is scoped to a Supabase user in Postgres.
+FastAPI API for the Noetix web app and YouTube assistant extension. Google sign-in is handled by the web app through Supabase Auth. Every content and AI route requires a signed-in user; content is scoped to a Supabase user in Postgres.
 
 ## Local setup
 
@@ -19,7 +19,7 @@ The initial migration provisions profiles from `auth.users`, creates application
 
 Supabase owns auth users, identities, and sessions. The web app sends the short-lived session to the extension only through Chrome's external messaging API, restricted to configured website origins. The extension sends Supabase access JWTs to authenticated API routes; the backend verifies the signature, issuer, audience, expiry, role, and session, then opens a transaction with the verified user as its RLS subject. Account deletion removes the Supabase user and cascades through the profile and saved content.
 
-Guest transcript and summary endpoints accept requests without a bearer token and never persist guest results. `POST /api/v1/content/import` accepts a validated guest transcript and optional summary only from an authenticated user and saves it under that account.
+Transcript, summary, note, chat and suggestion routes all require a bearer token. Only health checks, the public plan and model catalogs and the payment webhooks (signature checked) are open.
 
 Persistent data includes YouTube videos, transcripts/segments, versioned summaries, notes, highlights, conversations/messages, per-user Notion connections, export history, and usage events. There is no password table, raw OTP storage, or client-visible service/secret key. Notion uses OAuth and AES-GCM-encrypted user tokens; each user selects the destination page from settings.
 

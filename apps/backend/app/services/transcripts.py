@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -149,17 +148,10 @@ async def _store_cached_transcript(video_id: str, language: str | None, data: di
 _in_flight: dict[tuple[str, str], asyncio.Task[dict[str, object]]] = {}
 
 
-async def load_youtube_transcript(
-    video_id: str,
-    language: str | None = None,
-    *,
-    before_fetch: Callable[[], Awaitable[None]] | None = None,
-) -> dict[str, object]:
+async def load_youtube_transcript(video_id: str, language: str | None = None) -> dict[str, object]:
     """A transcript from the shared cache, else from the provider (then cached for everyone).
 
-    `before_fetch` runs only when the provider has to be called — the place for a guest rate
-    limit or a quota pre-check, so cache hits stay free. Concurrent requests for the same video
-    in this process share one provider call.
+    Concurrent requests for the same video in this process share one provider call.
     """
     cached = await read_cached_transcript(video_id, language)
     if cached:
@@ -167,9 +159,6 @@ async def load_youtube_transcript(
     key = (video_id, normalize_language_code(language))
     task = _in_flight.get(key)
     if task is None:
-        if before_fetch is not None:
-            await before_fetch()
-
         async def fetch() -> dict[str, object]:
             try:
                 data = await get_youtube_transcript(video_id, language)
@@ -186,12 +175,3 @@ async def load_youtube_transcript(
         _in_flight[key] = task
         task.add_done_callback(lambda _: _in_flight.pop(key, None))
     return await asyncio.shield(task)
-
-
-async def cached_transcript_for_summary(video_id: str) -> dict[str, object] | None:
-    """The transcript a guest request may be summarised from: only one this server fetched.
-
-    Guests used to send the transcript in the request body, which let anyone push arbitrary
-    text through the LLM. Reading it from the shared cache ties guest AI calls to real videos.
-    """
-    return await read_cached_transcript(video_id, allow_stale=True)

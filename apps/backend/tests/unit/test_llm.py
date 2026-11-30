@@ -15,6 +15,7 @@ from app.services.llm.budget import chars_for_tokens, estimate_tokens, truncate_
 from app.services.llm.factory import get_llm_provider
 from app.services.llm.providers.sovereigneg import SovereignEGProvider
 from app.services.notes import draft_timestamped_note, draft_webpage_note
+from tests.video_library_stub import stub_video_library
 from app.services.summaries import (
     single_pass_limit_for,
     stream_webpage_summary_style,
@@ -531,9 +532,6 @@ async def test_provider_marks_the_prompt_cacheable_only_when_asked():
 
 
 def test_summary_route_hides_raw_upstream_provider_errors(monkeypatch):
-    async def cached_guest_transcript(_video_id):
-        return {"title": "Video", "segments": [{"text": "hello world", "start_seconds": 0}]}
-
     class FailingLLM(FakeLLMBase):
         model_id = "gpt-oss-20b"
         context_window = 131_000
@@ -552,7 +550,7 @@ def test_summary_route_hides_raw_upstream_provider_errors(monkeypatch):
         return FailingLLM()
 
     monkeypatch.setattr("app.routes.summaries.authorize_ai_call", authorize)
-    monkeypatch.setattr("app.routes.summaries.cached_transcript_for_summary", cached_guest_transcript)
+    stub_video_library(monkeypatch, ["hello world"])
     response = TestClient(app).post(
         "/api/v1/summaries/stream",
         json={"video_title": "Video", "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
@@ -589,12 +587,9 @@ def test_a_video_too_long_to_summarise_gives_its_unit_back_without_calling_the_m
     async def authorize(*_args, **_kwargs):
         return llm
 
-    async def huge_transcript(_video_id):
-        # ~ 2.2M characters: more parts than MAX_PARTS allows.
-        return {"title": "Video", "segments": [{"text": "w" * 2_000, "start_seconds": i} for i in range(1_100)]}
-
+    # ~ 2.2M characters: more parts than MAX_PARTS allows.
+    stub_video_library(monkeypatch, ["w" * 2_000] * 1_100)
     monkeypatch.setattr("app.routes.summaries.authorize_ai_call", authorize)
-    monkeypatch.setattr("app.routes.summaries.cached_transcript_for_summary", huge_transcript)
     response = TestClient(app).post(
         "/api/v1/summaries/stream",
         json={"video_title": "Video", "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
@@ -611,11 +606,8 @@ def test_summary_streams_release_the_unit_when_they_end_and_keep_it_once_text_wa
     async def authorize(*_args, **_kwargs):
         return llm
 
-    async def small_transcript(_video_id):
-        return {"title": "Video", "segments": [{"text": "hello world", "start_seconds": 0}]}
-
+    stub_video_library(monkeypatch, ["hello world"])
     monkeypatch.setattr("app.routes.summaries.authorize_ai_call", authorize)
-    monkeypatch.setattr("app.routes.summaries.cached_transcript_for_summary", small_transcript)
     response = TestClient(app).post(
         "/api/v1/summaries/stream",
         json={"video_title": "Video", "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
@@ -636,15 +628,12 @@ def test_webpage_source_problems_are_detected_before_streaming():
 def test_question_suggestions_ignore_the_model_picker(monkeypatch):
     seen: dict[str, object] = {}
 
-    async def authorize(user_id, route, request=None, requested_model=None):
+    async def authorize(user_id, route, requested_model=None):
         seen.update(route=route, model=requested_model)
         return ReleaseTrackingLLM()
 
-    async def cached(_video_id):
-        return {"title": "Video", "segments": [{"text": "hello world", "start_seconds": 0}]}
-
+    stub_video_library(monkeypatch, ["hello world"])
     monkeypatch.setattr("app.routes.summaries.authorize_ai_call", authorize)
-    monkeypatch.setattr("app.routes.summaries.cached_transcript_for_summary", cached)
     TestClient(app).post(
         "/api/v1/summaries/questions",
         json={"video_title": "Video", "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},

@@ -3,9 +3,9 @@ import { apiFetch, authenticatedFetch } from '../../auth/services/auth.service';
 import { withSelectedModel } from '../../models/services/model-request';
 
 /**
- * POST /summaries/stream — video summary (guest or signed in). Returns the full text.
+ * POST /summaries/stream — video summary. Returns the full text.
  * The transcript is not sent: the backend reads the copy it already has (the user's library,
- * or its shared cache for guests), which saves uploading it on every request.
+ * which saves uploading it on every request.
  */
 export async function streamVideoSummary(
   apiBase: string,

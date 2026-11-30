@@ -1,12 +1,11 @@
 import re
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select, text
 
-from app.auth.rate_limit import claim_guest_video
-from app.auth.security import AuthenticatedUser, get_optional_user
+from app.auth.security import AuthenticatedUser, get_current_user
 from app.db.models import ContentItem, UserPreference
 from app.db.session import get_system_session, get_user_session
 from app.schemas.errors import error_payload
@@ -34,7 +33,7 @@ def _lang_matches(stored: str | None, requested: str | None) -> bool:
     return normalize_language_code(stored) == normalize_language_code(requested)
 
 
-def _stream_events(title: str, language: str | None, segments: list[dict[str, object]], content_id: UUID | None):
+def _stream_events(title: str, language: str | None, segments: list[dict[str, object]], content_id: UUID):
     """The transcript is already complete when this runs, so it goes out as one chunk.
 
     The SSE shape (stage → chunk → result) is kept so existing clients keep working; splitting
@@ -44,8 +43,7 @@ def _stream_events(title: str, language: str | None, segments: list[dict[str, ob
         yield sse_event({"type": "stage", "stage": "fetching_transcript", "message": "Loading transcript…"})
         yield sse_event({"type": "chunk", "segments": segments})
         result: dict[str, object] = {"title": title, "language": language, "segment_count": len(segments)}
-        if content_id:
-            result["content_id"] = str(content_id)
+        result["content_id"] = str(content_id)
         yield sse_event({"type": "result", "data": result})
 
     return events()
@@ -138,28 +136,21 @@ async def _save_for_user(
 @router.get("/youtube/{video_id}/stream")
 async def get_youtube_transcript_stream(
     video_id: str,
-    request: Request,
     lang: str | None = None,
-    user: AuthenticatedUser | None = Depends(get_optional_user),
+    user: AuthenticatedUser = Depends(get_current_user),
 ):
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
         raise HTTPException(status_code=422, detail="Invalid YouTube video ID.")
     if lang is not None and not re.fullmatch(r"[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})*", lang):
         raise HTTPException(status_code=422, detail="Invalid language code.")
 
-    preferred_lang: str | None = None
-    if user:
-        stored, preferred_lang = await _check_user_transcript(user, video_id, lang)
-        if stored is not None:
-            data, content_id = stored
-            return StreamingResponse(
-                _stream_events(str(data["title"]), data["language"], list(data["segments"]), content_id),
-                media_type="text/event-stream", headers=SSE_HEADERS,
-            )
-    else:
-        # A guest's one try: the first video this IP opens, and only that one, even when another
-        # video's transcript is already cached.
-        await claim_guest_video(request, video_id)
+    stored, preferred_lang = await _check_user_transcript(user, video_id, lang)
+    if stored is not None:
+        data, content_id = stored
+        return StreamingResponse(
+            _stream_events(str(data["title"]), data["language"], list(data["segments"]), content_id),
+            media_type="text/event-stream", headers=SSE_HEADERS,
+        )
 
     effective_lang = lang or preferred_lang
 
@@ -185,14 +176,13 @@ async def get_youtube_transcript_stream(
         language = str(data.get("language"))[:35] if data.get("language") else resolved_lang
         segments = list(data["segments"])
         try:
-            content_id = await _save_for_user(user, video_id, title, language, segments, requested_lang=lang) if user else None
+            content_id = await _save_for_user(user, video_id, title, language, segments, requested_lang=lang)
         except BillingError as error:
             yield sse_event({"type": "error", **error.payload()["error"]})
             return
         yield sse_event({"type": "chunk", "segments": segments})
         result: dict[str, object] = {"title": title, "language": language, "segment_count": len(segments)}
-        if content_id:
-            result["content_id"] = str(content_id)
+        result["content_id"] = str(content_id)
         yield sse_event({"type": "result", "data": result})
 
     return StreamingResponse(guarded_stream(fetch_and_stream_events()), media_type="text/event-stream", headers=SSE_HEADERS)

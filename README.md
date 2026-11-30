@@ -8,7 +8,7 @@ Noetix is an AI-powered Chrome extension for understanding YouTube videos.
 - `apps/extension`: WXT + React + TypeScript Chrome Manifest V3 extension.
 - `apps/backend`: FastAPI service boundary. Content extraction is planned for Phase 2.
 
-The extension supports one guest video per installation. Guest transcripts and summaries stay in extension storage; signing in through the website attaches them to the signed-in account before export. Subscription cards are informational and checkout is disabled.
+The extension requires signing in (Google, through the website). There is no signed-out mode.
 
 ## Environments
 

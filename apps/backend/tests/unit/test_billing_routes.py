@@ -9,6 +9,7 @@ from app.db.models import Subscription, UserPreference
 from app.main import app
 from app.services.billing.metering import UnmeteredLLM
 from tests.billing_factories import catalog as make_catalog, model, plan
+from tests.video_library_stub import stub_video_library
 
 USER = AuthenticatedUser(id=uuid4(), claims={}, access_token="t")
 
@@ -68,14 +69,10 @@ def test_the_model_header_is_normalised_so_blank_and_auto_mean_the_plan_default(
     assert requested_model_header(" claude-sonnet-5.5 ") == "claude-sonnet-5.5"
 
 
-async def cached_guest_transcript(_video_id):
-    return {"title": "t", "language": "en", "segments": [{"text": "x", "start_seconds": 0}]}
-
-
 def test_the_chosen_model_travels_with_the_request_to_the_authoriser(monkeypatch):
     seen = {}
 
-    async def authorize(user_id, route, request=None, requested_model=None):
+    async def authorize(user_id, route, requested_model=None):
         seen.update(route=route, model=requested_model)
         return UnmeteredLLM()
 
@@ -84,7 +81,7 @@ def test_the_chosen_model_travels_with_the_request_to_the_authoriser(monkeypatch
 
     monkeypatch.setattr("app.routes.summaries.authorize_ai_call", authorize)
     monkeypatch.setattr("app.routes.summaries.stream_video_summary", no_stream)
-    monkeypatch.setattr("app.routes.summaries.cached_transcript_for_summary", cached_guest_transcript)
+    stub_video_library(monkeypatch, ["x"])
     body = {"video_title": "t", "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
     TestClient(app).post("/api/v1/summaries/stream", json=body, headers={"X-Noetix-Model": "qwen3.7-flash"})
     assert seen == {"route": "video_summary", "model": "qwen3.7-flash"}
@@ -111,7 +108,7 @@ def test_cors_allows_the_model_header():
     assert "x-noetix-model" in response.headers.get("access-control-allow-headers", "").lower()
 
 
-def test_models_endpoint_marks_locked_models_for_a_guest(monkeypatch):
+def test_models_endpoint_marks_locked_models_for_a_signed_out_visitor(monkeypatch):
     class Session:
         pass
 

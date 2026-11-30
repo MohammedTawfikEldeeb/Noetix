@@ -78,10 +78,6 @@ class Settings(BaseSettings):
     paymob_integration_ids: list[int] = []
     paymob_pass_days: int = Field(default=30, ge=1, le=366)
     web_app_base_url: str = "https://noetixhub.com"
-    # How many reverse proxies (load balancer, CDN) sit in front of the API and append to
-    # X-Forwarded-For. 0 trusts only the socket address; never set it higher than the real
-    # number of proxies, or clients can forge their IP and dodge per-IP limits.
-    trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
     # Hourly rate-limit cleanup and daily subscription reconciliation (app.services.maintenance).
     # Unset means on in production and off elsewhere.
     run_maintenance_jobs: bool | None = None

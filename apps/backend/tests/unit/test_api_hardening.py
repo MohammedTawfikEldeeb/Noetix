@@ -4,47 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.auth import rate_limit
 from app.schemas.summaries import CreateSummaryRequest, TranscriptSegment
 from app.services import summaries
 from app.services import transcripts as transcript_service
 from app.services.llm.base import mark_cacheable
 from app.services.retrieval import GAP, group_lines, select_passages
 from app.services.transcripts import transcript_source_hash
-
-
-# --- client IP behind proxies -------------------------------------------------------------
-
-def _request(host: str, forwarded: str | None = None):
-    headers = {"x-forwarded-for": forwarded} if forwarded else {}
-    return SimpleNamespace(client=SimpleNamespace(host=host), headers=headers)
-
-
-def test_client_ip_ignores_forwarded_header_without_trusted_proxies(monkeypatch):
-    monkeypatch.setattr(rate_limit.settings, "trusted_proxy_hops", 0)
-    assert rate_limit.client_ip(_request("10.0.0.1", "1.2.3.4")) == "10.0.0.1"
-
-
-def test_client_ip_reads_the_address_the_trusted_proxy_appended(monkeypatch):
-    monkeypatch.setattr(rate_limit.settings, "trusted_proxy_hops", 1)
-    # "6.6.6.6" was written by the client (forgeable); the proxy appended the real 1.2.3.4.
-    assert rate_limit.client_ip(_request("10.0.0.1", "6.6.6.6, 1.2.3.4")) == "1.2.3.4"
-    assert rate_limit.client_ip(_request("10.0.0.1")) == "10.0.0.1"
-
-
-def test_client_ip_groups_ipv6_addresses_by_their_64_prefix(monkeypatch):
-    monkeypatch.setattr(rate_limit.settings, "trusted_proxy_hops", 1)
-    # Two addresses in the same /64 (e.g. after a daily privacy-extension rotation) share a bucket.
-    first = rate_limit.client_ip(_request("10.0.0.1", "2001:db8:abcd:0012:1111:2222:3333:4444"))
-    rotated = rate_limit.client_ip(_request("10.0.0.1", "2001:db8:abcd:12::9999"))
-    other_subnet = rate_limit.client_ip(_request("10.0.0.1", "2001:db8:abcd:13::1"))
-    assert first == rotated == "2001:db8:abcd:12::/64"
-    assert other_subnet == "2001:db8:abcd:13::/64"
-
-
-def test_client_ip_unwraps_ipv4_mapped_ipv6_addresses(monkeypatch):
-    monkeypatch.setattr(rate_limit.settings, "trusted_proxy_hops", 0)
-    assert rate_limit.client_ip(_request("::ffff:1.2.3.4")) == "1.2.3.4"
 
 
 # --- chat retrieval -------------------------------------------------------------------------
@@ -257,17 +222,11 @@ def test_oversized_bodies_are_refused_before_parsing():
     assert client.post("/echo", content=chunks()).status_code == 413
 
 
-def test_imports_and_anchors_have_total_size_caps():
+def test_highlight_anchors_have_total_size_caps():
     import pytest as _pytest
     from pydantic import ValidationError
 
-    from app.schemas.imports import ImportContentRequest
     from app.schemas.library import HighlightCreate
-
-    segment = {"text": "x" * 20_000, "start_seconds": 0}
-    with _pytest.raises(ValidationError):
-        ImportContentRequest(source_url="https://youtube.com/watch?v=abc", title="t", transcript=[segment] * 101)
-    ImportContentRequest(source_url="https://youtube.com/watch?v=abc", title="t", transcript=[segment] * 100)
 
     HighlightCreate(selected_text="a", anchor_data={"exact": "a" * 20_000, "prefix": "p" * 100, "suffix": "s" * 100})
     with _pytest.raises(ValidationError):

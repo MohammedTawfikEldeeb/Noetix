@@ -10,8 +10,6 @@ export type PdfOutlineEntry = { title: string; page: number; depth: number };
 
 /** Mirrors the backend: up to this many estimated tokens a PDF is read whole, like a webpage. */
 export const PDF_SMALL_TOKENS = 6_000;
-/** Guest summaries and chat send the text with the request; keep them inside its limit. */
-export const GUEST_MAX_CHARS = 160_000;
 
 /** Page text from pdf.js items: line ends where the PDF has them, words kept apart. */
 export function pageTextFromItems(items: readonly PdfTextItem[]): string {
@@ -40,11 +38,6 @@ export function estimateTokens(text: string): number {
 
 export function isSmallPdf(pages: readonly string[]): boolean {
   return estimateTokens(pages.join('\n\n')) <= PDF_SMALL_TOKENS;
-}
-
-/** The document with `[Page N]` marks, for guest requests that carry the text themselves. */
-export function pagedText(pages: readonly string[]): string {
-  return pages.map((page, index) => (page.trim() ? `[Page ${index + 1}]\n${page}` : '')).filter(Boolean).join('\n\n');
 }
 
 export type RawOutlineNode = { title?: string; page?: number | null; items?: RawOutlineNode[] };

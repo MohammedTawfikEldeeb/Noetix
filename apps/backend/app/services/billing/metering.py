@@ -21,9 +21,8 @@ from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from fastapi import Header, Request
+from fastapi import Header
 
-from app.auth.rate_limit import limit_guest_ai, refund_guest_ai
 from app.db.models import UsageEvent
 from app.db.session import get_system_session
 from app.services.billing.entitlements import default_model, resolve_model
@@ -145,7 +144,7 @@ class MeteredLLM:
     model: ModelSpec
     plan_id: str
     route: str
-    user_id: uuid.UUID | None
+    user_id: uuid.UUID
     max_output_tokens: int
     quota_key: str | None = None
     fair_use_spent: bool = False
@@ -157,8 +156,6 @@ class MeteredLLM:
     _produced_any: bool = field(default=False, init=False, repr=False)
     _quota_refunded: bool = field(default=False, init=False, repr=False)
     _defer_refund: bool = field(default=False, init=False, repr=False)
-    # For a guest: the per-IP allowance this call spent, given back if nothing is produced.
-    guest_bucket: str | None = field(default=None, init=False)
     # Uses taken beyond the first (a book-length summary costs more than one).
     extra_units: int = field(default=0, init=False)
     # What one use takes from `quota_key`: the model's premium credits, otherwise 1.
@@ -212,7 +209,7 @@ class MeteredLLM:
     async def charge_extra(self, units: int) -> None:
         """Take `units` more uses of this call's quota, or raise a BillingError. They are
         refunded together with the first one if nothing is produced."""
-        if units <= 0 or self.user_id is None or not self.quota_key:
+        if units <= 0 or not self.quota_key:
             return
         async with get_system_session(self.user_id) as session:
             quotas = await quotas_for(session, self.user_id, self.charged_at)
@@ -228,7 +225,7 @@ class MeteredLLM:
     def usage_snapshot(self) -> dict[str, object]:
         """What is left of the quota this call spent, to ride along with the response.
 
-        Lets the client keep its usage display current without polling. Empty for guests and
+        Lets the client keep its usage display current without polling. Empty
         for calls that spent nothing (so there is nothing to report).
         """
         if self.quota_after is None or self.quota_key is None:
@@ -275,11 +272,10 @@ class MeteredLLM:
             raise
         finally:
             usage = getattr(stream, "usage", None)
-            if self.user_id is not None:
-                # Shielded so a cancelled request still records what it used.
-                await asyncio.shield(
-                    self._record(request_id, input_chars, produced_chars, usage, status)
-                )
+            # Shielded so a cancelled request still records what it used.
+            await asyncio.shield(
+                self._record(request_id, input_chars, produced_chars, usage, status)
+            )
 
     async def complete(
         self,
@@ -304,11 +300,6 @@ class MeteredLLM:
 
     async def _refund_if_unused(self) -> None:
         if self._produced_any or self._quota_refunded or self._defer_refund:
-            return
-        if self.user_id is None:
-            if self.guest_bucket:
-                self._quota_refunded = True
-                await refund_guest_ai(self.guest_bucket)
             return
         if not self.quota_key and not self.fair_use_spent:
             return
@@ -403,38 +394,21 @@ class ReleaseIfUnstarted:
             await self.llm.release()
 
 
-def _guest_llm(catalog: Catalog, route: str) -> MeteredLLM:
-    model = default_model(catalog, "free")
-    return MeteredLLM(model, "free", route, None, catalog.max_output_for(model))
-
-
 def _is_priced(catalog: Catalog) -> bool:
     return any(model.is_active for model in catalog.models.values())
 
 
 async def authorize_ai_call(
-    user_id: uuid.UUID | None,
+    user_id: uuid.UUID,
     route: str,
-    request: Request | None = None,
     requested_model: str | None = None,
 ) -> MeteredLLM | UnmeteredLLM:
     """Resolve the model for this request and spend its unit of quota, or refuse before any
     response starts.
 
     `requested_model` is checked against the user's plan (400 unknown, 403 not in plan);
-    without one the plan default is used. Guests always run the free plan's default model,
-    with a per-IP limit and no quota of their own.
+    without one the plan default is used.
     """
-    if user_id is None:
-        bucket = await limit_guest_ai(request, route) if request is not None else None
-        async with get_system_session() as session:
-            catalog = await catalog_cache.get(session)
-        if not _is_priced(catalog):
-            return UnmeteredLLM()
-        llm = _guest_llm(catalog, route)
-        llm.guest_bucket = bucket
-        return llm
-
     async with get_system_session(user_id) as session:
         catalog = await catalog_cache.get(session)
         if not _is_priced(catalog):

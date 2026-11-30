@@ -47,18 +47,16 @@ const isDestination = (value: string | undefined): value is ExportDestination =>
  * Export dialog: pick a destination, what to export and the item name. Every
  * export lands in `Noetix/<YouTube | Web Pages>/<name>/…`.
  */
-export function ExportDialog({ data, initialScope, initialDestination, initialName, apiBase, contentId, userId, onClose, onExported, onSignInRequired }: {
+export function ExportDialog({ data, initialScope, initialDestination, initialName, apiBase, contentId, userId, onClose, onExported }: {
   data: ExportData;
   initialScope: ExportScope;
   initialDestination?: ExportDestination;
   initialName?: string;
   apiBase: string;
   contentId: string | null;
-  /** `null` when signed out: exporting then hands off to sign-in. */
-  userId: string | null;
+  userId: string;
   onClose: () => void;
   onExported: (result: ExportResult) => void;
-  onSignInRequired: (intent: { destination: ExportDestination; scope: ExportScope; name: string }) => void;
 }) {
   const kinds = availableKinds(data.source);
   const firstAvailable = (['all', ...kinds] as ExportScope[]).find((scope) => scope === 'all' ? kinds.some((kind) => hasContent(data, kind)) : hasContent(data, scope));
@@ -78,7 +76,7 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
   const [errorCause, setErrorCause] = useState<unknown>(null);
 
   useEffect(() => {
-    if (userId) void fetchEntitlements(apiBase).then(setEntitlements).catch(() => undefined);
+    void fetchEntitlements(apiBase).then(setEntitlements).catch(() => undefined);
   }, [apiBase, userId]);
 
   // Notion and Obsidian share one allowance; Markdown and text are always included.
@@ -176,10 +174,6 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
 
   function submit() {
     if (busy || nothingToExport) return;
-    if (!userId) {
-      onSignInRequired({ destination, scope, name: plan.name });
-      return;
-    }
     if (notionBlocked) {
       // Opens Notion OAuth directly and returns to this tab once connected.
       // Save the export intent so if the panel swaps views during the tab jump, returning reopens Notion export ready to go.
@@ -299,7 +293,7 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
             </p>
           )}
           {error && <p className="export-error" role="alert">{error}</p>}
-          {error && <UpgradeNotice error={errorCause} signedIn={Boolean(userId)} />}
+          {error && <UpgradeNotice error={errorCause} />}
           <UpgradeDialog error={errorCause} />
         </div>
 
@@ -309,8 +303,7 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
             {busy ? <><span className="button-spinner" />Exporting…</>
               : waitingForNotion ? <><span className="button-spinner" />Waiting for Notion…</>
               : notionBlocked ? <><ExternalLink size={13} />Connect Notion</>
-              : userId ? `Export to ${DESTINATION_META[destination].label}`
-              : 'Sign in to export'}
+              : `Export to ${DESTINATION_META[destination].label}`}
           </button>
         </div>
       </div>

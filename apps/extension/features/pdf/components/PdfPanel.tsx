@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, BookOpen, Check, Download, FileText, FileUp, FolderOpen, Highlighter, LockKeyhole, MessageCircle, Plus, RefreshCw, Send, Settings2, Sparkles, StickyNote, WandSparkles, Trash2, Quote, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Check, Download, FileText, FileUp, FolderOpen, Highlighter, MessageCircle, Plus, RefreshCw, Send, Settings2, Sparkles, StickyNote, WandSparkles, Trash2, Quote, X } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { UploadPdfButton } from '../../../shared/components/UploadPdfButton';
-import { openSignIn } from '../../auth/services/web-app';
-import { signInRequiredError } from '../../auth/guest/guest-limits';
-import { readGuestPdfSummary, saveGuestPdfSummary } from '../services/guest-pdf-summary.store';
-import { streamGuestChat, streamGuestWebpageSummary } from '../../auth/guest/guest.api';
 import { ChatMessageRow, ChatThinkingRow } from '../../chat/components/ChatMessage';
 import { ChatStarterList, PAGE_STARTERS } from '../../chat/components/ChatStarters';
 import { AskAnything } from '../../chat/components/AskAnything';
@@ -42,7 +38,7 @@ import brandWordmark from '../../../../../assets/fullword_notix_withoutbackgroun
 import { hasPdfAccess, PdfAccessError, requestPdfAccess } from '../services/pdf-access';
 import type { ExtractedPdf } from '../services/pdf-extract';
 import { getPdf, savePdf, streamPdfSummary, type PdfContent } from '../services/pdf.api';
-import { findPageOfText, GUEST_MAX_CHARS, isSmallPdf, pagedText, urlAtPage } from '../utils/pdf-text';
+import { findPageOfText, isSmallPdf, urlAtPage } from '../utils/pdf-text';
 
 type Tab = 'Summary' | 'Highlights' | 'Notes' | 'Chat';
 const TABS: Tab[] = ['Summary', 'Highlights', 'Notes', 'Chat'];
@@ -63,7 +59,7 @@ type Access = 'checking' | 'needed' | 'file-setting' | 'granted';
  */
 export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }: {
   page: { url: string; title: string };
-  session: Session | null;
+  session: Session;
   apiBase: string;
   outputLanguage: string;
   summaryType: string;
@@ -117,8 +113,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
   const title = data?.title || local?.title || page.title || pdfFileName(page.url);
   const pageCount = data?.page_count || local?.pages.length || 0;
   const small = data ? data.size_class === 'small' : local ? isSmallPdf(local.pages) : true;
-  const ready = Boolean(local) && (session ? Boolean(data?.id) : true);
-  const guestTooLarge = !session && Boolean(local) && !small;
+  const ready = Boolean(local) && Boolean(data?.id);
 
   function applySaved(saved: PdfContent) {
     setData(saved);
@@ -144,13 +139,6 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
       const extracted = await extractPdf(page.url, (done, total) => setReading({ done, total }));
       setLocal(extracted);
       setReading(null);
-      if (!session) {
-        // The guest's one free summary comes back with the file.
-        const kept = await readGuestPdfSummary(extracted.fileSha256).catch(() => null);
-        if (kept?.summary) { setSummary(kept.summary); setSummaryLanguage('auto'); }
-        if (kept?.selectionSummaries) setSelectionSummaries(kept.selectionSummaries);
-        return;
-      }
       setStatus('Saving to your library…');
       // Same bytes mean the same text, so a PDF already in the library is never re-uploaded.
       const saved = await getPdf(apiBase, extracted.fileSha256) ?? await savePdf(apiBase, {
@@ -171,7 +159,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
     } finally {
       loadingRef.current = false;
     }
-  }, [page.url, page.title, session?.user.id, apiBase, isLocalFile, viewerUrl]);
+  }, [page.url, page.title, session.user.id, apiBase, isLocalFile, viewerUrl]);
 
   // Access first: site permission for a web PDF, file access for a local one.
   useEffect(() => {
@@ -187,7 +175,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
       if (granted) void load();
     })();
     return () => { cancelled = true; };
-  }, [page.url, session?.user.id]);
+  }, [page.url, session.user.id]);
 
   // The toolbar button can grant access too; the background reports it.
   useEffect(() => {
@@ -203,7 +191,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
 
   // While the server embeds a large PDF, check back until it is ready for deep Q&A.
   useEffect(() => {
-    if (!session || !data?.pdf_id || data.index_status !== 'indexing') return;
+    if (!data?.pdf_id || data.index_status !== 'indexing') return;
     const pdfId = data.pdf_id;
     const timer = setInterval(() => {
       void getPdf(apiBase, pdfId).then((fresh) => {
@@ -211,10 +199,10 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
       }).catch(() => undefined);
     }, INDEX_POLL_MS);
     return () => clearInterval(timer);
-  }, [session?.user.id, data?.pdf_id, data?.index_status, apiBase]);
+  }, [session.user.id, data?.pdf_id, data?.index_status, apiBase]);
 
   useEffect(() => {
-    if (tab !== 'Chat' || !session || !conversationId || chatBusy || loadedConversationId.current === conversationId) return;
+    if (tab !== 'Chat' || !conversationId || chatBusy || loadedConversationId.current === conversationId) return;
     const requestedId = conversationId;
     loadedConversationId.current = requestedId;
     void chatApi.getConversationMessages(apiBase, requestedId).then((history) => {
@@ -223,7 +211,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
       if (loadedConversationId.current === requestedId) loadedConversationId.current = null;
       setStatus(errorMessage(error, 'Could not load this conversation.'));
     });
-  }, [tab, conversationId, chatBusy, session?.user.id, apiBase]);
+  }, [tab, conversationId, chatBusy, session.user.id, apiBase]);
 
   useEffect(() => {
     if (tab === 'Chat') chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -253,18 +241,13 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
 
   useEffect(() => {
     if (!pendingHighlight) return;
-    if (!session) {
-      // The reader paints a pick at once: publishing the saved list takes a refused one off.
-      if (local) { setPendingHighlight(null); setTab('Highlights'); setAiError(signInRequiredError('Sign in to highlight PDFs; it’s free.')); void publishHighlights(page.url, []); }
-      return;
-    }
     if (!data?.id) return;
     setPendingHighlight(null);
     // POST upserts by text and anchor, so picking another color for the same passage recolors it.
     void highlightsApi.saveHighlight(apiBase, data.id, { selected_text: pendingHighlight.text, color: pendingHighlight.color, anchor_data: pendingHighlight.anchor })
       .then((saved) => setHighlights((rows) => (rows.some((row) => row.id === saved.id) ? rows.map((row) => (row.id === saved.id ? saved : row)) : [...rows, saved])))
       .catch((error: unknown) => { setStatus(errorMessage(error, 'Could not save highlight.')); setAiError(error); setHighlights((rows) => [...rows]); });
-  }, [pendingHighlight, session?.user.id, data?.id, local, apiBase]);
+  }, [pendingHighlight, session.user.id, data?.id, apiBase]);
 
   // The reader draws whatever the panel has saved.
   useEffect(() => {
@@ -272,22 +255,20 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
   }, [highlights, data?.id, page.url]);
 
   useEffect(() => {
-    if (!pendingSummary || !local || (session && !data?.id) || summaryBusy) return;
+    if (!pendingSummary || !local || !data?.id || summaryBusy) return;
     setPendingSummary(null);
     void summarizeSelection(pendingSummary);
-  }, [pendingSummary, local, data?.id, summaryBusy, session?.user.id]);
+  }, [pendingSummary, local, data?.id, summaryBusy, session.user.id]);
 
   async function summarizeSelection(selection: string) {
+    if (!data) return;
     const pendingId = `pending-${Date.now()}`;
     setAiError(null); setSummaryBusy(true);
     setSelectionSummaries((rows) => [{ id: pendingId, selected_text: selection, text: '' }, ...rows.filter((row) => row.selected_text !== selection)]);
     const onDelta = (delta: string) => setSelectionSummaries((rows) => rows.map((row) => (row.id === pendingId ? { ...row, text: row.text + delta } : row)));
     try {
-      const result = session && data
-        ? await streamWebpageSummary(apiBase, { contentId: data.id, selectionText: selection, summaryType, forceRegenerate: false, userId: session.user.id }, onDelta)
-        : await streamGuestWebpageSummary(apiBase, { title, url: isLocalFile ? '' : viewerUrl, text: selection, selectionText: selection, summaryType }, onDelta);
+      const result = await streamWebpageSummary(apiBase, { contentId: data.id, selectionText: selection, summaryType, forceRegenerate: false, userId: session.user.id }, onDelta);
       setSelectionSummaries((rows) => rows.map((row) => (row.id === pendingId ? { ...row, id: `saved-${Date.now()}`, text: result } : row)));
-      if (!session && local) await saveGuestPdfSummary(local.fileSha256, { selection: { id: `local-summary-${Date.now()}`, selected_text: selection, text: result } }).catch(() => undefined);
     } catch (error) {
       setSelectionSummaries((rows) => rows.filter((row) => row.id !== pendingId));
       setStatus(errorMessage(error, 'Could not summarize this text.')); setAiError(error);
@@ -340,21 +321,14 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
   }, [viewerUrl]);
 
   async function runSummary(force = false) {
-    if (!local) return;
+    if (!local || !data) return;
     setAiError(null); setSummaryStage(''); setSummaryDraft('');
-    if (!session) {
-      if (force) { setAiError(signInRequiredError('Sign in to regenerate summaries; it’s free.')); return; }
-      if (!small) { setAiError(signInRequiredError('Sign in to summarize long PDFs; it’s free.')); return; }
-    }
     setSummaryBusy(true);
     try {
       const onDelta = (delta: string) => { setSummaryStage(''); setSummaryDraft((current) => current + delta); };
-      const result = session && data
-        ? await streamPdfSummary(apiBase, { contentId: data.id, summaryType, forceRegenerate: force, userId: session.user.id }, { onDelta, onStage: setSummaryStage })
-        : await streamGuestWebpageSummary(apiBase, { title, url: isLocalFile ? '' : viewerUrl, text: pagedText(local.pages).slice(0, GUEST_MAX_CHARS), summaryType }, onDelta);
+      const result = await streamPdfSummary(apiBase, { contentId: data.id, summaryType, forceRegenerate: force, userId: session.user.id }, { onDelta, onStage: setSummaryStage });
       setSummary(result); setSummaryLanguage(outputLanguage);
-      if (!session) await saveGuestPdfSummary(local.fileSha256, { summary: result }).catch(() => undefined);
-      if (data) setData({ ...data, summary: { id: data.summary?.id ?? `saved-${Date.now()}`, text: result, output_language: outputLanguage === 'auto' ? null : outputLanguage } });
+      setData({ ...data, summary: { id: data.summary?.id ?? `saved-${Date.now()}`, text: result, output_language: outputLanguage === 'auto' ? null : outputLanguage } });
     } catch (error) {
       setStatus(errorMessage(error, 'Could not summarize this PDF.')); setAiError(error);
     } finally {
@@ -364,8 +338,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
 
   async function sendChat(body = chatPrompt) {
     const question = body.trim();
-    if (!local || !question || chatBusy || (session && !data?.id)) return;
-    if (guestTooLarge) { setAiError(signInRequiredError('Sign in to chat with long PDFs; it’s free.')); return; }
+    if (!local || !question || chatBusy || !data?.id) return;
     const passage = selectedText;
     const sent = passage ? `Selected passage:\n> ${passage}\n\nQuestion: ${question}` : question;
     setMessages((rows) => [...rows, { role: 'user', body: passage ? `“${passage}”\n\n${question}` : question }]); setChatPrompt(''); setSelectedText(''); setChatBusy(true); setAiError(null);
@@ -373,14 +346,9 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
       ? [...rows.slice(0, -1), { role: 'assistant', body: rows[rows.length - 1]!.body + delta }]
       : [...rows, { role: 'assistant', body: delta }]);
     try {
-      if (session && data) {
-        const { conversationId: resolvedId } = await chatApi.sendChatMessage(apiBase, { contentId: data.id, conversationId, body: sent, userId: session.user.id }, appendDelta);
-        if (resolvedId) loadedConversationId.current = resolvedId;
-        setConversationId(resolvedId);
-      } else {
-        // The question goes first so a long passage cannot push it past the guest message limit.
-        await streamGuestChat(apiBase, { body: passage ? `${question}\n\nAbout this passage:\n> ${passage.slice(0, 2_500)}` : question, title, history: messages, pageText: pagedText(local.pages) }, appendDelta);
-      }
+      const { conversationId: resolvedId } = await chatApi.sendChatMessage(apiBase, { contentId: data.id, conversationId, body: sent, userId: session.user.id }, appendDelta);
+      if (resolvedId) loadedConversationId.current = resolvedId;
+      setConversationId(resolvedId);
     } catch (error) {
       setStatus(errorMessage(error, 'Chat is temporarily unavailable.')); setAiError(error);
     } finally { setChatBusy(false); }
@@ -447,13 +415,13 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
 
   return <PageJumpContext.Provider value={jumpToPage}>
     <main className="shell webpage-shell pdf-shell">
-      <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save PDFs'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
+      <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}><Settings2 size={17}/></button><button className="profile-button" title={`Account: ${session.user.email || 'Noetix'}`} onClick={() => setSettingsOpen(true)}>{session.user.email?.[0]?.toUpperCase() || 'N'}</button></div></header>
       <SourceHeader origin={origin} title={title}>
         <p>{statusLine}</p>
         {indexStatus === 'indexing' && <span className="pdf-index-pill indexing"><i className="button-spinner"/>Indexing for deep Q&amp;A…</span>}
         {indexStatus === 'ready' && <span className="pdf-index-pill ready"><Check size={11}/>Ready for deep Q&amp;A</span>}
         {indexStatus === 'failed' && <span className="pdf-index-pill failed">Search index unavailable; chat uses keyword search</span>}
-        <UpgradeNotice error={aiError} signedIn={Boolean(session)}/>
+        <UpgradeNotice error={aiError}/>
       </SourceHeader>
 
       {access === 'granted' && !inReader && !readerBannerDismissed && (
@@ -505,7 +473,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
               <button type="button" className="primary-action summary-empty-cta" onClick={() => void runSummary(false)} disabled={summaryBusy || !ready}>
                 {summaryBusy ? <><span className="button-spinner"/>{summaryStage || 'Summarizing…'}</> : <><WandSparkles size={14}/>Summarize PDF</>}
               </button>}>
-              {guestTooLarge ? 'Long PDFs need a free account.' : small ? 'An overview and the takeaways, from the document’s own text.' : 'Long documents are read section by section, with page references you can click.'}
+              {small ? 'An overview and the takeaways, from the document’s own text.' : 'Long documents are read section by section, with page references you can click.'}
             </StartState>}
             {summary && !summaryBusy && <SummaryLanguageNotice summaryLanguage={summaryLanguage} language={outputLanguage} onSummarize={() => void runSummary(false)}/>}
             {summaryBusy && summaryStage && summary && <p className="summary-language-stage" role="status">{summaryStage}</p>}
@@ -515,7 +483,6 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
           </div>}
 
           {tab === 'Highlights' && <div className="webpage-workspace">
-            {!session ? <StartState title={<>Mark what’s <mark>worth keeping</mark></>} action={<button type="button" className="primary-action" onClick={() => void openSignIn()}><LockKeyhole size={13}/>Sign in</button>}>Highlights on PDFs are saved to your account.</StartState> : <>
               <div className="summary-heading"><h2>Highlights <small>{highlights.length}</small></h2><button type="button" className="export-open-button" disabled={!highlights.length} onClick={() => openExport('highlights')}><Download size={13}/>Export</button></div>
               {pendingHighlight && <p className="pdf-highlight-hint" role="status">Saving your highlight…</p>}
               {highlights.length ? <>
@@ -535,11 +502,9 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
                 title={<>Mark what’s <mark>worth keeping</mark></>}
                 action={!inReader ? <button type="button" className="primary-action" onClick={openReader}><BookOpen size={13}/>Open in Noetix Reader</button> : undefined}
               >{inReader ? <>Select text on the page, press <strong>Highlight</strong> and pick a color.</> : <>Open this PDF in <strong>Noetix Reader</strong> to highlight directly on the page. In Chrome’s viewer, you can still right-click a selection and choose <strong>Noetix → Highlight</strong>.</>}</StartState>}
-            </>}
           </div>}
 
           {tab === 'Notes' && <div className="webpage-workspace webpage-notes-workspace">
-            {!session ? <StartState title={<>Keep notes on your <mark>PDFs</mark></>} action={<button type="button" className="primary-action" onClick={() => void openSignIn()}><LockKeyhole size={13}/>Sign in</button>}>Notes on PDFs are saved to your account.</StartState> : <>
               <div className="summary-heading"><h2>Notes {notes.length > 0 && <small>{notes.length}</small>}</h2>
                 <div className="webpage-heading-actions">
                   <button type="button" className="export-open-button" disabled={!notes.some((note) => note.body.trim())} onClick={() => openExport('notes')}><Download size={13}/>Export</button>
@@ -576,7 +541,6 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
                     {!inReader && <button type="button" className="pdf-reader-secondary-action" onClick={openReader}><BookOpen size={13}/><span>Open in Noetix Reader</span></button>}
                   </>}
                 >{inReader ? 'Select text on the page first to attach it, or start with a blank note.' : 'Open this PDF in Noetix Reader to select and attach passages directly, or start with a blank note.'}</StartState>}
-            </>}
           </div>}
 
           {tab === 'Chat' && <div className="webpage-workspace webpage-chat webpage-chat-workspace">
@@ -584,7 +548,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
               {!messages.length && <div className="chat-start">
                 <h2>Don’t just read it.<br/>Question it.</h2>
                 <ChatStarterList items={PAGE_STARTERS}/>
-                <p className="chat-start-tip">{guestTooLarge ? 'Sign in to chat with long PDFs; it’s free.' : 'Answers cite pages; click one to jump there.'}</p>
+                <p className="chat-start-tip">Answers cite pages; click one to jump there.</p>
               </div>}
               {messages.map((message, index) => <ChatMessageRow key={`${index}-${message.role}`} message={message} session={session}/>)}
               {chatBusy && messages[messages.length - 1]?.role !== 'assistant' && <ChatThinkingRow/>}
@@ -600,9 +564,9 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
         </section>
       </>}
       <UpgradeDialog error={aiError}/>
-      {exportScope && exportData && <ExportDialog data={exportData} initialScope={exportScope} apiBase={apiBase} contentId={data?.id || null} userId={session?.user.id ?? null} onClose={() => setExportScope(null)} onExported={setExportNotice} onSignInRequired={(intent) => { setExportScope(null); void openSignIn({ destination: intent.destination, contentType: intent.scope }); }}/>}
-      <ModelChip apiBase={apiBase} userId={session?.user.id}/>
-      {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void getPdf(apiBase, data.pdf_id).then((fresh) => { if (fresh) { setSummary(fresh.summary?.text ?? ''); applySaved(fresh); } }); }}/>}
+      {exportScope && exportData && <ExportDialog data={exportData} initialScope={exportScope} apiBase={apiBase} contentId={data?.id || null} userId={session.user.id} onClose={() => setExportScope(null)} onExported={setExportNotice}/>}
+      <ModelChip apiBase={apiBase} userId={session.user.id}/>
+      {settingsOpen && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void getPdf(apiBase, data.pdf_id).then((fresh) => { if (fresh) { setSummary(fresh.summary?.text ?? ''); applySaved(fresh); } }); }}/>}
     </main>
   </PageJumpContext.Provider>;
 }

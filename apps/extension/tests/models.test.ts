@@ -181,29 +181,22 @@ describe('billing errors', () => {
 describe('what an error offers the user', () => {
   it('sends a used-up allowance to the page that shows what is left', async () => {
     const { errorAction } = await import('../features/models/utils/error-action');
-    const out = errorAction(new ApiRequestError('x', 402, 'plan_limit_reached'), true);
+    const out = errorAction(new ApiRequestError('x', 402, 'plan_limit_reached'));
     expect(out).toEqual({ kind: 'plans', label: 'View your plan usage', path: '/account/billing' });
   });
 
   it('sends model and feature refusals to the pricing page', async () => {
     const { errorAction } = await import('../features/models/utils/error-action');
     for (const [status, code] of [[403, 'model_not_in_plan'], [403, 'feature_not_in_plan']] as const) {
-      expect(errorAction(new ApiRequestError('x', status, code), true)).toEqual({ kind: 'plans', label: 'See plans', path: '/pricing' });
+      expect(errorAction(new ApiRequestError('x', status, code))).toEqual({ kind: 'plans', label: 'See plans', path: '/pricing' });
     }
-  });
-
-  it('asks a signed-out user who hit the guest limit to sign in, and only them', async () => {
-    const { errorAction } = await import('../features/models/utils/error-action');
-    const limited = new ApiRequestError('Sign in to keep using AI features', 429);
-    expect(errorAction(limited, false)).toEqual({ kind: 'signin', label: 'Sign in' });
-    expect(errorAction(limited, true)).toBeNull();
   });
 
   it('offers nothing for ordinary failures', async () => {
     const { errorAction } = await import('../features/models/utils/error-action');
-    expect(errorAction(new Error('boom'), true)).toBeNull();
-    expect(errorAction(new ApiRequestError('down', 503), false)).toBeNull();
-    expect(errorAction(null, false)).toBeNull();
+    expect(errorAction(new Error('boom'))).toBeNull();
+    expect(errorAction(new ApiRequestError('down', 503))).toBeNull();
+    expect(errorAction(null)).toBeNull();
   });
 });
 

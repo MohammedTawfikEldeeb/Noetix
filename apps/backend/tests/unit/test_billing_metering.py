@@ -161,10 +161,7 @@ async def test_what_is_left_of_the_quota_comes_back_with_the_response(db):
 
 
 @pytest.mark.asyncio
-async def test_guests_and_the_legacy_provider_report_no_usage(db):
-    guest = llm(FakeProvider(["hi"]), user_id=None)
-    [c async for c in guest.stream_chat(MESSAGES)]
-    assert guest.usage_snapshot() == {}
+async def test_the_legacy_provider_reports_no_usage():
     assert metering.UnmeteredLLM().usage_snapshot() == {}
 
 
@@ -194,14 +191,6 @@ async def test_a_client_disconnect_still_records_the_request(db):
     await stream.aclose()
     assert next(row for row in db.added if isinstance(row, UsageEvent)).status == "interrupted"
     assert db.quotas.refunded == []
-
-
-@pytest.mark.asyncio
-async def test_guest_calls_use_the_model_but_spend_no_quota(db):
-    provider = FakeProvider(["hi"], usage=TokenUsage(10, 1))
-    assert [c async for c in llm(provider, user_id=None).stream_chat(MESSAGES)] == ["hi"]
-    assert provider.seen == ("m", 1000)
-    assert db.added == [] and db.quotas.consumed == []
 
 
 @pytest.mark.asyncio
@@ -293,7 +282,6 @@ async def test_unpriced_catalog_falls_back_to_the_legacy_provider(monkeypatch):
     monkeypatch.setattr(metering, "get_system_session", fake_system_session)
     monkeypatch.setattr(metering.catalog_cache, "get", get)
     assert isinstance(await metering.authorize_ai_call(USER, "chat"), metering.UnmeteredLLM)
-    assert isinstance(await metering.authorize_ai_call(None, "chat"), metering.UnmeteredLLM)
     assert metering.UnmeteredLLM().model_id is None
 
 

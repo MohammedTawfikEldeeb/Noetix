@@ -50,12 +50,12 @@ def test_init_capture_and_shutdown_forward_to_posthog_client(monkeypatch):
 
     analytics.init_analytics()
     user_id = uuid4()
-    analytics.capture(user_id, "summary_created", {"source_type": "pdf", "is_guest": False})
+    analytics.capture(user_id, "summary_created", {"source_type": "pdf", "scope": "page"})
     analytics.shutdown_analytics()
 
     assert calls == [
         ("init", ("phc_test_key", "https://eu.i.posthog.com")),
-        ("capture", (str(user_id), "summary_created", {"source_type": "pdf", "is_guest": False})),
+        ("capture", (str(user_id), "summary_created", {"source_type": "pdf", "scope": "page"})),
         ("shutdown", None),
     ]
     assert analytics._client is None

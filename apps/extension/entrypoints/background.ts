@@ -13,7 +13,6 @@ import {
 } from '../features/preferences/services/preferences.storage';
 import type { NotionConnectionInfo } from '../features/preferences/types/preferences.types';
 import { registerPdfHighlightMenu } from '../features/pdf/services/pdf-menu';
-import { GuestPageStore } from '../features/webpage/guest/guest-page.store';
 import { createRuntimeRouter } from '../infrastructure/messaging/runtime-messaging';
 import { isRecord } from '../shared/utils/guards';
 import { sha256 } from '../shared/utils/text';
@@ -47,7 +46,6 @@ export default defineBackground(() => {
   attachExtensionErrorHandlers('background');
   // Single writers for shared local data (see each class for guarantees).
   const contentCache = new ContentCacheCoordinator();
-  const guestPages = new GuestPageStore();
 
   const allowedOrigins = new Set(
     ((import.meta.env.VITE_NOETIX_WEB_ORIGINS as string | undefined) || (import.meta.env.VITE_NOETIX_WEB_URL as string | undefined) || '')
@@ -64,16 +62,14 @@ export default defineBackground(() => {
     }
   };
 
-  /** Highlights to repaint on page load: this device's guest highlights first, then the signed-in mirror. */
+  /** Highlights to repaint on page load, from the signed-in user's local mirror. */
   const getHighlightsForUrl = async (rawUrl: string): Promise<PageHighlightsResponse> => {
     const pageId = await sha256(canonicalUrl(rawUrl));
-    const guest = await guestPages.read(pageId);
-    if (guest?.highlights.length) return { ok: true, highlights: guest.highlights };
     return { ok: true, highlights: await contentCache.findPageHighlights(pageId) };
   };
 
-  // Typed `{ type, payload }` requests from extension pages: cache and guest-data operations.
-  chrome.runtime.onMessage.addListener(createRuntimeRouter({ ...contentCache.handlers(), ...guestPages.handlers() }));
+  // Typed `{ type, payload }` requests from extension pages: cache operations.
+  chrome.runtime.onMessage.addListener(createRuntimeRouter(contentCache.handlers()));
 
   // Messages from the Noetix website (origin-checked against `externally_connectable`).
   chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {

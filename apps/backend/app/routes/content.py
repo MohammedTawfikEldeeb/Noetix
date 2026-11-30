@@ -11,7 +11,6 @@ from app.db.models import ContentItem, Conversation, Highlight, Note, Summary, U
 from app.db.session import get_system_session, get_user_session
 from app.routes.highlights import highlight_payload
 from app.routes.notes import note_payload
-from app.schemas.imports import ImportContentRequest
 from app.schemas.library import PdfCreate, PdfUploadUrlRequest, WebPageCreate
 from app.services.billing.quotas import quotas_for
 from app.services.r2_storage import (
@@ -45,94 +44,9 @@ from app.services.pdf_documents import (
     schedule_indexing,
     upsert_pdf_content,
 )
-from app.services.transcripts import read_cached_transcript, transcript_source_hash
+from app.services.transcripts import transcript_source_hash
 
 router = APIRouter(prefix="/content", tags=["content"])
-
-# The one free hand-off of a guest's video into a new account. A guest gets that video without
-# signing in, so the first import into an account is free; every later one is charged like the
-# work it stands for, or signing out, using the free guest path and importing would bypass the plan.
-GUEST_IMPORT_KEY = "guest_import"
-
-
-@router.post("/import", status_code=status.HTTP_200_OK)
-async def import_guest_content(
-    request: ImportContentRequest,
-    user: AuthenticatedUser = Depends(get_current_user),
-) -> dict[str, str]:
-    try:
-        video_id = youtube_video_id(str(request.source_url))
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-
-    # Prefer the copy this server fetched for the guest over the one the client sent back.
-    cached = await read_cached_transcript(video_id, allow_stale=True)
-    segments = list(cached["segments"]) if cached else [segment.model_dump() for segment in request.transcript]
-    language = (cached or {}).get("language") or request.language
-    # System session acting for the user: owner policies still scope the library writes, and
-    # only the system may write the quota ledger.
-    async with get_system_session(user.id) as session:
-        # Same lock as a normal transcript load, so an import racing a load (or a second
-        # import) of this video waits, sees what the first saved, and is not charged twice.
-        await session.execute(text("select pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"transcript:{user.id}:{video_id}"})
-        existing_id = await session.scalar(select(ContentItem.id).where(
-            ContentItem.user_id == user.id, ContentItem.source_type == "youtube", ContentItem.source_id == video_id,
-        ))
-        has_transcript = False
-        current = None
-        if existing_id is not None:
-            transcript, stored = await transcript_for_content(session, existing_id, user.id)
-            has_transcript = transcript is not None and bool(stored)
-            current = await session.scalar(
-                select(Summary).where(
-                    Summary.user_id == user.id, Summary.content_id == existing_id, Summary.summary_type == "detailed",
-                ).order_by(Summary.version.desc()).limit(1)
-            )
-        new_summary = bool(request.summary) and (current is None or current.summary_text != request.summary)
-        if not has_transcript or new_summary:
-            quotas = await quotas_for(session, user.id)
-            if not await quotas.claim_once(GUEST_IMPORT_KEY):
-                if not has_transcript:
-                    await quotas.consume("transcripts")
-                if new_summary:
-                    await quotas.consume("basic_summaries")
-
-        content_id = await upsert_youtube_content(
-            session,
-            user.id,
-            video_id,
-            title=request.title,
-            author=request.author,
-        )
-        if not has_transcript:
-            await save_transcript(
-                session,
-                user_id=user.id,
-                content_id=content_id,
-                language=language,
-                provider="freetranscript",
-                segments=segments,
-            )
-        if new_summary:
-            # Safe without an explicit lock: the content upsert above holds this item's row
-            # lock until commit, which also blocks a concurrent summary save on it.
-            version = (await session.scalar(
-                select(func.coalesce(func.max(Summary.version), 0)).where(
-                    Summary.user_id == user.id,
-                    Summary.content_id == content_id,
-                    Summary.summary_type == "detailed",
-                )
-            )) + 1
-            session.add(Summary(
-                user_id=user.id,
-                content_id=content_id,
-                summary_type="detailed",
-                version=version,
-                summary_text=request.summary,
-                source_hash=transcript_source_hash(segments),
-            ))
-    return {"content_id": str(content_id)}
-
 
 @router.get("/library")
 async def list_library(

@@ -118,7 +118,7 @@ export default defineContentScript({
       noteFlow.querySelector<HTMLButtonElement>('.close')!.addEventListener('click', () => { noteFlow.hidden = true; });
       noteBody.addEventListener('input', () => { submitNote.disabled = noteMode === 'manual' && !noteBody.value.trim(); });
       submitNote.addEventListener('click', () => {
-        const video = player.querySelector<HTMLVideoElement>('video');
+        const video = getMainVideo(player);
         const seconds = Number.isFinite(clickedSeconds) ? clickedSeconds : Number(video?.currentTime) || 0;
         toolbar.dataset.busy = 'true';
         status.textContent = 'Opening your note…';
@@ -146,7 +146,7 @@ export default defineContentScript({
         const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-action]');
         const action = button?.dataset.action;
         if (!action || !['Summary', 'Transcript', 'Chat', 'Notes'].includes(action)) return;
-        const video = player.querySelector<HTMLVideoElement>('video');
+        const video = getMainVideo(player);
         if (action === 'Notes') {
           clickedSeconds = Number.isFinite(video?.currentTime) ? Number(video?.currentTime) : 0;
           const wholeSeconds = Math.floor(clickedSeconds);
@@ -183,14 +183,20 @@ export default defineContentScript({
     window.setTimeout(attachToolbar, 500);
     document.addEventListener('yt-navigate-finish', attachToolbar);
 
+    const getMainVideo = (root: ParentNode = document): HTMLVideoElement | null =>
+      root.querySelector<HTMLVideoElement>('ytd-watch-flexy #movie_player video.html5-main-video')
+      ?? root.querySelector<HTMLVideoElement>('#movie_player video.html5-main-video')
+      ?? root.querySelector<HTMLVideoElement>('video.html5-main-video')
+      ?? root.querySelector<HTMLVideoElement>('video');
+
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (message?.type === 'NOETIX_GET_VIDEO_TIME') {
-        const player = document.querySelector<HTMLVideoElement>('video');
+        const player = getMainVideo();
         sendResponse({ currentTime: Number.isFinite(player?.currentTime) ? player?.currentTime : null });
         return;
       }
       if (message?.type === 'NOETIX_SEEK_VIDEO' && Number.isFinite(message.seconds)) {
-        const player = document.querySelector<HTMLVideoElement>('video');
+        const player = getMainVideo();
         if (!player) {
           sendResponse({ ok: false });
           return;

@@ -47,3 +47,6 @@ coverage/
 /stitch_ai_knowledge_assistant_workspace/
 
 *.egg-info/
+
+# Video files (demo recordings and exports)
+*.mp4

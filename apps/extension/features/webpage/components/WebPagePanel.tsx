@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Download, FileText, Highlighter, MessageCircle, RefreshCw, Send, StickyNote, WandSparkles, Trash2, LockKeyhole, Settings2, ArrowRight, X, Quote, Sparkles, Plus } from 'lucide-react';
+import { Download, FileText, Highlighter, MessageCircle, RefreshCw, Send, StickyNote, WandSparkles, Trash2, Settings2, ArrowRight, X, Quote, Sparkles, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { UploadPdfButton } from '../../../shared/components/UploadPdfButton';
-import { openSignIn } from '../../auth/services/web-app';
-import { signInRequiredError, spendGuestUse } from '../../auth/guest/guest-limits';
-import { draftGuestWebpageNote, streamGuestChat, streamGuestWebpageSummary } from '../../auth/guest/guest.api';
 import { ChatMessageRow, ChatThinkingRow } from '../../chat/components/ChatMessage';
 import { ChatStarterList, PAGE_STARTERS } from '../../chat/components/ChatStarters';
 import { AskAnything } from '../../chat/components/AskAnything';
@@ -28,11 +25,8 @@ import { ExportDialog } from '../../exports/components/ExportDialog';
 import type { ExportData } from '../../exports/services/export-plan';
 import type { ExportResult } from '../../exports/services/export.service';
 import type { ExportDestination, ExportScope } from '../../exports/services/markdown-export';
-import { savePendingExport, takePendingExport } from '../../exports/services/pending-export.store';
+import { takePendingExport } from '../../exports/services/pending-export.store';
 import { showablePageSummary, cachedSelectionSummaries, cacheWebpageContent, isCachedPageCurrent, webpageContentHash, webpageIdentity, webpageResourceKey } from '../cache/webpage-cache';
-import { mutateGuestPage, readGuestPage } from '../guest/guest-page.client';
-import { importGuestPageData } from '../guest/guest-page.migration';
-import { isLocalId, localId, type GuestPageMutation } from '../guest/guest-page.types';
 import { extractActivePage, followPageSelection, hasSiteAccess, restorePageHighlights, SiteAccessError, TextCaptureError } from '../services/page-agent.client';
 import { subscribeWebpageEvents } from '../services/webpage-events';
 import { isPdfResponse } from '../../pdf/services/pdf-access';
@@ -56,7 +50,7 @@ type WebData = WebpageContent;
 const TABS: Tab[] = ['Summary', 'Highlights', 'Notes', 'Chat'];
 const ICON = { Highlights: Highlighter, Summary: FileText, Notes: StickyNote, Chat: MessageCircle };
 
-export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryType, onPdfDetected }: { page: Pick<WebPage, 'url' | 'title'>; session: Session | null; apiBase: string; outputLanguage: string; summaryType: string; onPdfDetected?: () => void }) {
+export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryType, onPdfDetected }: { page: Pick<WebPage, 'url' | 'title'>; session: Session; apiBase: string; outputLanguage: string; summaryType: string; onPdfDetected?: () => void }) {
   const [exportRequest, setExportRequest] = useState<{ scope: ExportScope; destination?: ExportDestination; name?: string } | null>(null);
   const [exportNotice, setExportNotice] = useState<ExportResult | null>(null);
   const [tab, setTab] = useState<Tab>('Summary');
@@ -105,7 +99,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   const loadedConversationId = useRef<string | null>(null);
 
   const pageUrl = (() => { try { return canonicalUrl(page.url); } catch { return page.url; } })();
-  const guestTarget = (current: WebData) => ({ pageId: current.page_id, url: current.url, title: current.title });
 
   useEffect(() => {
     if (tab === 'Summary' && scrollToSelectionRef.current) return;
@@ -143,7 +136,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     setNotes(saved.notes);
     setHighlights(saved.highlights);
     const extracted = extractedRef.current;
-    if (session && extracted) {
+    if (extracted) {
       cacheInBackground(cacheWebpageContent(session.user.id, saved, {
         summaryType, language: outputLanguage, contentHash: extracted.contentHash, extractedText: extracted.text,
       }), 'webpage');
@@ -152,8 +145,8 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
   const activate = useCallback(async (force = false, skipPermissionCheck = false) => {
     const normalizedTarget = canonicalUrl(pageUrl);
-    const targetUser = session?.user.id ?? null;
-    if (!force && activeUrlRef.current === normalizedTarget && activeUserRef.current === targetUser && (targetUser ? data?.id : data?.page_id)) {
+    const targetUser: string = session.user.id;
+    if (!force && activeUrlRef.current === normalizedTarget && activeUserRef.current === targetUser && data?.id) {
       return;
     }
     if (inFlightRef.current) {
@@ -177,20 +170,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         activeUrlRef.current = normalized;
         activeUserRef.current = targetUser;
         extractedRef.current = { text: extracted.text, contentHash };
-
-        if (!session) {
-          const guestPage = await readGuestPage(pageId);
-          const guestHighlights = guestPage?.highlights || [];
-          const guestNotes = guestPage?.notes || [];
-          setData({ id: '', page_id: pageId, url: normalized, title, extracted_text: extracted.text, text_sha256: '', summary: null, selection_summaries: [], notes: guestNotes, highlights: guestHighlights, conversations: [] });
-          setHighlights(guestHighlights); setNotes(guestNotes);
-          savedPageRef.current = null;
-          setSummary(guestPage?.summary ?? ''); setSummaryLanguage(outputLanguage); setSelectionSummaries(guestPage?.selectionSummaries ?? []);
-          setConversationId(null); setMessages([]);
-          await restorePageHighlights(guestHighlights, tabId);
-          setStatus(guestHighlights.length ? 'Highlights are saved in this extension on this device.' : 'Select text to highlight it. Sign in to sync webpage data to your account.');
-          return;
-        }
 
         // 1. Instant first paint from the local cache.
         const cache = await readContentCache(session.user.id, webpageResourceKey(pageId)).catch(() => null);
@@ -221,9 +200,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         // re-uploaded only when it is new or has changed since it was cached.
         let saved = pageCurrent ? await getWebpage(apiBase, pageId) : null;
         if (!saved) saved = await saveAndLoadWebpage(apiBase, { url: normalized, title, extractedText: extracted.text });
-        // Highlights and notes made on this page while signed out move into the account.
-        const moved = await importGuestPageData(apiBase, saved.id, { pageId, url: normalized, title });
-        if (moved.imported) saved = (await getWebpage(apiBase, pageId)) ?? saved;
         applySavedPage(saved);
         const latest = saved.conversations[0];
         if (latest) {
@@ -272,11 +248,11 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       if (granted && !cancelled) void activateRef.current(false, true);
     });
     return () => { cancelled = true; };
-  }, [page.url, session?.user.id]);
+  }, [page.url, session.user.id]);
 
   // Chat history is fetched lazily, when the Chat tab is opened.
   useEffect(() => {
-    if (tab !== 'Chat' || !session || !conversationId || chatBusy || loadedConversationId.current === conversationId) return;
+    if (tab !== 'Chat' || !conversationId || chatBusy || loadedConversationId.current === conversationId) return;
     const requestedId = conversationId;
     const pageId = data?.page_id;
     loadedConversationId.current = requestedId;
@@ -288,14 +264,13 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       if (loadedConversationId.current === requestedId) loadedConversationId.current = null;
       setStatus(errorMessage(error, 'Could not load this conversation.'));
     });
-  }, [tab, conversationId, chatBusy, session?.user.id, apiBase, data?.page_id]);
+  }, [tab, conversationId, chatBusy, session.user.id, apiBase, data?.page_id]);
 
   useEffect(() => {
     const applySelectionAction = (message: { url?: string; action?: string; selectedText?: string; anchorData?: Anchor; color?: Highlight['color']; actionId?: string }) => {
       if (message.actionId && processedActionIds.current.has(message.actionId)) return;
       if (typeof message.selectedText === 'string') {
-        const readyForAction = session ? Boolean(data?.id) : Boolean(data?.page_id);
-        if (!readyForAction) {
+        if (!data?.id) {
           if (message.action === 'summary' && textCaptureFailed) {
             if (message.actionId) processedActionIds.current.add(message.actionId);
             setSelectedText(message.selectedText); setAnchor(message.anchorData || null);
@@ -341,7 +316,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   }
 
   async function refreshPage(options: { resetSummary?: boolean } = {}) {
-    if (!session || !data) return null;
+    if (!data) return null;
     const saved = await getWebpage(apiBase, data.page_id);
     if (!saved) throw new Error('Could not refresh this page.');
     applySavedPage(saved, options);
@@ -358,32 +333,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     return next;
   }
 
-  /** The guest's one summary: the page text goes with the request and the result stays on this device. */
-  async function runGuestSummary(selection?: string, force = false) {
-    setAiError(null);
-    if (force) { setAiError(signInRequiredError('Sign in to regenerate summaries; it’s free.')); return; }
-    const text = extractedRef.current?.text || selection;
-    if (!text?.trim()) { setTextCaptureFailed(true); return; }
-    setSummaryBusy(true);
-    if (selection) {
-      scrollToSelectionRef.current = true;
-      setSelectionSummaries((rows) => [...rows.filter((row) => row.selected_text !== selection), { id: `pending-${Date.now()}`, selected_text: selection, text: '' }]);
-    } else setSummaryDraft('');
-    try {
-      const result = await streamGuestWebpageSummary(apiBase, { title: data?.title || page.title, url: pageUrl, text, selectionText: selection, summaryType }, (delta) => selection
-        ? setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, text: row.text + delta } : row))
-        : setSummaryDraft((current) => current + delta));
-      if (selection) setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, id: `local-summary-${Date.now()}`, text: result } : row));
-      else { setSummary(result); setSummaryLanguage(outputLanguage); setSummaryDraft(''); }
-      if (data) await mutateGuestPage(guestTarget(data), { op: 'putSummary', selectedText: selection ?? null, text: result });
-    } catch (error) {
-      if (selection) setSelectionSummaries((rows) => rows.filter((row) => !(row.id.startsWith('pending-') && row.selected_text === selection)));
-      setSummaryDraft(''); setStatus(errorMessage(error, 'Could not summarize this text.')); setAiError(error);
-    } finally { setSummaryBusy(false); }
-  }
-
   async function runSummary(selection?: string, force = false) {
-    if (!session) return runGuestSummary(selection, force);
     let contentId = data?.id;
     if (!contentId) {
       if (!selection?.trim()) {
@@ -411,7 +361,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       setSummaryDraft('');
     }
     try {
-      const result = await streamWebpageSummary(apiBase, { contentId, selectionText: selection, summaryType, forceRegenerate: force, userId: session?.user.id ?? null }, (delta) => selection
+      const result = await streamWebpageSummary(apiBase, { contentId, selectionText: selection, summaryType, forceRegenerate: force, userId: session.user.id }, (delta) => selection
         ? setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, text: row.text + delta } : row))
         : setSummaryDraft((current) => current + delta));
       const savedId = `saved-${Date.now()}`;
@@ -432,15 +382,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   // Hides the card in this panel only; the backend keeps the saved selection summary.
   const removeSelectionSummary = (id: string) => { setSelectionSummaries((rows) => rows.filter((item) => item.id !== id)); };
 
-  async function applyGuestChange(mutation: GuestPageMutation, notice?: string) {
-    if (!data) return;
-    const next = await mutateGuestPage(guestTarget(data), mutation);
-    setHighlights(next.highlights);
-    setNotes(next.notes);
-    await restorePageHighlights(next.highlights);
-    if (notice) setStatus(notice);
-  }
-
   async function saveHighlight(text: string, color: Highlight['color'], anchorData: Anchor | null) {
     if (!data) { setStatus('Open this page in Noetix before saving a highlight.'); return; }
     const targetKey = `${text}\0${JSON.stringify(anchorData ?? null)}`;
@@ -450,19 +391,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       const currentHighlights = savedPageRef.current?.highlights ?? highlights;
       const existingHighlight = currentHighlights.find((item) => isSameHighlightTarget(item, text, anchorData));
       if (existingHighlight?.color === color) { setStatus('This passage is already highlighted.'); return; }
-      if (!session) {
-        if (existingHighlight) await applyGuestChange({ op: 'setHighlightColor', highlightId: existingHighlight.id, color });
-        else {
-          try {
-            await spendGuestUse('highlight', () => applyGuestChange({ op: 'addHighlight', highlight: { id: localId(), selected_text: text, color, anchor_data: anchorData } }, 'Highlight saved in this extension on this device.'));
-          } catch (error) {
-            // The page paints a highlight as soon as it is clicked: take a refused one off again.
-            await restorePageHighlights(highlights);
-            throw error;
-          }
-        }
-        return;
-      }
       if (!data.id) { setStatus('This page is still being saved. Try again in a moment.'); await restorePageHighlights(highlights); return; }
       // POST upserts by text + anchor, so it also persists color changes.
       const highlight = await highlightsApi.saveHighlight(apiBase, data.id, { selected_text: text, color, anchor_data: anchorData });
@@ -483,36 +411,27 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
   async function deleteHighlight(id: string) {
     try {
-      if (!session || isLocalId(id)) {
-        await applyGuestChange({ op: 'removeHighlight', highlightId: id }, 'Highlight removed.');
-        return;
-      }
       await highlightsApi.deleteHighlight(apiBase, id);
       const saved = await updateSavedPage((page) => ({ ...page, highlights: page.highlights.filter((item) => item.id !== id) }));
       if (saved) await restorePageHighlights(saved.highlights);
     } catch (error) { setStatus(errorMessage(error, 'Could not remove highlight.')); }
   }
 
-  async function saveNote(bodyOverride?: string, sourceOverride?: string, savedContentId?: string, draftedByAi = false) {
+  async function saveNote(bodyOverride?: string, sourceOverride?: string, savedContentId?: string) {
     const source = sourceOverride !== undefined ? sourceOverride : noteSource;
     // A new note may be just its passage: the backend needs a body, so the passage is it.
     const body = (bodyOverride ?? noteBody).trim() || (editingNoteId ? '' : source.trim());
     if (!data || !body) return;
     const contentId = savedContentId || data.id;
+    // A page shown from the cache may not have its account id yet: keep the draft until it does.
+    if (!contentId) { setStatus('This page is still being saved. Try again in a moment.'); return; }
 
     if (editingNoteId) {
       const noteId = editingNoteId;
-      const isLocal = isLocalId(noteId);
       setEditingNoteId(null);
       setNoteComposer(false);
       setNoteBody('');
       setNoteSource('');
-
-      if (!session || !data.id || isLocal) {
-        try { await applyGuestChange({ op: 'updateNote', noteId, body }, 'Note updated.'); }
-        catch (error) { setStatus(errorMessage(error, 'Could not update note.')); }
-        return;
-      }
 
       setBusy(true);
       try {
@@ -524,18 +443,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       } finally {
         setBusy(false);
       }
-      return;
-    }
-
-    if (!session || !contentId) {
-      try {
-        const add = () => applyGuestChange({ op: 'addNote', note: { id: localId(), body, source_text: source || null, created_at: new Date().toISOString() } }, 'Note saved.');
-        if (session || draftedByAi) await add();
-        else await spendGuestUse('note', add);
-        setNoteBody('');
-        setNoteSource('');
-        setNoteComposer(false);
-      } catch (error) { setStatus(errorMessage(error, 'Could not save note.')); setAiError(error); }
       return;
     }
 
@@ -560,15 +467,9 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     setNoteDraftBusy(true); setAiError(null);
     setStatus('Drafting note with AI…');
     try {
-      if (!session) {
-        const draft = await draftGuestWebpageNote(apiBase, { title: data.title || page.title, text: noteSource || extractedRef.current?.text || '', instruction: noteInstruction.trim() });
-        await saveNote(draft.body, draft.source_text, undefined, true);
-        setStatus('AI note drafted and saved on this device.');
-        return;
-      }
       let contentId = data.id;
       if (!contentId) {
-        // The page is not in the account yet (just signed in, or its first save failed): save it now.
+        // The page is not in the account yet (its first save has not finished or failed): save it now.
         const saved = await saveAndLoadWebpage(apiBase, { url: pageUrl, title: data.title || page.title || pageUrl, extractedText: extractedRef.current?.text || noteSource });
         applySavedPage(saved);
         contentId = saved.id;
@@ -588,11 +489,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
 
   async function deleteNote(noteId: string) {
     if (!data) return;
-    if (!session || !data.id || isLocalId(noteId)) {
-      try { await applyGuestChange({ op: 'removeNote', noteId }, 'Note deleted.'); }
-      catch (error) { setStatus(errorMessage(error, 'Could not delete note.')); }
-      return;
-    }
     const previous = notes;
     setNotes(notes.filter((note) => note.id !== noteId));
     try {
@@ -606,24 +502,12 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   }
 
   async function sendChat(body = chatPrompt) {
-    if (!data || (session && !data.id) || !body.trim() || chatBusy) return;
+    if (!data?.id || !body.trim() || chatBusy) return;
     const question = selectedText ? `Selected passage:\n> ${selectedText}\n\nQuestion: ${body.trim()}` : body.trim();
     const visibleQuestion = selectedText ? `“${selectedText}”\n\n${body.trim()}` : body.trim();
     setMessages((rows) => [...rows, { role: 'user', body: visibleQuestion }]); setChatPrompt(''); setChatBusy(true); setAiError(null);
-    const appendDelta = (delta: string) => setMessages((rows) => rows[rows.length - 1]?.role === 'assistant'
-      ? [...rows.slice(0, -1), { role: 'assistant', body: rows[rows.length - 1]!.body + delta }]
-      : [...rows, { role: 'assistant', body: delta }]);
-    if (!session) {
-      // The question goes first so a long passage cannot push it past the guest message limit.
-      const guestQuestion = selectedText ? `${body.trim()}\n\nAbout this passage:\n> ${selectedText.slice(0, 2_500)}` : body.trim();
-      try {
-        await streamGuestChat(apiBase, { body: guestQuestion, title: data.title || page.title, history: messages, pageText: extractedRef.current?.text || selectedText || data.title }, appendDelta);
-      } catch (error) { setStatus(errorMessage(error, 'Chat is temporarily unavailable.')); setAiError(error); }
-      finally { setChatBusy(false); setSelectedText(''); }
-      return;
-    }
     try {
-      const { answer, conversationId: resolvedId } = await chatApi.sendChatMessage(apiBase, { contentId: data.id, conversationId, body: question, userId: session?.user.id ?? null }, (delta) =>
+      const { answer, conversationId: resolvedId } = await chatApi.sendChatMessage(apiBase, { contentId: data.id, conversationId, body: question, userId: session.user.id }, (delta) =>
         setMessages((rows) => rows[rows.length - 1]?.role === 'assistant' ? [...rows.slice(0, -1), { role: 'assistant', body: rows[rows.length - 1]!.body + delta }] : [...rows, { role: 'assistant', body: delta }]));
       if (resolvedId) loadedConversationId.current = resolvedId;
       setConversationId(resolvedId);
@@ -639,8 +523,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   }
 
   useEffect(() => {
-    const readyForAction = session ? Boolean(data?.id) : Boolean(data?.page_id);
-    if (!readyForAction || !deferredAction || !deferredAction.selectedText) return;
+    if (!data?.id || !deferredAction || !deferredAction.selectedText) return;
     const action = deferredAction;
     const text = action.selectedText;
     if (!text) return;
@@ -668,19 +551,19 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   const exportUrl = data?.url;
   const openExport = (scope: ExportScope) => { setExportNotice(null); setExportRequest({ scope }); };
 
-  // After sign-in, reopen the export the user started on this page while signed out.
+  // Reopens an export the user left to connect Notion.
   useEffect(() => {
-    if (!session || !data?.id || !exportUrl) return;
+    if (!data?.id || !exportUrl) return;
     void takePendingExport(exportUrl).then((intent) => { if (intent) setExportRequest(intent); });
-  }, [session?.user.id, data?.id, exportUrl]);
+  }, [session.user.id, data?.id, exportUrl]);
 
   const Icon = ICON[tab];
-  // Signed in, chat needs the page saved in the account; a guest only needs it read.
-  const canChat = session ? Boolean(data?.id) : Boolean(data?.page_id);
+  // Chat needs the page saved in the account.
+  const canChat = Boolean(data?.id);
   return <main className="shell webpage-shell">
-    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title={session ? 'Settings' : 'Sign in'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}><Settings2 size={17}/></button><button className="profile-button" title={session ? `Account: ${session.user.email || 'Noetix'}` : 'Sign in to save webpage data'} onClick={() => { if (session) setSettingsOpen(true); else void openSignIn(); }}>{session?.user.email?.[0]?.toUpperCase() || <LockKeyhole size={15}/>}</button></div></header>
+    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}><Settings2 size={17}/></button><button className="profile-button" title={`Account: ${session.user.email || 'Noetix'}`} onClick={() => setSettingsOpen(true)}>{session.user.email?.[0]?.toUpperCase() || 'N'}</button></div></header>
     <SourceHeader origin={new URL(page.url).hostname.replace(/^www\./, '')} title={data?.title || page.title}>
-      <p>{status || 'Select text on this page to highlight it, summarize it, take a note, or ask Noetix.'}</p><UpgradeNotice error={aiError} signedIn={Boolean(session)}/>{!enabled && busy && <span className="webpage-connect-state"><i className="button-spinner"/> Preparing this page…</span>}
+      <p>{status || 'Select text on this page to highlight it, summarize it, take a note, or ask Noetix.'}</p><UpgradeNotice error={aiError}/>{!enabled && busy && <span className="webpage-connect-state"><i className="button-spinner"/> Preparing this page…</span>}
     </SourceHeader>
     {enabled && <nav className="tabs webpage-tabs" aria-label="Webpage workspace">{TABS.map((item) => { const ItemIcon = ICON[item]; return <button key={item} className={tab === item ? 'tab active' : 'tab'} onClick={() => setTab(item)}><ItemIcon size={14}/>{item}</button>; })}</nav>}
     {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
@@ -699,10 +582,10 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
             </StartState>
           ) : (
             <StartState busy={summaryBusy} title={<>Get the <mark>point</mark> of this page</>} action={
-              <button type="button" className="primary-action summary-empty-cta" onClick={() => void runSummary(undefined, false)} disabled={summaryBusy || (busy && !(session ? data?.id : data?.page_id))}>
+              <button type="button" className="primary-action summary-empty-cta" onClick={() => void runSummary(undefined, false)} disabled={summaryBusy || (busy && !data?.id)}>
                 {summaryBusy ? <><span className="button-spinner"/>Summarizing…</> : <><WandSparkles size={14}/>Summarize page</>}
               </button>}>
-              {session ? 'An overview and the takeaways, from this page’s own text.' : 'Your first summary is free. Sign in for more.'}
+              An overview and the takeaways, from this page’s own text.
             </StartState>
           )
         )}
@@ -885,7 +768,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       </div>}
     </section>}
     <UpgradeDialog error={aiError}/>
-    <ModelChip apiBase={apiBase} userId={session?.user.id}/>
+    <ModelChip apiBase={apiBase} userId={session.user.id}/>
     {exportRequest && exportData && <ExportDialog
       data={exportData}
       initialScope={exportRequest.scope}
@@ -893,15 +776,10 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       initialName={exportRequest.name}
       apiBase={apiBase}
       contentId={data?.id || null}
-      userId={session?.user.id ?? null}
+      userId={session.user.id}
       onClose={() => setExportRequest(null)}
       onExported={setExportNotice}
-      onSignInRequired={(intent) => {
-        void savePendingExport({ ...intent, url: exportData.url }).then(() => openSignIn({ destination: intent.destination, contentType: intent.scope }));
-        setExportRequest(null);
-        setExportNotice({ message: 'Sign in in the Noetix tab. Your highlights and notes move to your account, and the export dialog reopens here.' });
-      }}
     />}
-    {settingsOpen && session && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void refreshPage({ resetSummary: true }).catch((error: unknown) => setStatus(errorMessage(error, 'Could not refresh this page.'))); }}/>}
+    {settingsOpen && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void refreshPage({ resetSummary: true }).catch((error: unknown) => setStatus(errorMessage(error, 'Could not refresh this page.'))); }}/>}
   </main>;
 }

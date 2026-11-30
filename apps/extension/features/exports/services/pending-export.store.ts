@@ -2,7 +2,7 @@ import { chromeStorage } from '../../../infrastructure/storage/chrome-storage';
 import { EXPORT_DESTINATIONS, type ExportDestination, type ExportScope } from './markdown-export';
 
 /**
- * An export the user started while signed out. After sign-in the export
+ * An export the user left to connect Notion. When they come back the export
  * dialog reopens with these choices on the same page, so the final click is a
  * real user gesture (required to open Obsidian/Notion windows).
  */

@@ -15,7 +15,6 @@ from sqlalchemy import text
 
 from app.db.session import get_system_session
 from app.routes import chat as chat_routes
-from app.routes import guest as guest_routes
 from app.routes import summaries as summary_routes
 from app.services.billing import metering
 from app.services.billing.errors import PlanFeatureError, QuotaExceededError
@@ -299,7 +298,7 @@ def fake_model(monkeypatch):
         llm.provider_factory = _Provider
         return llm
 
-    for module in (chat_routes, summary_routes, guest_routes):
+    for module in (chat_routes, summary_routes):
         monkeypatch.setattr(module, "authorize_ai_call", authorize)
 
 

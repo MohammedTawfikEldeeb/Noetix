@@ -10,7 +10,7 @@ export type TranscriptStreamResult = {
 };
 
 /**
- * GET /transcripts/youtube/{video_id}/stream. Works signed out (guest) or in.
+ * GET /transcripts/youtube/{video_id}/stream.
  * Streams `stage` messages and `chunk` segment batches, then a `result`.
  * Returns `null` if the stream ended without a result.
  */

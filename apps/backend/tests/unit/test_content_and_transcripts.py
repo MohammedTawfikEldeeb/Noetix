@@ -10,13 +10,12 @@ from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.sql.dml import Delete, Insert, Update
 
-from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user, get_optional_user
+from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
 from app.db.models import ContentItem, Highlight, Note, Transcript, TranscriptSegment, WebPageContent, YoutubeTranscriptCache
 from app.main import app
 from app.routes import highlights as highlight_routes
 from app.routes import notes as note_routes
 from app.routes import transcripts as transcript_routes
-from app.schemas.imports import ImportContentRequest, ImportedSegment
 from app.schemas.library import (
     ChatMessageCreate,
     HighlightCreate,
@@ -53,15 +52,6 @@ def _clear_overrides():
         (WebPageCreate, {"url": "https://example.com", "title": "Title", "extracted_text": "   \n "}),
         (WebPageSummaryCreate, {"content_id": uuid4(), "selection_text": "   "}),
         (ChatMessageCreate, {"body": "  \t "}),
-        (ImportedSegment, {"text": "   ", "start_seconds": 0}),
-        (
-            ImportContentRequest,
-            {
-                "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-                "title": "   ",
-                "transcript": [{"text": "hello", "start_seconds": 0}],
-            },
-        ),
     ],
 )
 def test_schemas_reject_whitespace_only_required_text(factory, kwargs):
@@ -89,14 +79,6 @@ def test_schemas_trim_text_while_preserving_anchor_whitespace_and_optional_blank
 
     chat_msg = ChatMessageCreate(body="  question  ")
     assert chat_msg.body == "question"
-
-    imported = ImportContentRequest(
-        source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-        title="  Lecture  ",
-        transcript=[{"text": "  hello  ", "start_seconds": 0}],
-    )
-    assert imported.title == "Lecture"
-    assert imported.transcript[0].text == "hello"
 
     assert NoteDraftCreate(start_seconds=5, instruction="").instruction == ""
     assert WebPageNoteDraftCreate(content_id=uuid4(), selected_text="   ", instruction="").selected_text == "   "
@@ -530,7 +512,12 @@ def test_transcript_stream_error_includes_all_sse_headers(monkeypatch):
     async def fail_load(*_args, **_kwargs):
         raise transcript_service.TranscriptProviderError("TRANSCRIPT_UNAVAILABLE", "No captions.", False)
 
+    async def nothing_stored(*_args, **_kwargs):
+        return None, None
+
     monkeypatch.setattr(transcript_routes, "load_youtube_transcript", fail_load)
+    monkeypatch.setattr(transcript_routes, "_check_user_transcript", nothing_stored)
+    app.dependency_overrides[get_current_user] = lambda: USER
     response = TestClient(app).get("/api/v1/transcripts/youtube/dQw4w9WgXcQ/stream")
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-cache"
@@ -619,7 +606,7 @@ def test_transcript_stream_serves_matching_lang_and_switches_lang_without_rechar
     monkeypatch.setattr(transcript_routes, "upsert_youtube_content", fake_upsert)
     monkeypatch.setattr(transcript_routes, "save_transcript", fake_save)
     monkeypatch.setattr(transcript_routes, "load_youtube_transcript", fake_load)
-    app.dependency_overrides[get_optional_user] = lambda: USER
+    app.dependency_overrides[get_current_user] = lambda: USER
 
     client = TestClient(app)
 
@@ -725,7 +712,7 @@ def test_transcript_stream_uses_preference_language_and_falls_back_when_unavaila
     monkeypatch.setattr(transcript_routes, "upsert_youtube_content", fake_upsert)
     monkeypatch.setattr(transcript_routes, "save_transcript", fake_save)
     monkeypatch.setattr(transcript_routes, "load_youtube_transcript", fake_load)
-    app.dependency_overrides[get_optional_user] = lambda: USER
+    app.dependency_overrides[get_current_user] = lambda: USER
 
     res = TestClient(app).get("/api/v1/transcripts/youtube/dQw4w9WgXcQ/stream")
     assert res.status_code == 200
@@ -736,7 +723,6 @@ def test_transcript_stream_uses_preference_language_and_falls_back_when_unavaila
 
 @pytest.mark.asyncio
 async def test_transcript_stream_emits_initial_stage_before_provider_and_surfaces_save_billing_error(monkeypatch):
-    from starlette.requests import Request
     from app.services.billing.errors import QuotaExceededError
 
     class FakeQuotas:
@@ -786,7 +772,6 @@ async def test_transcript_stream_emits_initial_stage_before_provider_and_surface
     }
     response = await transcript_routes.get_youtube_transcript_stream(
         video_id="dQw4w9WgXcQ",
-        request=Request(scope),
         lang=None,
         user=USER,
     )

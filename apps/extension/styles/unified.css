@@ -376,3 +376,16 @@
 :root .shell .highlight-card:has(.webpage-highlight-quote[dir='rtl']) { direction: rtl; }
 /* The labels inside the quote on the dark chat bubble must stay readable on the light wash. */
 :root .shell .chat-user-quote-chip .chat-user-quote-header, :root .shell .chat-user-quote-chip .chat-user-quote-header * { color: #6c6a62; }
+
+/* Sign-in screen: the whole panel until there is a session. */
+.signin-screen{box-sizing:border-box;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:32px 22px;background:#fcf9f4;color:#1c1c19;text-align:center}
+.signin-wordmark{width:min(150px,60%);height:auto}
+.signin-screen h1{margin:4px 0;font:600 26px/1.2 'Newsreader',Georgia,serif}
+.signin-features{width:min(100%,320px);display:grid;gap:10px;margin:0;padding:0;list-style:none;text-align:start}
+.signin-features li{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border:1px solid #e5e2dd;border-radius:10px;background:#fff;font-size:12px;line-height:1.5;color:#353731}
+.signin-features svg{flex:none;margin-top:1px;color:#2563eb}
+.signin-cta{width:min(100%,320px);display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;margin-top:4px;border:0;border-radius:9px;background:#2563eb;color:#fff;font:600 13px var(--font-ui);cursor:pointer}
+.signin-cta:hover{background:#1d4ed8}
+.signin-cta:focus-visible{outline:2px solid #1c1c19;outline-offset:2px}
+.signin-note{margin:0;font-size:11px;color:#73736d}
+.signin-error{margin:0;padding:9px 12px;border-radius:8px;background:#fff1ef;color:#93443b;font-size:11px}

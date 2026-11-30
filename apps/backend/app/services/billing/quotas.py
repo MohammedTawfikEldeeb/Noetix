@@ -259,17 +259,6 @@ class Quotas:
         if await self.session.scalar(statement) is None:
             self._refuse(quota.key, quota, await self.used(quota.key, quota), recommend_upgrade, amount)
 
-    async def claim_once(self, key: str) -> bool:
-        """A lifetime one-shot allowance outside the plan (the guest hand-off import). True the
-        first time for this user, False ever after; atomic like `consume`."""
-        statement = (
-            insert(FeatureUsage)
-            .values(user_id=self.user_id, key=key, period_start=EPOCH, used=1)
-            .on_conflict_do_nothing(index_elements=["user_id", "key", "period_start"])
-            .returning(FeatureUsage.used)
-        )
-        return await self.session.scalar(statement) is not None
-
     async def refund(self, key: str, amount: int = 1) -> None:
         """Give back units a request reserved but never used (the provider produced nothing)."""
         if self.quota(key).unlimited:

@@ -176,7 +176,7 @@ async def get_current_user(authorization: str | None = Header(default=None)) -> 
 
 
 async def get_optional_user(authorization: str | None = Header(default=None)) -> AuthenticatedUser | None:
-    """Authenticate a supplied bearer token, while allowing unauthenticated guest requests."""
+    """Authenticate a supplied bearer token; None when none was sent (the public model catalog)."""
     if not authorization:
         return None
     return await get_current_user(authorization)
