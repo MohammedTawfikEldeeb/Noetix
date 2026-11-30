@@ -1,6 +1,6 @@
 # دليل إطلاق Noetix للبرودكشن
 
-الويب على **Cloudflare Pages**، الـ API على **Railway**، الملفات على **Cloudflare R2**، الدومين من **Namecheap**، والقاعدة والـ Auth على **Supabase**.
+الويب على **Cloudflare Workers** (static assets)، الـ API على **Railway**، الملفات على **Cloudflare R2**، الدومين من **Namecheap**، والقاعدة والـ Auth على **Supabase**.
 
 كل المتغيرات ومصدرها مشروحة في [environments.md](environments.md). الملف ده هو ترتيب التنفيذ وإيه اللي تتأكد منه.
 
@@ -202,23 +202,22 @@ cd D:\Mohamed\Projects\chrome-extention\Noetix\apps\extension; npm run zip
 - [ ] حطه في `apps/web/.env.production` وفي Redirect URLs في Supabase.
 - [ ] لو عايز تختبر محلياً بنفس الـ ID: خد الـ public key من تبويب **Package** وحطه كـ `key` في نسخة unpacked للاختبار بس. أو اختبر بنسخة الستور نفسها (المرحلة 10).
 
-### ثانياً: النشر
-- [ ] **Workers & Pages ← Create ← Pages ← Connect to Git**.
+### ثانياً: النشر (Cloudflare Workers static assets)
+الإعداد في `apps/web/wrangler.jsonc`، وهو اللي بيخلي الـ refresh على أي صفحة يشتغل.
+
+- [ ] **Workers & Pages ← Create ← Import a repository**. اسم المشروع لازم يطابق `name` في `wrangler.jsonc` (`noetix`).
 
 | الإعداد | القيمة |
 |---|---|
 | Root directory | `apps/web` |
 | Build command | `npm run build` |
-| Output directory | `dist` |
-| `NODE_VERSION` | `22` |
+| Deploy command | `npx wrangler deploy` |
 
-- [ ] ضيف كل متغيرات `VITE_*` من `apps/web/.env.production` في **Environment variables**. دي أكتر حاجة بتتنسي: الملف مش على GitHub، ولو غيرت متغير لازم تعمل redeploy.
+- [ ] ضيف `NODE_VERSION=22` وكل متغيرات `VITE_*` في **Settings ← Builds ← Variables and secrets**. دي متغيرات وقت البناء. قسم المتغيرات بتاع الـ Runtime مش بيوصل لـ Vite.
 - [ ] مفيش أي secret key في متغيرات `VITE_`، لأنها كلها بتبقى ظاهرة للناس.
-- [ ] **Custom domains**: ضيف `noetixhub.com` و `www.noetixhub.com`. يفضّل Redirect Rule من www للدومين الأساسي.
-- [ ] الـ SPA شغالة لوحدها طالما مفيش `404.html`. جرّب refresh على `/pricing` و `/privacy` و `/terms` و `/refund` و `/contact` و `/library`.
-- [ ] متقفلش على نسخ الـ preview (`*.pages.dev`) في الاختبار: الـ CORS مش بيسمح بيها، وده مقصود.
-
-> Cloudflare بقت بترشّح Workers static assets للمشاريع الجديدة، بس Pages شغالة ومناسبة لمشروعك.
+- [ ] **Domains**: ضيف `noetixhub.com` و `www.noetixhub.com`. يفضّل Redirect Rule من www للدومين الأساسي.
+- [ ] جرّب refresh على `/pricing` و `/privacy` و `/terms` و `/refund` و `/contact` و `/library`.
+- [ ] لينك `*.workers.dev` للعرض بس: الـ CORS مش بيسمح بيه، وده مقصود.
 
 ## المرحلة 9: صفحة الخصوصية (قبل الـ Submit)
 

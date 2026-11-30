@@ -1,0 +1,12 @@
+// The website on Cloudflare Workers static assets. `npm run build` writes dist/, then
+// `npx wrangler deploy` (run by Cloudflare Builds from apps/web) uploads it.
+{
+  // Must match the Worker's name in the Cloudflare dashboard.
+  "name": "noetix",
+  "compatibility_date": "2026-11-30",
+  "assets": {
+    "directory": "./dist",
+    // Single-page app: a refresh on /pricing or /library serves index.html.
+    "not_found_handling": "single-page-application"
+  }
+}
