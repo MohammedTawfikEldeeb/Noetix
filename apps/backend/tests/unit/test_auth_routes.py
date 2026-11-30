@@ -140,6 +140,11 @@ def test_account_deletion_removes_supabase_user(monkeypatch):
 
     monkeypatch.setattr(auth_routes, "_supabase_admin_request", admin_request)
     monkeypatch.setattr(auth_routes, "_cancel_paid_subscription", cancel)
+
+    async def delete_files(files_of):
+        calls.append(("FILES", str(files_of)))
+
+    monkeypatch.setattr(auth_routes, "_delete_cloud_files", delete_files)
     try:
         response = TestClient(app).request(
             "DELETE", "/api/v1/auth/account", json={"confirmation": "DELETE"},
@@ -147,8 +152,8 @@ def test_account_deletion_removes_supabase_user(monkeypatch):
     finally:
         app.dependency_overrides.pop(get_current_user, None)
     assert response.status_code == 204
-    # The membership is cancelled before the user (and our record of it) is deleted.
-    assert calls == [("CANCEL", str(user_id)), ("DELETE", f"admin/users/{user_id}")]
+    # The membership is cancelled and the files removed before the user (and our records) go.
+    assert calls == [("CANCEL", str(user_id)), ("FILES", str(user_id)), ("DELETE", f"admin/users/{user_id}")]
 
 
 def _subscription_session(monkeypatch, sub):

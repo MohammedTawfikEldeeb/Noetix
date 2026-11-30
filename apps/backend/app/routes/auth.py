@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -8,18 +9,19 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.rate_limit import limit_extension_connects
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user, session_hash, token_expiration
 from app.config.settings import settings
-from app.db.models import Profile, RevokedAuthSession, Subscription, UserPreference
+from app.db.models import PdfContent, Profile, RevokedAuthSession, Subscription, UserPreference
 from app.db.session import get_system_session, get_user_session
 from app.services import analytics
 from app.services.email import send_email, welcome_email
 from app.services.payments.base import PaymentError
 from app.services.payments.registry import get_provider
+from app.services.r2_storage import delete_object as delete_r2_object, is_r2_configured, pdf_storage_key
 
 logger = logging.getLogger("noetix.auth")
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -284,6 +286,48 @@ async def _cancel_paid_subscription(user_id: UUID) -> None:
     logger.info("auth.subscription_cancelled_for_deletion", extra={"user_id": str(user_id)})
 
 
+# How many cloud files are deleted at once while an account is removed.
+_CLOUD_DELETE_CONCURRENCY = 8
+
+
+async def _delete_cloud_files(user_id: UUID) -> None:
+    """Removes the user's PDFs from cloud storage. This must happen before the user is deleted:
+    the cascade removes the rows that say which files are theirs. If any file cannot be removed
+    the account is kept, so nothing is left behind unnoticed.
+
+    Every PDF's key is tried, not only recorded uploads: an upload that was never confirmed
+    leaves a file with no `storage_key`. Deleting a file that does not exist succeeds.
+    """
+    async with get_user_session(user_id) as db:
+        rows = (await db.execute(
+            select(PdfContent.file_sha256, PdfContent.storage_key).where(PdfContent.user_id == user_id)
+        )).all()
+    keys = {pdf_storage_key(user_id, sha) for sha, _ in rows} | {stored for _, stored in rows if stored}
+    failure = HTTPException(
+        status_code=502,
+        detail="We could not delete your saved PDF files, so your account was not deleted. Try again in a minute.",
+    )
+    if not is_r2_configured():
+        # Nothing was ever uploaded unless a row says so.
+        if any(stored for _, stored in rows):
+            logger.error("auth.account_deletion_storage_unconfigured", extra={"user_id": str(user_id)})
+            raise failure
+        return
+    limit = asyncio.Semaphore(_CLOUD_DELETE_CONCURRENCY)
+
+    async def remove(key: str) -> bool:
+        async with limit:
+            return await delete_r2_object(key)
+
+    results = await asyncio.gather(*(remove(key) for key in sorted(keys)))
+    if not all(results):
+        logger.warning(
+            "auth.account_deletion_files_failed",
+            extra={"user_id": str(user_id), "failed": results.count(False), "total": len(results)},
+        )
+        raise failure
+
+
 @router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
     request: DeleteAccountRequest,
@@ -293,6 +337,7 @@ async def delete_account(
     if datetime.now(UTC).timestamp() - auth_time > 300:
         raise HTTPException(status_code=401, detail="Reauthenticate before deleting your account.")
     await _cancel_paid_subscription(user.id)
+    await _delete_cloud_files(user.id)
     await _supabase_admin_request("DELETE", f"admin/users/{user.id}")
     logger.info("auth.account_deleted", extra={"user_id": str(user.id)})
     analytics.capture(user.id, "account_deleted")
