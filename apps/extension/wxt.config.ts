@@ -23,14 +23,6 @@ const originOf = (url: string | undefined): string | null => {
 
 const isLocal = (origin: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
 
-/** Origins the extension calls on its own: granted at install, so users never see a prompt for them. */
-function apiHostPermissions(env: Record<string, string>): string[] {
-  return [env.VITE_NOETIX_API_BASE, env.VITE_SUPABASE_URL]
-    .map(originOf)
-    .filter((origin): origin is string => Boolean(origin))
-    .map((origin) => `${origin}/*`);
-}
-
 /**
  * Pages allowed to message the extension (the website hands sign-in sessions over this way).
  * Local dev servers are dropped from production builds: any local page could otherwise talk to it.
@@ -73,12 +65,15 @@ export default defineConfig({
   manifest: ({ mode }) => {
     const env = buildEnv(mode);
     return {
-      name: 'Noetix',
+      name: 'Noetix - AI Notes, Highlights & Summaries for YouTube, PDF & Web Pages',
+      short_name: 'Noetix',
       description: 'Summarize YouTube videos, web pages and PDFs, ask questions, take notes and highlights, then export them.',
-      version: '0.1.2',
-      permissions: ['sidePanel', 'activeTab', 'storage', 'clipboardWrite', 'scripting', 'contextMenus'],
+      version: '0.1.3',
+      homepage_url: 'https://noetixhub.com',
+      permissions: ['sidePanel', 'activeTab', 'storage', 'scripting', 'contextMenus'],
       externally_connectable: { matches: webOrigins(env, mode).map((origin) => `${origin}/*`) },
-      host_permissions: apiHostPermissions(env),
+      // api.noetixhub.com and Supabase both allow CORS from chrome-extension:// origins,
+      // so neither needs host_permissions (which would show extra domains in the install prompt).
       // file:///* lets Noetix read a PDF opened from this computer (Chrome also asks the user to
       // turn on "Allow access to file URLs" for the extension).
       optional_host_permissions: ['http://*/*', 'https://*/*', 'file:///*'],
