@@ -50,3 +50,6 @@ coverage/
 
 # Video files (demo recordings and exports)
 *.mp4
+
+# Promo / demo video work (never committed)
+promo/
