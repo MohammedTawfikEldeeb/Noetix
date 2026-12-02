@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /login
+Disallow: /library
+Disallow: /account/
+
+Sitemap: https://noetixhub.com/sitemap.xml

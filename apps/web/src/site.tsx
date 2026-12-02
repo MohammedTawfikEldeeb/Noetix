@@ -627,6 +627,44 @@ export function App() {
   useEffect(() => {
     trackPageView(path);
     if (path === '/pricing') trackEvent('pricing_viewed');
+
+    const normalized = path.length > 1 ? path.replace(/\/+$/, '') : '/';
+    const routeMeta: Record<string, { title: string; description: string; noindex?: boolean }> = {
+      '/': {
+        title: 'Noetix — AI Summarizer & Notes for YouTube, PDFs & Web Pages',
+        description: 'Noetix is an AI Chrome extension that summarizes YouTube videos, PDFs, and web pages, lets you highlight, take notes, ask questions, and export to Notion or Obsidian.',
+      },
+      '/pricing': {
+        title: 'Pricing — Noetix',
+        description: 'Compare Noetix Free and Pro plans for AI YouTube, PDF, and web page summaries, highlights, notes, and Notion or Obsidian export.',
+      },
+      '/contact': {
+        title: 'Contact — Noetix',
+        description: 'Get in touch with the Noetix team for support, feedback, or questions.',
+      },
+      '/privacy': {
+        title: 'Privacy Policy — Noetix',
+        description: 'Learn how Noetix handles your data, privacy, and saved summaries.',
+      },
+      '/terms': {
+        title: 'Terms of Service — Noetix',
+        description: 'Read the Terms of Service for using the Noetix Chrome extension and web app.',
+      },
+      '/refund': {
+        title: 'Refund Policy — Noetix',
+        description: 'Read the Noetix subscription and refund policy.',
+      },
+    };
+    const isPrivate = normalized === '/login' || normalized === '/library' || normalized.startsWith('/library/') || normalized.startsWith('/account/');
+    const meta = routeMeta[normalized] ?? (isPrivate
+      ? { title: 'Noetix', description: routeMeta['/'].description, noindex: true }
+      : routeMeta['/']);
+
+    document.title = meta.title;
+    document.querySelector('meta[name="description"]')?.setAttribute('content', meta.description);
+    document.querySelector('meta[name="robots"]')?.setAttribute('content', meta.noindex ? 'noindex, nofollow' : 'index, follow');
+    const canonicalPath = meta.noindex ? '/' : normalized;
+    document.querySelector('link[rel="canonical"]')?.setAttribute('href', `https://noetixhub.com${canonicalPath}`);
   }, [path]);
   useEffect(() => {
     const userId = session?.user?.id ?? null;
