@@ -266,3 +266,7 @@ button.nav-signout{font-family:inherit;cursor:pointer}
   .nav-sep{display:none}
   .nav-cta{justify-content:center;min-height:44px;padding:0 18px;font-size:13px}
 }
+
+.footer-social{display:flex;gap:10px}
+.footer-social a{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;color:var(--muted);border:1px solid var(--line,rgba(127,127,127,.25));transition:color .15s,border-color .15s}
+.footer-social a:hover{color:var(--ink);border-color:var(--ink)}

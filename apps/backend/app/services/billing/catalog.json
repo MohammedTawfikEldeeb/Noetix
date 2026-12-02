@@ -35,7 +35,7 @@
       "description": "For regular learners who want real room to work.",
       "price_usd_monthly": 5,
       "badge": null,
-      "default_model": "gpt-oss-120b",
+      "default_model": "gpt-oss-20b",
       "sort_order": 1,
       "is_active": true,
       "limits": {
@@ -57,7 +57,7 @@
       "description": "For power users: the advanced models and room to use them.",
       "price_usd_monthly": 15,
       "badge": "Most popular",
-      "default_model": "claude-haiku-5.5",
+      "default_model": "gpt-oss-20b",
       "sort_order": 2,
       "is_active": true,
       "limits": {
@@ -79,7 +79,7 @@
       "description": "The highest everyday limits and the largest share of the top models.",
       "price_usd_monthly": 26,
       "badge": "Best value",
-      "default_model": "claude-haiku-5.5",
+      "default_model": "gpt-oss-20b",
       "sort_order": 3,
       "is_active": true,
       "limits": {
