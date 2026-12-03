@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "Noetix - Résumés et notes par IA pour YouTube, PDF et pages web",
+    "description": "Name in the Chrome Web Store, 75 characters at most."
+  },
+  "extDescription": {
+    "message": "Résumez vidéos YouTube, pages web et PDF, posez des questions, prenez des notes, surlignez et exportez.",
+    "description": "Summary in the Chrome Web Store, 132 characters at most."
+  }
+}

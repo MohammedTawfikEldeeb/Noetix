@@ -2,7 +2,7 @@
 
 النصوص الإنجليزية اللي تحت جاهزة للنسخ. خانات الداشبورد ممكن تتغير أساميها شوية.
 
-الزيب: `apps/extension/.output/noetixextension-0.1.2-chrome.zip`
+الزيب: `apps/extension/.output/noetixextension-0.1.4-chrome.zip`
 
 ---
 
@@ -17,14 +17,26 @@
 **Description:**
 
 ```text
-Noetix helps you understand and keep what you watch and read. It works in Chrome's side panel, next to the YouTube video, web page or PDF in front of you.
+Noetix is an AI summarizer and note taker for YouTube, PDFs and web pages. Get a YouTube summary from the video's transcript, chat with a PDF, highlight articles, and export your notes to Notion or Obsidian. It works in Chrome's side panel, next to what you are watching or reading.
 
-WHAT YOU CAN DO
-• Summarize YouTube videos from their transcript, with clickable timestamps.
-• Summarize web pages and PDFs, or just the passage you select.
-• Ask questions about what you are watching or reading. PDF answers cite pages you can click.
-• Highlight text in seven colors and keep notes, written by you or drafted with AI.
-• Find everything again in your library at noetixhub.com.
+YOUTUBE SUMMARY AND TRANSCRIPT
+• Summarize a video from its transcript, as a quick overview, a deep dive or a timestamp walkthrough.
+• Search the transcript and click a time to jump to that moment.
+• Ask questions and get answers with timestamps you can check.
+• Save notes at the exact second, written by you or drafted with AI.
+
+CHAT WITH A PDF
+• Open a PDF from the web or upload one from your computer.
+• Get a summary, then ask questions. Answers cite pages you can click.
+• Highlight passages in Noetix Reader.
+
+WEB PAGE SUMMARIZER AND HIGHLIGHTER
+• Summarize a whole article, or just the passage you select.
+• Highlight text in seven colors and add notes.
+• Ask about the page without leaving it.
+
+KEEP AND EXPORT YOUR NOTES
+• Find your summaries, highlights and notes again in your library at noetixhub.com.
 • Export to Notion, Obsidian, Markdown or plain text.
 • Choose the language Noetix writes in, including Arabic.
 
@@ -38,12 +50,25 @@ The free plan includes 5 summaries, 5 chat messages and 5 AI note drafts a week,
 
 GOOD TO KNOW
 • Video summaries need a video with an available transcript. Some videos, including some very long ones, may not work.
+• PDFs need selectable text. Scanned pages can't be read yet. The free plan reads PDFs of up to 50 pages.
 • When you open Noetix on a page or PDF, its text is saved to your account and the text needed for your request is sent to our AI providers.
 • AI answers can be wrong. Check anything important against the source.
+
+Noetix is not affiliated with YouTube, Notion or Obsidian.
 
 Privacy Policy: https://noetixhub.com/privacy
 Support: support@noetixhub.com
 ```
+
+### الصفحة بباقي اللغات
+
+الوصف المترجم جاهز في `docs/store-listing/`، ملف لكل لغة: `ar` و `es` و `fr` و `de` و `pt_BR` و `hi` و `ja` و `ko` و `zh_CN`. الاسم والـ Summary بكل لغة بيتقروا من الزيب (`apps/extension/public/_locales`).
+
+1. ارفع نسخة جديدة من الزيب فيها `_locales`، لأن قايمة اللغات مش بتظهر في الداشبورد من غيرها.
+2. في **Store listing** اختار اللغة من القايمة اللي فوق.
+3. الصق محتوى ملف اللغة في **Description** واحفظ، وكرر لكل لغة.
+
+الصور العامة بتظهر لكل اللغات، فمش لازم صور مترجمة. لو الوصف الإنجليزي اتغير، غيّر الترجمات معاه عشان الستور بينبه لو اللغات مختلفة عن بعض.
 
 | الخانة | القيمة |
 |---|---|
@@ -131,7 +156,7 @@ The free plan has weekly limits (5 summaries, 5 chat messages, 5 AI note drafts)
 
 ## 6. قبل ما تدوس Submit
 - [ ] **Settings:** الاسم الظاهر `Noetix`، وإيميل التواصل متأكد، وإعلان الـ Trader.
-- [ ] الزيب `0.1.2` متجرب (ملف التجربة بمفتاح الستور).
+- [ ] الزيب `0.1.4` متجرب (ملف التجربة بمفتاح الستور).
 - [ ] خطوات تعليمات المراجع نجحت من حساب المراجعة.
 - [ ] رصيد SovereignEG و FreeTranscriptAPI كفاية.
 - [ ] الصور مطابقة لشكل الإكستنشن.

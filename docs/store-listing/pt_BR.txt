@@ -1,0 +1,42 @@
+Noetix é uma ferramenta de IA para resumir e fazer anotações de YouTube, PDFs e páginas web. Obtenha o resumo de um vídeo do YouTube a partir da transcrição, converse com um PDF, destaque artigos e exporte suas notas para o Notion ou o Obsidian. Funciona no painel lateral do Chrome, ao lado do que você está assistindo ou lendo.
+
+RESUMO E TRANSCRIÇÃO DO YOUTUBE
+• Resuma um vídeo a partir da transcrição: visão rápida, análise detalhada ou percurso por marcações de tempo.
+• Pesquise na transcrição e clique em um tempo para ir até aquele momento.
+• Faça perguntas e receba respostas com marcações de tempo que você pode conferir.
+• Salve notas no segundo exato, escritas por você ou rascunhadas com IA.
+
+CONVERSE COM UM PDF
+• Abra um PDF da web ou envie um do seu computador.
+• Receba um resumo e depois faça perguntas. As respostas citam páginas clicáveis.
+• Destaque trechos no Noetix Reader.
+
+RESUMA E DESTAQUE PÁGINAS WEB
+• Resuma um artigo inteiro ou só o trecho selecionado.
+• Destaque textos em sete cores e adicione notas.
+• Pergunte sobre a página sem sair dela.
+
+GUARDE E EXPORTE SUAS NOTAS
+• Encontre seus resumos, destaques e notas na sua biblioteca em noetixhub.com.
+• Exporte para Notion, Obsidian, Markdown ou texto simples.
+• Escolha o idioma em que o Noetix escreve, incluindo português.
+
+COMO FUNCIONA
+1. Entre com o Google. É necessário ter uma conta Noetix.
+2. Abra um vídeo do YouTube, uma página web ou um PDF e abra o Noetix.
+3. Resuma, pergunte, destaque ou anote. Seu trabalho fica salvo na sua conta.
+
+PLANOS
+O plano gratuito inclui 5 resumos, 5 mensagens de chat e 5 rascunhos de notas com IA por semana, e 20 transcrições de vídeo por mês. Os planos pagos, cobrados em noetixhub.com, aumentam esses limites e adicionam mais modelos de IA e armazenamento em nuvem para arquivos PDF. Os modelos avançados estão apenas em alguns planos pagos.
+
+BOM SABER
+• A interface do Noetix está em inglês.
+• Os resumos de vídeo precisam de uma transcrição disponível. Alguns vídeos, incluindo alguns muito longos, podem não funcionar.
+• Os PDFs precisam ter texto selecionável. Páginas digitalizadas ainda não podem ser lidas. O plano gratuito lê PDFs de até 50 páginas.
+• Quando você abre o Noetix em uma página ou PDF, o texto é salvo na sua conta e o texto necessário para o seu pedido é enviado aos nossos provedores de IA.
+• As respostas da IA podem estar erradas. Confira o que for importante na fonte.
+
+O Noetix não é afiliado ao YouTube, ao Notion ou ao Obsidian.
+
+Política de Privacidade: https://noetixhub.com/privacy
+Suporte: support@noetixhub.com

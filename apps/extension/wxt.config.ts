@@ -65,10 +65,13 @@ export default defineConfig({
   manifest: ({ mode }) => {
     const env = buildEnv(mode);
     return {
-      name: 'Noetix - AI Notes, Highlights & Summaries for YouTube, PDF & Web Pages',
+      // Store name and summary per language live in public/_locales. Each folder there also adds
+      // that language to the store dashboard, for the texts in docs/store-listing.
+      default_locale: 'en',
+      name: '__MSG_extName__',
       short_name: 'Noetix',
-      description: 'Summarize YouTube videos, web pages and PDFs, ask questions, take notes and highlights, then export them.',
-      version: '0.1.3',
+      description: '__MSG_extDescription__',
+      version: '0.1.4',
       homepage_url: 'https://noetixhub.com',
       permissions: ['sidePanel', 'activeTab', 'storage', 'scripting', 'contextMenus'],
       externally_connectable: { matches: webOrigins(env, mode).map((origin) => `${origin}/*`) },

@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "Noetix - YouTube・PDF・WebページのAI要約とノート",
+    "description": "Name in the Chrome Web Store, 75 characters at most."
+  },
+  "extDescription": {
+    "message": "YouTube動画、Webページ、PDFを要約。質問、メモ、ハイライトをして、まとめてエクスポートできます。",
+    "description": "Summary in the Chrome Web Store, 132 characters at most."
+  }
+}
