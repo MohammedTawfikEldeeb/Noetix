@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Session } from '@supabase/supabase-js';
 import { LogOut, ArrowRight, Check, ChevronDown, Download, FileText, Highlighter, LockKeyhole, Menu, MessageCircle, Settings2, Sparkles, X } from 'lucide-react';
@@ -6,10 +6,12 @@ import { supabase, supabaseConfigured } from './supabase';
 import { identifyUser, resetAnalytics, trackEvent, trackPageView } from './analytics';
 import { setSentryUser } from './sentry';
 import { Brand, SiteFooter, storeUrl } from './shared';
+// The lazy pages' styles stay in the main stylesheet: loaded later, they would override theme.css.
+import './preferences.css';
 import { connectExtension, notifyExtensionNotionStatus, useExtensionSync } from './extension-connect';
 import { HomePage } from './landing/HomePage';
 import { useReveal } from './landing/motion';
-import { PreferencesPage, getApiBase } from './PreferencesPage';
+import { getApiBase } from './api-base';
 import { PlanComparison, PlanGrid, PlansProvider, usePlans } from './Pricing';
 import { ContactPage, PrivacyPage, RefundPage, TermsPage } from './LegalPages';
 import { useCheckout } from './checkout';
@@ -17,8 +19,14 @@ import { CancelSubscription } from './CancelSubscription';
 import { priceText, useCurrency } from './currency';
 import { watchForRemoteSignOut } from './session-watch';
 import { recordSignIn } from './record-sign-in';
-import { LibraryPage } from './library/LibraryPage';
+import { applyPageMeta, isPrivatePath, normalizePath } from './seo';
+import './billing/billing-alerts.css';
+import './library/library.css';
 import type { SourceType } from './library/library.types';
+
+// Only signed-in visitors need these, so the public pages do not download them.
+const LibraryPage = lazy(() => import('./library/LibraryPage').then((module) => ({ default: module.LibraryPage })));
+const PreferencesPage = lazy(() => import('./PreferencesPage').then((module) => ({ default: module.PreferencesPage })));
 
 
 function parseLibraryRoute(pathname: string): {
@@ -41,6 +49,7 @@ function parseLibraryRoute(pathname: string): {
 
 
 function isHandoff() {
+  if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).get('handoff') === '1';
 }
 
@@ -506,18 +515,27 @@ function PricingPage({ session, currentPath }: { session: Session | null; curren
   </main><SiteFooter/></>;
 }
 
-export function App() {
+function NotFoundPage() {
+  return <main className="legal-page wrap"><header className="legal-head"><span className="section-kicker">404</span><h1>Page not found</h1></header><article className="legal-body"><p>This page doesn’t exist or has moved. Go to the <a href="/">home page</a>, see <a href="/pricing">pricing</a>, or <a href="/contact">contact us</a>.</p></article></main>;
+}
+
+function AccountLoading() {
+  return <main className="auth-loading-screen" role="status"><Brand compact/><span>Loading your account…</span></main>;
+}
+
+/** `initialPath` is set only by the build, which renders each public page without a browser. */
+export function App({ initialPath }: { initialPath?: string }) {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
-  const [path, setPath] = useState(() => window.location.pathname);
-  const [search, setSearch] = useState(() => window.location.search);
+  const [path, setPath] = useState(() => normalizePath(initialPath ?? window.location.pathname));
+  const [search, setSearch] = useState(() => (initialPath ? '' : window.location.search));
   const handoff = isHandoff();
 
   useEffect(() => {
     const transitionTo = (nextPath: string, nextSearch = '', hash?: string) => {
       const applyUpdate = () => {
-        setPath(nextPath);
+        setPath(normalizePath(nextPath));
         setSearch(nextSearch);
       };
 
@@ -627,44 +645,7 @@ export function App() {
   useEffect(() => {
     trackPageView(path);
     if (path === '/pricing') trackEvent('pricing_viewed');
-
-    const normalized = path.length > 1 ? path.replace(/\/+$/, '') : '/';
-    const routeMeta: Record<string, { title: string; description: string; noindex?: boolean }> = {
-      '/': {
-        title: 'Noetix — AI Summarizer & Notes for YouTube, PDFs & Web Pages',
-        description: 'Noetix is an AI Chrome extension that summarizes YouTube videos, PDFs, and web pages, lets you highlight, take notes, ask questions, and export to Notion or Obsidian.',
-      },
-      '/pricing': {
-        title: 'Pricing — Noetix',
-        description: 'Compare Noetix Free and Pro plans for AI YouTube, PDF, and web page summaries, highlights, notes, and Notion or Obsidian export.',
-      },
-      '/contact': {
-        title: 'Contact — Noetix',
-        description: 'Get in touch with the Noetix team for support, feedback, or questions.',
-      },
-      '/privacy': {
-        title: 'Privacy Policy — Noetix',
-        description: 'Learn how Noetix handles your data, privacy, and saved summaries.',
-      },
-      '/terms': {
-        title: 'Terms of Service — Noetix',
-        description: 'Read the Terms of Service for using the Noetix Chrome extension and web app.',
-      },
-      '/refund': {
-        title: 'Refund Policy — Noetix',
-        description: 'Read the Noetix subscription and refund policy.',
-      },
-    };
-    const isPrivate = normalized === '/login' || normalized === '/library' || normalized.startsWith('/library/') || normalized.startsWith('/account/');
-    const meta = routeMeta[normalized] ?? (isPrivate
-      ? { title: 'Noetix', description: routeMeta['/'].description, noindex: true }
-      : routeMeta['/']);
-
-    document.title = meta.title;
-    document.querySelector('meta[name="description"]')?.setAttribute('content', meta.description);
-    document.querySelector('meta[name="robots"]')?.setAttribute('content', meta.noindex ? 'noindex, nofollow' : 'index, follow');
-    const canonicalPath = meta.noindex ? '/' : normalized;
-    document.querySelector('link[rel="canonical"]')?.setAttribute('href', `https://noetixhub.com${canonicalPath}`);
+    applyPageMeta(path);
   }, [path]);
   useEffect(() => {
     const userId = session?.user?.id ?? null;
@@ -681,9 +662,7 @@ export function App() {
 
   const libraryRoute = parseLibraryRoute(path);
 
-  if (!authReady && (path === '/login' || path.startsWith('/account/') || libraryRoute.isLibrary)) {
-    return <main className="auth-loading-screen" role="status"><Brand compact/><span>Loading your account…</span></main>;
-  }
+  if (!authReady && isPrivatePath(path)) return <AccountLoading/>;
 
   let page;
   if (path === '/login') page = <LoginPage handoff={handoff} session={session} authError={authError}/>;
@@ -714,8 +693,9 @@ export function App() {
   }
   else if (path === '/account/preferences') page = session ? <><Navigation session={session} currentPath={path}/><PreferencesPage session={session}/></> : <LoginPage handoff={false} session={null} authError="Sign in to manage your preferences." nextPath={`/account/preferences${window.location.search}${window.location.hash}`}/>;
   else if (path === '/account/billing') page = <><Navigation session={session} currentPath={path}/><BillingPage session={session} search={search}/><SiteFooter/></>;
-  else page = <><Navigation session={session} currentPath={path}/><HomePage session={session}/><SiteFooter/></>;
+  else if (path === '/') page = <><Navigation session={session} currentPath={path}/><HomePage session={session}/><SiteFooter/></>;
+  else page = <><Navigation session={session} currentPath={path}/><NotFoundPage/><SiteFooter/></>;
 
   const routeKey = libraryRoute.isLibrary ? '/library' : path;
-  return <PlansProvider><div className="route-transition" key={routeKey}>{page}</div></PlansProvider>;
+  return <PlansProvider><div className="route-transition" key={routeKey}><Suspense fallback={<AccountLoading/>}>{page}</Suspense></div></PlansProvider>;
 }

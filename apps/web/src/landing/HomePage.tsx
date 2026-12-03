@@ -169,7 +169,7 @@ export function HomePage({ session }: { session: Session | null }) {
       <div className="lp-grid-bg" aria-hidden="true"/>
       <div className="wrap lp-hero-inner">
         <div className="announcement lp-rise" style={stagger(0)}><Sparkles size={14}/> Articles, videos and PDFs, one companion</div>
-        <h1 className="lp-rise" style={stagger(1)}>Read it. Watch it.<br/><span className="lp-shine">Actually keep it.</span></h1>
+        <h1>Read it. Watch it.<br/><span className="lp-shine">Actually keep it.</span></h1>
         <p className="lp-rise" style={stagger(2)}>Noetix lives in Chrome’s side panel. It summarises articles, YouTube videos and PDFs, lets you highlight, take notes and ask questions, then sends it all to Notion, Obsidian or Markdown.</p>
         <div className="hero-actions lp-rise" style={stagger(3)}>{installButton}<a className="button button-light hero-btn-secondary" href="#how-it-works"><span>See how it works</span><ArrowRight size={16}/></a></div>
         {connectionMessage && <div className={`connection-message ${ok ? 'success' : 'error'}`} role="status">{ok && <CheckCircle2 size={15}/>}<span>{connectionMessage}</span></div>}

@@ -64,14 +64,15 @@ export function useAutoStep(count: number, ms = 3200): [number, (n: number) => v
   return [step, setStep, ref];
 }
 
-/** Counts up to `to` once the number scrolls into view. */
+/** Counts up to `to` once the number scrolls into view. Prerendered pages hold the final number. */
 export function CountUp({ to, suffix = '' }: { to: number; suffix?: string }) {
-  const [value, setValue] = useState(0);
+  const [value, setValue] = useState(to);
   const ref = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     if (reducedMotion()) { setValue(to); return; }
+    setValue(0);
     let frame = 0;
     const io = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;

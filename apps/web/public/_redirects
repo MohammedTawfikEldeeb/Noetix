@@ -1,0 +1,5 @@
+# Private pages are drawn in the browser from an empty page. Everything else is a real file or a 404.
+/login /app-shell 200
+/library /app-shell 200
+/library/* /app-shell 200
+/account/* /app-shell 200

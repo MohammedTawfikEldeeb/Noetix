@@ -8,11 +8,13 @@ function pdfjsAssetsPlugin(): Plugin {
   const pkgDir = dirname(fileURLToPath(import.meta.resolve('pdfjs-dist/package.json')));
   const folders = ['cmaps', 'standard_fonts'] as const;
   let outDir = 'dist';
+  let ssr = false;
 
   return {
     name: 'noetix-pdfjs-assets',
     configResolved(config) {
       outDir = config.build.outDir;
+      ssr = Boolean(config.build.ssr);
     },
     configureServer(server) {
       server.middlewares.use('/pdfjs', (req, res, next) => {
@@ -28,7 +30,8 @@ function pdfjsAssetsPlugin(): Plugin {
     },
     closeBundle() {
       // Vitest runs Vite with a placeholder outDir; there is no bundle to add assets to.
-      if (process.env.VITEST) return;
+      // The prerender bundle is thrown away after the build.
+      if (process.env.VITEST || ssr) return;
       for (const folder of folders) {
         const srcDir = join(pkgDir, folder);
         const destDir = join(outDir, 'pdfjs', folder);

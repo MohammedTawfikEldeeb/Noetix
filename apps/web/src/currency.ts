@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 export type Currency = 'USD' | 'EGP';
 
 /** Egypt first by time zone, then by browser language; everyone else sees dollars.
@@ -14,10 +16,14 @@ export function detectCurrency(): Currency {
 }
 
 const detected: Currency = detectCurrency();
+const neverChanges = () => () => {};
 
-/** The visitor's currency. Decided once from their locale; every price on the page shares it. */
+/** The visitor's currency. Decided once from their locale; every price on the page shares it.
+ *
+ * Prerendered pages are built in dollars, wherever the build runs. Hydration starts from that
+ * same value and React switches to the visitor's own currency right after. */
 export function useCurrency(): Currency {
-  return detected;
+  return useSyncExternalStore(neverChanges, () => detected, () => 'USD');
 }
 
 export interface Priced { price_usd_monthly: number | null; price_egp_monthly: number | null }

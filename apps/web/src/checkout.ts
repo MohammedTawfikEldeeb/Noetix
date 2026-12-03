@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { trackEvent } from './analytics';
-import { getApiBase } from './PreferencesPage';
+import { getApiBase } from './api-base';
 import type { Currency } from './currency';
 
 export interface CheckoutState {

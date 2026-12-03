@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { getApiBase } from './PreferencesPage';
+import { getApiBase } from './api-base';
 import { extensionId } from './shared';
 
 declare global {

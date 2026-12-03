@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { ArrowRight, Check, Crown, Loader2, Minus, RefreshCw, Rocket, Sparkles, Zap } from 'lucide-react';
-import { getApiBase } from './PreferencesPage';
+import { getApiBase } from './api-base';
 import type { CheckoutState } from './checkout';
 import { priceParts, priceText, useCurrency, type Currency } from './currency';
 import './pricing.css';

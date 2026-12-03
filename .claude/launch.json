@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "web", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "apps/web", "run", "dev"], "port": 5173 }
+    { "name": "web", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "apps/web", "run", "dev"], "port": 5173 },
+    { "name": "web-dist", "runtimeExecutable": "npx", "runtimeArgs": ["--yes", "wrangler@4", "dev", "--cwd", "apps/web", "--port", "8787"], "port": 8787 }
   ]
 }

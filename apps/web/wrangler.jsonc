@@ -6,7 +6,9 @@
   "compatibility_date": "2026-11-30",
   "assets": {
     "directory": "./dist",
-    // Single-page app: a refresh on /pricing or /library serves index.html.
-    "not_found_handling": "single-page-application"
+    // Public pages are prerendered files, private ones are rewritten by public/_redirects,
+    // and anything else gets 404.html with a 404 status.
+    "not_found_handling": "404-page",
+    "html_handling": "drop-trailing-slash"
   }
 }

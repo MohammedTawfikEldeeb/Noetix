@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import './preferences.css';
+import { getApiBase } from './api-base';
 import { DeleteAccountSection } from './DeleteAccountSection';
 
 /** Only a video has timestamps, so only a video can be broken down by them. */
@@ -103,13 +104,6 @@ function computeClientCacheSize(): string {
   } catch {
     return '0.0 KB';
   }
-}
-
-export function getApiBase(): string {
-  const envBase = (import.meta.env.VITE_NOETIX_API_BASE as string | undefined)?.trim();
-  if (envBase) return envBase.replace(/\/$/, '');
-  const host = typeof window !== 'undefined' && window.location.hostname === 'localhost' ? 'localhost' : '127.0.0.1';
-  return `http://${host}:8000/api/v1`;
 }
 
 function getExtensionId(): string | undefined {

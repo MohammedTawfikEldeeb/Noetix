@@ -1,4 +1,4 @@
-import { getApiBase } from '../PreferencesPage';
+import { getApiBase } from '../api-base';
 import { parseStreamError, parseWebApiError } from '../billing/billing-errors';
 import { modelHeaders } from './model-choice';
 import type {
