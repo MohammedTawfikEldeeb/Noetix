@@ -38,7 +38,7 @@ import { SourceHeader } from '../../../shared/components/SourceHeader';
 import { NoteCard } from '../../notes/components/NoteCard';
 import { StartState } from '../../../shared/components/StartState';
 import { errorMessage } from '../../../shared/utils/guards';
-import { billingErrorCode } from '../../../infrastructure/api/api-errors';
+import { ApiRequestError, billingErrorCode } from '../../../infrastructure/api/api-errors';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
 import { UpgradeDialog } from '../../models/components/UpgradeDialog';
 import { errorAction } from '../../models/utils/error-action';
@@ -48,6 +48,9 @@ import { getActiveTabId } from '../../../shared/utils/tabs';
 import { canonicalUrl, classifyPage, displayVideoTitle, uploadedPdfUrl, youtubeVideoId } from '../../../shared/utils/url';
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
 import videoPreview from '../../../../../assets/youtube-learning-thumbnail.png';
+
+// Worded with "unavailable" so the Transcript tab shows it as a status card.
+const NO_TRANSCRIPT_MESSAGE = 'Transcript unavailable: this video has no captions, so Noetix can’t summarize it.';
 
 type SavedVideo = { summary: string | null; summaryLanguage: string; transcript: Segment[] };
 
@@ -520,12 +523,14 @@ export function VideoPanel({ session }: { session: Session }) {
         setStatus(`Transcript ready${result.language ? ` · ${result.language}` : ''}.`);
         return segments.length ? segments : null;
       } catch (error) {
+        const noTranscript = error instanceof ApiRequestError && error.code === 'TRANSCRIPT_UNAVAILABLE';
+        if (noTranscript) transcriptRefusal.current = NO_TRANSCRIPT_MESSAGE;
         if (billingErrorCode(error)) {
           transcriptRefusal.current = errorMessage(error, 'You’ve reached your transcript limit.');
           setTranscriptCause(error);
         }
         if (hadCachedTranscript) setCacheStale(true);
-        setStatus(hadCachedTranscript ? 'Could not refresh this video; showing the saved copy.' : errorMessage(error, 'Could not load this transcript.'));
+        setStatus(hadCachedTranscript ? 'Could not refresh this video; showing the saved copy.' : noTranscript ? NO_TRANSCRIPT_MESSAGE : errorMessage(error, 'Could not load this transcript.'));
         setTranscriptLoaded(true);
         return null;
       } finally { setBusy(false); }

@@ -37,6 +37,8 @@ export async function readSseStream(
       if (status) {
         throw new ApiRequestError(message, status, event.code as string, typeof event.required_plan === 'string' ? event.required_plan : undefined, readRefusedQuota(event));
       }
+      // A video without captions is a final answer, so callers need to tell it from a failure.
+      if (event.code === 'TRANSCRIPT_UNAVAILABLE') throw new ApiRequestError(message, 404, event.code);
       throw new Error(message);
     }
     publishUsageFrom(event);
