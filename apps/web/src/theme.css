@@ -634,3 +634,7 @@
 :root .lib-page .lib-highlight-card:has(> p:dir(rtl)) { direction: rtl; }
 
 .usage-status { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); }
+
+/* Feature pages: the headings are full sentences, longer than the home page's slogan. */
+.lp.lp-feature .lp-hero h1 { font-size: clamp(32px, 4.8vw, 56px); line-height: 1.1; max-width: 860px; }
+.lp-feature .lp-tile h3 a { text-decoration: underline; text-underline-offset: 3px; }

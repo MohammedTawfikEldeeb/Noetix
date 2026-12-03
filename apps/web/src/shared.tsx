@@ -1,5 +1,6 @@
 import wordmark from '../../../assets/fullword_notix_withoutbackground.png';
 import appIcon from '../../../assets/n_icon_withoutbackground.png';
+import { FEATURES } from './landing/features';
 
 export const extensionId = import.meta.env.VITE_CHROME_EXTENSION_ID as string | undefined;
 export const storeUrl = import.meta.env.VITE_CHROME_WEB_STORE_URL as string | undefined;
@@ -33,7 +34,7 @@ export function SiteFooter() {
   return <footer className="site-footer"><div className="wrap footer-content">
     <div className="footer-brand"><Brand/><span>Understand More. Remember Better.</span></div>
     <nav className="footer-links" aria-label="Footer">
-      <a href="/#how-it-works">How it works</a><a href="/#youtube">YouTube</a><a href="/#web-pages">Web pages</a><a href="/#export">Export</a><a href="/pricing">Pricing</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refund">Refund policy</a><a href="/contact">Contact</a>
+      <a href="/#how-it-works">How it works</a>{FEATURES.map((feature) => <a key={feature.id} href={feature.path}>{feature.name}</a>)}<a href="/pricing">Pricing</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refund">Refund policy</a><a href="/contact">Contact</a>
     </nav>
     <nav className="footer-social" aria-label="Social media">
       {SOCIAL_LINKS.map((s) => <a key={s.name} href={s.href} target="_blank" rel="noopener noreferrer" aria-label={`Noetix on ${s.name}`} title={s.name}>

@@ -5,6 +5,7 @@ import {
   Languages, ListVideo, Loader2, MessageCircle, Play, Puzzle, Rocket, Search, Send, Sparkles, Zap,
 } from 'lucide-react';
 import { ChromeIcon, YouTubeIcon, storeUrl } from '../shared';
+import { trackEvent } from '../analytics';
 import { connectExtension } from '../extension-connect';
 import { ExportDemo, ModelDemo, WebDemo, YouTubeDemo } from './mockups';
 import { PdfDemo } from './PdfDemo';
@@ -14,14 +15,14 @@ import '../landing.css';
 
 const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
 
-function Tile({ icon, title, children, art, wide, i = 0 }: { icon: ReactNode; title: string; children: ReactNode; art?: ReactNode; wide?: boolean; i?: number }) {
+export function Tile({ icon, title, children, art, wide, i = 0 }: { icon: ReactNode; title: ReactNode; children: ReactNode; art?: ReactNode; wide?: boolean; i?: number }) {
   return <article className={`lp-tile spot${wide ? ' wide' : ''}`} data-reveal style={stagger(i)}>
     {art && <div className="lp-art" aria-hidden="true">{art}</div>}
     <div className="lp-tile-copy"><span className="lp-tile-i">{icon}</span><h3>{title}</h3><p>{children}</p></div>
   </article>;
 }
 
-function SectionHead({ kicker, title, lead, center }: { kicker: string; title: ReactNode; lead: string; center?: boolean }) {
+export function SectionHead({ kicker, title, lead, center }: { kicker: string; title: ReactNode; lead: string; center?: boolean }) {
   return <header className={`lp-head${center ? ' center' : ''}`} data-reveal><div className="section-kicker">{kicker}</div><h2>{title}</h2><p>{lead}</p></header>;
 }
 
@@ -30,7 +31,7 @@ const ArtSummary = () => <div className="art-card art-sum">
   <div className="art-row"><span className="art-badge">Page brief</span><span className="art-faint">2 min read</span><span className="art-btns"><i>Regenerate</i><i>Copy</i></span></div>
   <b className="art-h mk-mark">Overview</b>
   <p className="art-in" style={stagger(0)}>Agents shrink a growing chat so it fits the model’s window: when it triggers, the common strategies, and how to lose less.</p>
-  <ol>{['Compaction is inevitable', 'Triggers vary, often at 75%', 'Summarising is the default'].map((t, n) => <li key={t} className="art-in" style={stagger(n + 1)}><em/>{t}</li>)}</ol>
+  <ol>{['Compaction is inevitable', 'Triggers vary, often at 75%', 'Summarizing is the default'].map((t, n) => <li key={t} className="art-in" style={stagger(n + 1)}><em/>{t}</li>)}</ol>
 </div>;
 const ArtHighlight = () => <div className="art-hl"><p><mark>Highlight the line</mark> that matters, keep the rest.</p><div className="art-hl-dots"><i className="blue"/><i className="yellow"/><i className="green"/><i className="pink"/><i className="purple"/><i className="orange"/><i className="red"/></div><span className="art-pill art-in" style={stagger(3)}><Check size={11}/> Saved to Highlights</span></div>;
 const ArtNote = () => <div className="art-card art-note2">
@@ -80,7 +81,7 @@ function Scene({ step }: { step: number }) {
           <b className="sc-mark-title">Overview</b>
           <p className="sc-lead sc-in" style={stagger(0)}>Agents shrink a growing conversation so it fits the model’s token limit, and try to lose as little as possible.</p>
           <b className="sc-mark-title tone-1">Key takeaways</b>
-          {['Compaction is inevitable', 'Triggers vary – often 75%', 'Summarising is the default'].map((t, n) => <div key={t} className="sc-take sc-in" style={stagger(n + 1)}><b/><span>{t}</span></div>)}
+          {['Compaction is inevitable', 'Triggers vary – often 75%', 'Summarizing is the default'].map((t, n) => <div key={t} className="sc-take sc-in" style={stagger(n + 1)}><b/><span>{t}</span></div>)}
         </div>}
         {step === 2 && <>
           <div className="sc-head"><small>SAVED PASSAGES</small><b>Highlights <em>1</em></b></div>
@@ -107,7 +108,7 @@ function Scene({ step }: { step: number }) {
 }
 
 const MARQUEE = [
-  [<Sparkles size={14}/>, 'Page, video and PDF summaries'], [<Highlighter size={14}/>, 'Highlights in 7 colours'], [<FileText size={14}/>, 'PDF answers with page numbers'],
+  [<Sparkles size={14}/>, 'Page, video and PDF summaries'], [<Highlighter size={14}/>, 'Highlights in 7 colors'], [<FileText size={14}/>, 'PDF answers with page numbers'],
   [<MessageCircle size={14}/>, 'Chat with citations'], [<Search size={14}/>, 'Searchable transcripts'], [<Download size={14}/>, 'Notion · Obsidian · Markdown'],
   [<Languages size={14}/>, 'Arabic and 10+ languages'], [<Zap size={14}/>, '30+ AI models'],
 ] as const;
@@ -159,7 +160,7 @@ export function HomePage({ session }: { session: Session | null }) {
   }
   const ok = connectionMessage.startsWith('Connected');
   const installButton = storeUrl
-    ? <a className="button button-primary hero-btn-primary" href={storeUrl} target="_blank" rel="noopener noreferrer"><ChromeIcon size={19}/><span>Add to Chrome</span></a>
+    ? <a className="button button-primary hero-btn-primary" href={storeUrl} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('cta_install_clicked', { location: 'home' })}><ChromeIcon size={19}/><span>Add to Chrome</span></a>
     : <button className="button button-primary hero-btn-primary" onClick={() => void handleInstallOrConnect()} disabled={connecting}>{connecting ? <Loader2 size={18} className="button-spinner"/> : <ChromeIcon size={19}/>}<span>{connecting ? 'Connecting…' : 'Add to Chrome'}</span></button>;
 
   return <main className="lp" ref={root}>
@@ -168,9 +169,9 @@ export function HomePage({ session }: { session: Session | null }) {
       <div className="lp-blobs" aria-hidden="true"><i/><i/><i/></div>
       <div className="lp-grid-bg" aria-hidden="true"/>
       <div className="wrap lp-hero-inner">
-        <div className="announcement lp-rise" style={stagger(0)}><Sparkles size={14}/> Articles, videos and PDFs, one companion</div>
+        <div className="announcement lp-rise" style={stagger(0)}><Sparkles size={14}/> AI summarizer and notes for YouTube, PDFs and web pages</div>
         <h1>Read it. Watch it.<br/><span className="lp-shine">Actually keep it.</span></h1>
-        <p className="lp-rise" style={stagger(2)}>Noetix lives in Chrome’s side panel. It summarises articles, YouTube videos and PDFs, lets you highlight, take notes and ask questions, then sends it all to Notion, Obsidian or Markdown.</p>
+        <p className="lp-rise" style={stagger(2)}>Noetix lives in Chrome’s side panel. It summarizes articles, YouTube videos and PDFs, lets you highlight, take notes and ask questions, then sends it all to Notion, Obsidian or Markdown.</p>
         <div className="hero-actions lp-rise" style={stagger(3)}>{installButton}<a className="button button-light hero-btn-secondary" href="#how-it-works"><span>See how it works</span><ArrowRight size={16}/></a></div>
         {connectionMessage && <div className={`connection-message ${ok ? 'success' : 'error'}`} role="status">{ok && <CheckCircle2 size={15}/>}<span>{connectionMessage}</span></div>}
         <div className="lp-stage lp-stage-hero lp-rise" style={stagger(4)}>
@@ -190,7 +191,7 @@ export function HomePage({ session }: { session: Session | null }) {
     <section className="lp-section wrap" id="how-it-works">
       <div className="lp-how">
         <div>
-          <SectionHead kicker="HOW IT WORKS" title="From open tab to organised notes in five steps." lead="No setup and no copy-pasting. Click a step, or watch them play."/>
+          <SectionHead kicker="HOW IT WORKS" title="From open tab to organized notes in five steps." lead="No setup and no copy-pasting. Click a step, or watch them play."/>
           <ol className="lp-timeline" ref={stepsRef}>{SCENES.map((s, n) => <li key={s.title} className={n === step ? 'on' : n < step ? 'done' : ''} data-reveal style={stagger(n)}>
             <button type="button" onClick={() => setStep(n)} aria-current={n === step || undefined}>
               <span className="lp-tl-i">{n < step ? <Check size={16}/> : s.icon}</span>
@@ -217,18 +218,20 @@ export function HomePage({ session }: { session: Session | null }) {
         <Tile i={2} icon={<FileText size={20}/>} title="Timestamped notes">Draft from the nearby transcript with AI, or write your own. Saved with the time.</Tile>
         <Tile i={3} icon={<BookOpen size={20}/>} title="Chat with citations">Answers cite timestamps you can click to check the exact moment.</Tile>
       </div>
+      <div className="lp-center" data-reveal><a className="button button-light" href="/youtube-summarizer">More about the YouTube summarizer<ArrowRight size={15}/></a></div>
     </div></section>
 
     {/* ---------------- WEB PAGES ---------------- */}
     <section className="lp-section wrap" id="web-pages">
-      <SectionHead kicker="ON ANY WEB PAGE" title={<>Summarise the page, then <span className="lp-u">keep what matters.</span></>} lead="Four tabs keep everything about a page in one place. Select any text and a small toolbar appears, the same way it does on a video."/>
+      <SectionHead kicker="ON ANY WEB PAGE" title={<>Summarize the page, then <span className="lp-u">keep what matters.</span></>} lead="Four tabs keep everything about a page in one place. Select any text and a small toolbar appears, the same way it does on a video."/>
       <div className="lp-bento">
         <Tile i={0} wide icon={<Sparkles size={20}/>} title="Page summary" art={<ArtSummary/>}>A short overview and the key takeaways, with an estimated reading time. Regenerate it, copy it, and choose how detailed it should be.</Tile>
-        <Tile i={1} icon={<Highlighter size={20}/>} title="Highlights in seven colours" art={<ArtHighlight/>}>Blue, yellow, green, pink, purple, orange or red. Every passage is saved in the Highlights tab with its colour.</Tile>
+        <Tile i={1} icon={<Highlighter size={20}/>} title="Highlights in seven colors" art={<ArtHighlight/>}>Blue, yellow, green, pink, purple, orange or red. Every passage is saved in the Highlights tab with its color.</Tile>
         <Tile i={2} icon={<FileText size={20}/>} title="Notes from a selection" art={<ArtNote/>}>Draft a note with AI or write it yourself. Notes save automatically and stay editable.</Tile>
-        <Tile i={3} icon={<Search size={20}/>} title="Summarize a selection" art={<ArtShrink/>}>Not the whole page? Summarise just the paragraph you selected.</Tile>
+        <Tile i={3} icon={<Search size={20}/>} title="Summarize a selection" art={<ArtShrink/>}>Not the whole page? Summarize just the paragraph you selected.</Tile>
         <Tile i={4} icon={<MessageCircle size={20}/>} title="Ask about this page" art={<ArtChat/>}>Press Ask and the passage is quoted into chat, so answers stay tied to what you read.</Tile>
       </div>
+      <div className="lp-center" data-reveal><a className="button button-light" href="/web-page-summarizer">More about the web page summarizer<ArrowRight size={15}/></a></div>
     </section>
 
     {/* ---------------- PDF ---------------- */}
@@ -237,16 +240,17 @@ export function HomePage({ session }: { session: Session | null }) {
       <div className="lp-stage" data-reveal><div className="lp-stage-label">Live demo · highlight a line, then press a page number</div><PdfDemo/></div>
       <div className="lp-bento lp-bento-4">
         <Tile i={0} icon={<FileText size={20}/>} title="Open or upload">Open a PDF from the web, or drop a file from your computer into Noetix Reader.</Tile>
-        <Tile i={1} icon={<Highlighter size={20}/>} title="Highlight on the page">Seven colours, painted on the document itself and kept in the Highlights tab.</Tile>
+        <Tile i={1} icon={<Highlighter size={20}/>} title="Highlight on the page">Seven colors, painted on the document itself and kept in the Highlights tab.</Tile>
         <Tile i={2} icon={<MessageCircle size={20}/>} title="Answers cite pages">Click a page reference to check the source. Select a passage to ask about exactly that.</Tile>
         <Tile i={3} icon={<BookOpen size={20}/>} title="Long documents">Read section by section, with deep Q&amp;A across as many as 2,000 pages on paid plans.</Tile>
       </div>
       <p className="lp-pdf-note">PDFs need selectable text, so scanned pages can’t be read yet. The Free plan covers PDFs of up to 50 pages.</p>
+      <div className="lp-center" data-reveal><a className="button button-light" href="/pdf-summarizer">More about the PDF summarizer<ArrowRight size={15}/></a></div>
     </div></section>
 
     {/* ---------------- STATS ---------------- */}
     <section className="wrap"><div className="lp-stats" data-reveal>
-      <div><strong><CountUp to={7}/></strong><span>highlight colours</span></div>
+      <div><strong><CountUp to={7}/></strong><span>highlight colors</span></div>
       <div><strong><CountUp to={4}/></strong><span>export destinations</span></div>
       <div><strong><CountUp to={30} suffix="+"/></strong><span>AI models to choose from</span></div>
       <div><strong><CountUp to={10} suffix="+"/></strong><span>output languages</span></div>
@@ -266,8 +270,9 @@ export function HomePage({ session }: { session: Session | null }) {
       </div>
       <div className="lp-stage" data-reveal><div className="lp-stage-label">Live demo · switch destination and contents</div><ExportDemo/></div>
       <ul className="lp-checks">
-        {['Notion, Obsidian, Markdown (.md) and plain text (.txt)', 'Summary, Transcript, Notes, or Everything at once', 'Organised under Noetix › YouTube, Web Pages or PDFs', 'Obsidian notes get properties: title, tags, content_type, source_url', 'Notion gets a page per item with Highlights, Notes and Summary sub-pages', 'Exporting again with the same name replaces the previous export'].map((t, n) => <li key={t} data-reveal style={stagger(n)}><Check size={15}/>{t}</li>)}
+        {['Notion, Obsidian, Markdown (.md) and plain text (.txt)', 'Summary, Transcript, Notes, or Everything at once', 'Organized under Noetix › YouTube, Web Pages or PDFs', 'Obsidian notes get properties: title, tags, content_type, source_url', 'Notion gets a page per item with Highlights, Notes and Summary sub-pages', 'Exporting again with the same name replaces the previous export'].map((t, n) => <li key={t} data-reveal style={stagger(n)}><Check size={15}/>{t}</li>)}
       </ul>
+      <div className="lp-center" data-reveal><a className="button button-light" href="/notion-obsidian-export">More about Notion and Obsidian export<ArrowRight size={15}/></a></div>
     </div></section>
 
     {/* ---------------- PERSONALISE + MODELS ---------------- */}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FEATURES } from './landing/features';
 import { PUBLIC_PAGES, isPrivatePath, pageMeta, renderHead, renderSitemap } from './seo';
 
 describe('page metadata', () => {
@@ -8,6 +9,10 @@ describe('page metadata', () => {
       expect(new Set(metas.map((meta) => meta[key])).size).toBe(PUBLIC_PAGES.length);
     }
     expect(pageMeta('/pricing/').canonical).toBe('https://noetixhub.com/pricing');
+  });
+
+  it('covers every feature page', () => {
+    for (const feature of FEATURES) expect(pageMeta(feature.path).canonical).toBe(`https://noetixhub.com${feature.path}`);
   });
 
   it('keeps private and unknown pages out of search', () => {

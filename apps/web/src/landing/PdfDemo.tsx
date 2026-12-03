@@ -93,7 +93,7 @@ export function PdfDemo() {
       </div>}
       {tab === 'highlights' && <div className="mk-stack">
         <h4 className="mk-mark">Highlights {marked.length}</h4>
-        {marked.length === 0 && <div className="mk-empty"><p>Select a line on the page and pick a colour.</p></div>}
+        {marked.length === 0 && <div className="mk-empty"><p>Select a line on the page and pick a color.</p></div>}
         {marked.map((index) => <div key={index} className={`mk-saved ${marks[index]}`}>
           <p><mark>{PAGES[index]!.key}</mark> {ref(index)}</p>
           <button type="button" aria-label="Remove highlight" onClick={() => unmark(index)}><Trash2 size={13}/></button>

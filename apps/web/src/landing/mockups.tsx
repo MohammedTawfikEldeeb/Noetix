@@ -94,14 +94,14 @@ export function WebDemo() {
         </div>
         <p className="mk-dim">Some systems keep a running notebook of key facts instead, which saves cost and time.</p>
       </article>
-      <div className="mk-hint"><span className="mk-pulse"/> Try it: click a colour, Summarize, Note or Ask</div>
+      <div className="mk-hint"><span className="mk-pulse"/> Try it: click a color, Summarize, Note or Ask</div>
     </div>
 
     <Panel tab={tab} onTab={setTab} tabs={[{ id: 'summary', label: 'Summary' }, { id: 'highlights', label: 'Highlights' }, { id: 'notes', label: 'Notes' }, { id: 'chat', label: 'Chat' }]}>
       {tab === 'summary' && <SummaryBlock badge="Page brief" minutes={2}
         extra={quick && <div className="mk-card mk-quote"><span className="mk-eyebrow">SELECTION SUMMARY</span><p className="mk-p">Tools usually compact history when it hits roughly three quarters of the model’s limit.</p></div>}
         overview="The article explains how agents shrink a growing conversation so it fits the model’s token limit: when it triggers, common strategies, and how to limit information loss."
-        takeaways={['Compaction is inevitable – long chats must be reduced to fit the window.', 'Triggers vary – often a threshold such as 75% of the limit.', 'Summarising is the default – the model writes a shorter version of the session.']}/>}
+        takeaways={['Compaction is inevitable – long chats must be reduced to fit the window.', 'Triggers vary – often a threshold such as 75% of the limit.', 'Summarizing is the default – the model writes a shorter version of the session.']}/>}
       {tab === 'highlights' && <div className="mk-stack"><h4 className="mk-mark">Highlights {hlList.length}</h4>
         {hlList.length === 0 ? <Empty icon={<BookOpen size={20}/>} text="Select a passage on the webpage and choose a highlight color."/> :
           hlList.map((h) => <div key={h.id} className={`mk-saved ${h.color}`}><p><mark>{h.text}</mark></p><button type="button" aria-label="Remove highlight" onClick={() => setMarked(null)}><Trash2 size={13}/></button></div>)}</div>}

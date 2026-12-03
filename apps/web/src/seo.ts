@@ -29,6 +29,26 @@ export const PUBLIC_PAGES: PublicPage[] = [
     description: 'Compare the Noetix Free, Starter, Pro and Ultimate plans for AI summaries of YouTube videos, PDFs and web pages, with chat, notes, and Notion or Obsidian export.',
   },
   {
+    path: '/youtube-summarizer',
+    title: 'YouTube Video Summarizer for Chrome with Transcript — Noetix',
+    description: 'Summarize YouTube videos with AI, search the transcript, ask questions with timestamped answers, and save notes at the exact second. Free plan available.',
+  },
+  {
+    path: '/pdf-summarizer',
+    title: 'AI PDF Summarizer: Chat with a PDF, with Page Numbers — Noetix',
+    description: 'Summarize a PDF with AI and chat with it. Answers cite page numbers you can click. Highlight in seven colors and export your notes. Free plan available.',
+  },
+  {
+    path: '/web-page-summarizer',
+    title: 'Web Page Summarizer and Highlighter for Chrome — Noetix',
+    description: 'Summarize articles and web pages in Chrome’s side panel. Highlight text, take notes, ask questions about the page, and find it all again in your library.',
+  },
+  {
+    path: '/notion-obsidian-export',
+    title: 'Export YouTube, Web and PDF Notes to Notion or Obsidian — Noetix',
+    description: 'Send AI summaries, YouTube transcripts, highlights and notes to Notion, Obsidian, Markdown or plain text, organized by source and without duplicates.',
+  },
+  {
     path: '/contact',
     title: 'Contact — Noetix',
     description: 'Get in touch with the Noetix team for support, feedback, or questions.',
