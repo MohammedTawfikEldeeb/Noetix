@@ -15,7 +15,4 @@ export function readTrial(body: unknown): TrialInfo | null {
   return { daysLeft: Math.ceil(daysLeft), endsAt };
 }
 
-/** chrome.storage.local key that remembers the welcome was shown, once per account. */
-export const trialWelcomeKey = (userId: string) => `noetix.trialWelcomeSeen.${userId}`;
-
 export const daysText = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;

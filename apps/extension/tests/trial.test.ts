@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysText, readTrial, trialWelcomeKey } from '../features/models/utils/trial';
+import { daysText, readTrial } from '../features/models/utils/trial';
 
 describe('readTrial', () => {
   it('reads a running trial from GET /billing/me', () => {
@@ -15,8 +15,7 @@ describe('readTrial', () => {
     }
   });
 
-  it('remembers the welcome per account and words the days', () => {
-    expect(trialWelcomeKey('a')).not.toBe(trialWelcomeKey('b'));
+  it('words the days', () => {
     expect(daysText(1)).toBe('1 day');
     expect(daysText(7)).toBe('7 days');
   });

@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { SignInScreen } from '../../features/auth/components/SignInScreen';
 import { useAuthSession } from '../../features/auth/hooks/useAuthSession';
 import { VideoPanel } from '../../features/video/components/VideoPanel';
-import { TrialWelcome } from '../../features/models/components/TrialWelcome';
 
 /** Side panel root: waits for the auth session, then shows sign-in or the content workspace. */
 export function SidePanel() {
@@ -14,8 +13,5 @@ export function SidePanel() {
   if (!ready) return <main className="auth-loading"><span className="button-spinner"/><span>Loading your account…</span></main>;
   if (!session) return <SignInScreen/>;
   // Keyed by account: switching users starts from a clean panel.
-  return <>
-    <VideoPanel key={session.user.id} session={session}/>
-    <TrialWelcome key={`trial-${session.user.id}`} userId={session.user.id}/>
-  </>;
+  return <VideoPanel key={session.user.id} session={session}/>;
 }

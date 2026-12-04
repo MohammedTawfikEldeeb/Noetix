@@ -4,8 +4,9 @@
 .trial-modal-badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; background: var(--blue, #2563eb); color: #fff; font-size: 12px; font-weight: 600; }
 .trial-modal h2 { margin: 16px 0 8px; font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; text-wrap: balance; }
 .trial-modal p { margin: 0; color: var(--muted, #646660); font-size: 14px; line-height: 1.6; }
-.trial-modal ul { display: grid; gap: 9px; margin: 18px 0 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.45; }
-.trial-modal li { display: flex; align-items: flex-start; gap: 9px; }
-.trial-modal li svg { flex: none; margin-top: 2px; color: var(--blue, #2563eb); }
+.trial-handoff .full-button { margin-top: 22px; }
+.trial-modal ul, .trial-handoff ul { text-align: start; display: grid; gap: 9px; margin: 18px 0 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.45; }
+.trial-modal li, .trial-handoff li { display: flex; align-items: flex-start; gap: 9px; }
+.trial-modal li svg, .trial-handoff li svg { flex: none; margin-top: 2px; color: var(--blue, #2563eb); }
 .trial-modal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 24px; }
 .trial-modal-link { color: var(--muted, #646660); font-size: 13px; text-decoration: underline; }
