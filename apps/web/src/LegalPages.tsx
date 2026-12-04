@@ -10,6 +10,7 @@ function LegalShell({ kicker, title, updated, children }: { kicker: string; titl
         <span className="section-kicker">{kicker}</span>
         <h1>{title}</h1>
         <p className="legal-updated">Last updated: {updated}</p>
+        {kicker === 'LEGAL' && <p className="legal-updated">This document is written in English. The English version is the authoritative one.</p>}
       </header>
       <article className="legal-body">{children}</article>
     </main>

@@ -187,7 +187,7 @@
   background: var(--sheet);
   box-shadow: none;
 }
-.lp-stats > div { border-right: 1px solid var(--line); background: transparent; color: var(--ink); justify-items: start; }
+.lp-stats > div { border-inline-end: 1px solid var(--line); background: transparent; color: var(--ink); justify-items: start; }
 .lp-stats strong {
   padding: 0 4px;
   background: linear-gradient(var(--yellow), var(--yellow)) left 86% / 100% 34% no-repeat;

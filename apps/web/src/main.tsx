@@ -1,5 +1,6 @@
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { initAnalytics } from './analytics';
+import { loadDictionary, localeInfo, setLocale, splitLocale } from './i18n';
 import { initSentry, SentryErrorBoundary } from './sentry';
 import { App } from './site';
 import './site.css';
@@ -8,6 +9,12 @@ import './theme.css';
 
 initSentry();
 initAnalytics();
+
+// Before the first render, so the page hydrates in the language it was built in.
+const { locale } = splitLocale(window.location.pathname);
+setLocale(locale);
+document.documentElement.lang = localeInfo(locale).lang;
+document.documentElement.dir = localeInfo(locale).dir;
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Noetix web root is missing.');
@@ -38,5 +45,8 @@ window.addEventListener('vite:preloadError', (event) => {
 });
 
 // Public pages arrive prerendered; private pages and the dev server start empty.
-if (root.firstElementChild) hydrateRoot(root, app);
-else createRoot(root).render(app);
+// The words come first; a prerendered page stays readable while they load.
+void loadDictionary(locale).catch(() => undefined).then(() => {
+  if (root.firstElementChild) hydrateRoot(root, app);
+  else createRoot(root).render(app);
+});

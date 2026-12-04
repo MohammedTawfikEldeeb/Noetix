@@ -15,7 +15,7 @@
      the price/tagline/CTA block above still lines up because those keep their min-heights. */
   align-items: start;
   margin-top: 34px;
-  text-align: left;
+  text-align: start;
 }
 
 .plan-card {
@@ -92,7 +92,8 @@
 .plan-price { display: flex; align-items: baseline; gap: 4px; margin: 2px 0 2px; }
 .plan-price strong { font-size: 46px; line-height: 1; font-weight: 650; letter-spacing: -0.05em; }
 .plan-currency { align-self: flex-start; margin-top: 7px; color: var(--muted); font-size: 20px; font-weight: 550; }
-.plan-period { margin-left: 2px; color: var(--quiet); font-size: 12.5px; }
+.cmp-period { white-space: nowrap; }
+.plan-period { white-space: nowrap; margin-inline-start: 2px; color: var(--quiet); font-size: 12.5px; }
 
 .plan-cta {
   display: inline-flex;
@@ -155,7 +156,7 @@ a.plan-cta.is-outline:hover { border-color: #b8c4e6; background: #f7f9ff; }
 /* Comparison table */
 .plan-compare { min-width: 720px; }
 .plan-compare thead th { text-align: center; font-size: 13px; }
-.plan-compare thead th:first-child { text-align: left; }
+.plan-compare thead th:first-child { text-align: start; }
 .plan-compare td { text-align: center; font-weight: 550; color: var(--ink); }
 .plan-compare th small { display: block; margin-top: 2px; color: var(--quiet); font-size: 10.5px; font-weight: 450; }
 .plan-compare .is-featured { background: #f4f7ff; }

@@ -2,6 +2,8 @@
  * Search metadata for every page. The app applies it on navigation, and the build writes it into
  * each prerendered page and into sitemap.xml, so a public page is added here and nowhere else.
  */
+import { DICTIONARIES, LOCALES, TRANSLATED_PATHS, localePath, splitLocale, type Locale } from './i18n';
+
 export const SITE_URL = 'https://noetixhub.com';
 
 export interface PublicPage {
@@ -15,6 +17,8 @@ export interface PageMeta {
   description: string;
   /** Absolute address for search engines. Null on pages that must stay out of search. */
   canonical: string | null;
+  /** The same page in each language, for hreflang. Empty on pages in English only. */
+  alternates: { hreflang: string; href: string }[];
 }
 
 export const PUBLIC_PAGES: PublicPage[] = [
@@ -81,12 +85,28 @@ export function isPrivatePath(path: string): boolean {
   return ['/login', '/library', '/account'].some((base) => normalized === base || normalized.startsWith(`${base}/`));
 }
 
-export function pageMeta(path: string): PageMeta {
-  const normalized = normalizePath(path);
+const absolute = (path: string, locale: Locale) => `${SITE_URL}${localePath(path, locale)}`;
+
+function alternatesOf(path: string): PageMeta['alternates'] {
+  if (!TRANSLATED_PATHS.includes(path)) return [];
+  return [...LOCALES.map(({ code, lang }) => ({ hreflang: lang, href: absolute(path, code) })), { hreflang: 'x-default', href: absolute(path, 'en') }];
+}
+
+/** Every prerendered address: each public page, then the translated ones. */
+export const PAGE_ADDRESSES: string[] = [
+  ...PUBLIC_PAGES.map((page) => page.path),
+  ...LOCALES.filter(({ code }) => code !== 'en').flatMap(({ code }) => TRANSLATED_PATHS.map((path) => localePath(path, code))),
+];
+
+export function pageMeta(address: string): PageMeta {
+  const { locale, path: normalized } = splitLocale(normalizePath(address));
   const page = PUBLIC_PAGES.find((entry) => entry.path === normalized);
-  if (page) return { title: page.title, description: page.description, canonical: `${SITE_URL}${page.path}` };
+  if (page) {
+    const say = (text: string) => (locale === 'en' ? text : DICTIONARIES[locale]?.[text] ?? text);
+    return { title: say(page.title), description: say(page.description), canonical: absolute(page.path, locale), alternates: alternatesOf(page.path) };
+  }
   const description = PUBLIC_PAGES[0]!.description;
-  return { title: isPrivatePath(normalized) ? 'Noetix' : 'Page not found — Noetix', description, canonical: null };
+  return { title: isPrivatePath(normalized) ? 'Noetix' : 'Page not found — Noetix', description, canonical: null, alternates: [] };
 }
 
 /** The tags that differ between pages, as [attribute, name, content]. */
@@ -111,6 +131,7 @@ export function renderHead(meta: PageMeta): string {
     `<title>${escapeHtml(meta.title)}</title>`,
     ...metaTags(meta).map(([attribute, name, content]) => `<meta ${attribute}="${name}" content="${escapeHtml(content)}" />`),
     ...(meta.canonical ? [`<link rel="canonical" href="${meta.canonical}" />`] : []),
+    ...meta.alternates.map((alternate) => `<link rel="alternate" hreflang="${alternate.hreflang}" href="${alternate.href}" />`),
   ].join('\n    ');
 }
 
@@ -127,6 +148,14 @@ export function applyPageMeta(path: string): void {
     }
     tag.setAttribute('content', content);
   }
+  document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((tag) => tag.remove());
+  for (const alternate of meta.alternates) {
+    const tag = document.createElement('link');
+    tag.rel = 'alternate';
+    tag.hreflang = alternate.hreflang;
+    tag.href = alternate.href;
+    document.head.append(tag);
+  }
   let link = document.querySelector('link[rel="canonical"]');
   if (!meta.canonical) { link?.remove(); return; }
   if (!link) {
@@ -138,6 +167,6 @@ export function applyPageMeta(path: string): void {
 }
 
 export function renderSitemap(): string {
-  const urls = PUBLIC_PAGES.map((page) => `  <url><loc>${SITE_URL}${page.path}</loc></url>`).join('\n');
+  const urls = PAGE_ADDRESSES.map((address) => `  <url><loc>${SITE_URL}${address}</loc></url>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }

@@ -1,12 +1,13 @@
 import wordmark from '../../../assets/fullword_notix_withoutbackground.png';
 import appIcon from '../../../assets/n_icon_withoutbackground.png';
 import { FEATURES } from './landing/features';
+import { localePath, t } from './i18n';
 
 export const extensionId = import.meta.env.VITE_CHROME_EXTENSION_ID as string | undefined;
 export const storeUrl = import.meta.env.VITE_CHROME_WEB_STORE_URL as string | undefined;
 
 export function Brand({ compact = false }: { compact?: boolean }) {
-  return <a className={`brand${compact ? ' brand-compact' : ''}`} href="/" aria-label="Noetix home"><img src={compact ? appIcon : wordmark} alt="Noetix"/></a>;
+  return <a className={`brand${compact ? ' brand-compact' : ''}`} href={localePath('/')} aria-label={t('Noetix home')}><img src={compact ? appIcon : wordmark} alt="Noetix"/></a>;
 }
 
 export function YouTubeIcon({ size = 18 }: { size?: number }) {
@@ -32,12 +33,12 @@ export function ChromeIcon({ size = 18 }: { size?: number }) {
 
 export function SiteFooter() {
   return <footer className="site-footer"><div className="wrap footer-content">
-    <div className="footer-brand"><Brand/><span>Understand More. Remember Better.</span></div>
-    <nav className="footer-links" aria-label="Footer">
-      <a href="/#how-it-works">How it works</a>{FEATURES.map((feature) => <a key={feature.id} href={feature.path}>{feature.name}</a>)}<a href="/pricing">Pricing</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refund">Refund policy</a><a href="/contact">Contact</a>
+    <div className="footer-brand"><Brand/><span>{t('Understand More. Remember Better.')}</span></div>
+    <nav className="footer-links" aria-label={t('Footer')}>
+      <a href={localePath('/#how-it-works')}>{t('How it works')}</a>{FEATURES.map((feature) => <a key={feature.id} href={localePath(feature.path)}>{t(feature.name)}</a>)}<a href={localePath('/pricing')}>{t('Pricing')}</a><a href="/terms">{t('Terms')}</a><a href="/privacy">{t('Privacy')}</a><a href="/refund">{t('Refund policy')}</a><a href="/contact">{t('Contact')}</a>
     </nav>
-    <nav className="footer-social" aria-label="Social media">
-      {SOCIAL_LINKS.map((s) => <a key={s.name} href={s.href} target="_blank" rel="noopener noreferrer" aria-label={`Noetix on ${s.name}`} title={s.name}>
+    <nav className="footer-social" aria-label={t('Social media')}>
+      {SOCIAL_LINKS.map((s) => <a key={s.name} href={s.href} target="_blank" rel="noopener noreferrer" aria-label={t('Noetix on {name}', { name: s.name })} title={s.name}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d={s.path}/></svg>
       </a>)}
     </nav>

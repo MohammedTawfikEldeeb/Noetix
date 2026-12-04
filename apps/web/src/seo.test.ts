@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FEATURES } from './landing/features';
-import { PUBLIC_PAGES, isPrivatePath, pageMeta, renderHead, renderSitemap } from './seo';
+import { PAGE_ADDRESSES, PUBLIC_PAGES, isPrivatePath, pageMeta, renderHead, renderSitemap } from './seo';
 
 describe('page metadata', () => {
   it('gives every public page its own title, description and canonical address', () => {
@@ -32,8 +32,9 @@ describe('page metadata', () => {
     expect(renderHead(pageMeta('/'))).toContain('Summarizer &amp; Notes');
   });
 
-  it('lists exactly the public pages in the sitemap', () => {
+  it('lists exactly the public pages in every language in the sitemap', () => {
     const listed = [...renderSitemap().matchAll(/<loc>(.+?)<\/loc>/g)].map((match) => match[1]);
-    expect(listed).toEqual(PUBLIC_PAGES.map((page) => pageMeta(page.path).canonical));
+    expect(listed).toEqual(PAGE_ADDRESSES.map((address) => pageMeta(address).canonical));
+    expect(PAGE_ADDRESSES).toContain('/ar/pricing');
   });
 });

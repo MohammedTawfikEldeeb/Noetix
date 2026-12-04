@@ -1,7 +1,7 @@
 // Runs after both Vite builds. Writes dist/<page>.html for every public page, 404.html,
 // app-shell.html (the empty start of private pages, see public/_redirects) and sitemap.xml.
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { PUBLIC_PAGES, renderPage, renderShellHead, renderSitemap } from '../dist-ssr/entry-server.js';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { PAGE_ADDRESSES, renderPage, renderShellHead, renderSitemap } from '../dist-ssr/entry-server.js';
 
 const dist = new URL('../dist/', import.meta.url);
 const HEAD = '<!--seo-head-->';
@@ -21,11 +21,12 @@ const check = (file, html, expected) => {
   for (const text of expected) if (!html.includes(text)) throw new Error(`${file} is missing ${text}`);
 };
 
-for (const { path } of PUBLIC_PAGES) {
+for (const path of PAGE_ADDRESSES) {
   const file = path === '/' ? 'index.html' : `${path.slice(1)}.html`;
-  const { head, body } = renderPage(path);
-  const html = fill(head, body);
-  check(file, html, [`<link rel="canonical" href="https://noetixhub.com${path}" />`, 'content="index, follow"']);
+  const { head, body, lang, dir } = renderPage(path);
+  const html = fill(head, body).replace('<html lang="en"', `<html lang="${lang}" dir="${dir}"`);
+  check(file, html, [`<html lang="${lang}" dir="${dir}"`, `<link rel="canonical" href="https://noetixhub.com${path}" />`, 'content="index, follow"']);
+  mkdirSync(new URL('./', new URL(file, dist)), { recursive: true });
   writeFileSync(new URL(file, dist), html);
 }
 
@@ -37,6 +38,6 @@ writeFileSync(new URL('app-shell.html', dist), fill(renderShellHead(), ''));
 writeFileSync(new URL('sitemap.xml', dist), renderSitemap());
 rmSync(new URL('../dist-ssr/', import.meta.url), { recursive: true, force: true });
 
-console.log(`Prerendered ${PUBLIC_PAGES.length} pages, 404.html, app-shell.html and sitemap.xml.`);
+console.log(`Prerendered ${PAGE_ADDRESSES.length} pages, 404.html, app-shell.html and sitemap.xml.`);
 // The Supabase client keeps a timer running, which would hold the build open.
 process.exit(0);

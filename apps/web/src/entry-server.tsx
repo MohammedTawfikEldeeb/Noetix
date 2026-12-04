@@ -1,10 +1,12 @@
 /** Build-time only: turns each public page into HTML. Used by scripts/prerender.mjs. */
 import { renderToString } from 'react-dom/server';
-import { PUBLIC_PAGES, SITE_URL, pageMeta, renderHead, renderSitemap } from './seo';
+import './i18n/all';
+import { localeInfo, setLocale, splitLocale } from './i18n';
+import { PAGE_ADDRESSES, SITE_URL, pageMeta, renderHead, renderSitemap } from './seo';
 import { SOCIAL_LINKS, storeUrl } from './shared';
 import { App } from './site';
 
-export { PUBLIC_PAGES, renderSitemap };
+export { PAGE_ADDRESSES, renderSitemap };
 
 function structuredData(): string {
   const graph = [
@@ -33,11 +35,16 @@ function structuredData(): string {
   return `<script type="application/ld+json">${json}</script>`;
 }
 
-export function renderPage(path: string): { head: string; body: string } {
-  const head = renderHead(pageMeta(path));
+export function renderPage(address: string): { head: string; body: string; lang: string; dir: string } {
+  const { locale, path } = splitLocale(address);
+  setLocale(locale);
+  const head = renderHead(pageMeta(address));
+  const { lang, dir } = localeInfo(locale);
   return {
-    head: path === '/' ? `${head}\n    ${structuredData()}` : head,
+    head: address === '/' ? `${head}\n    ${structuredData()}` : head,
     body: renderToString(<App initialPath={path} />),
+    lang,
+    dir,
   };
 }
 

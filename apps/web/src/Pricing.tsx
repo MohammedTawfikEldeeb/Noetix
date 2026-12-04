@@ -3,6 +3,8 @@ import { ArrowRight, Check, Crown, Loader2, Minus, RefreshCw, Rocket, Sparkles, 
 import { getApiBase } from './api-base';
 import type { CheckoutState } from './checkout';
 import { priceParts, priceText, useCurrency, type Currency } from './currency';
+import { formatNumber, t } from './i18n';
+import { planText } from './i18n/plan-text';
 import './pricing.css';
 
 /** One metered feature on a plan, with the wording the backend chose for its cap. */
@@ -91,23 +93,23 @@ function features(plan: PlanCardData): FeatureItem[] {
     // A row the plan does not include needs no number: the ✗ beside it already says so.
     node: row.included ? (
       <>
-        <strong>{row.text}</strong> {row.noun}
-        {row.models_text && <em className="plan-models">{row.models_text}</em>}
+        <strong>{planText(row.text)}</strong> {t(row.noun)}
+        {row.models_text && <em className="plan-models">{planText(row.models_text)}</em>}
       </>
     ) : (
-      <>{row.label}</>
+      <>{t(row.label)}</>
     ),
     off: !row.included,
   }));
   for (const feature of plan.features) {
-    items.push({ node: <>{feature.label}</>, off: !feature.included });
+    items.push({ node: <>{t(feature.label)}</>, off: !feature.included });
   }
   return items;
 }
 
 function PlanSkeleton() {
   return (
-    <div className="plan-grid" aria-busy="true" aria-label="Loading plans">
+    <div className="plan-grid" aria-busy="true" aria-label={t('Loading plans')}>
       {[0, 1, 2, 3].map((i) => <div key={i} className="plan-card plan-skeleton"><i /><i /><i /><i /><i /></div>)}
     </div>
   );
@@ -130,7 +132,7 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
 }) {
   const { plans, failed, egpMode } = usePlans();
   const currency = useCurrency();
-  if (failed) return <p className="plan-error" role="alert">We couldn’t load the plans just now. Please refresh in a moment.</p>;
+  if (failed) return <p className="plan-error" role="alert">{t('We couldn’t load the plans just now. Please refresh in a moment.')}</p>;
   if (!plans) return <PlanSkeleton />;
   const currentIndex = plans.findIndex((plan) => plan.id === currentPlanId);
   const fairUse = plans.find((plan) => plan.fair_use_daily_ai_actions)?.fair_use_daily_ai_actions ?? null;
@@ -142,14 +144,14 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
     const pending = checkout?.pendingPlanId === plan.id;
     return (
       <button type="button" className={`plan-cta ${tone}${pending ? ' is-loading' : ''}`} disabled={Boolean(checkout?.pendingPlanId)} aria-busy={pending} onClick={() => checkout?.start(plan.id)}>
-        {pending ? <><Loader2 size={14} className="spin" /> Opening checkout…</> : label}
+        {pending ? <><Loader2 size={14} className="spin" /> {t('Opening checkout…')}</> : label}
       </button>
     );
   };
   return (
     <>
       {!signedIn && (
-        <p className="plan-trial-note"><Sparkles size={14} /><span>Every new account starts with <b>7 days of Pro, free</b>. No card needed.</span></p>
+        <p className="plan-trial-note"><Sparkles size={14} /><span>{t('Every new account starts with')} <b>{t('a free 7-day Pro trial')}</b>{t(', with smaller limits than Pro. No card needed.')}</span></p>
       )}
       <div className="plan-grid">
         {plans.map((plan, index) => {
@@ -159,46 +161,46 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
           const featured = plan.badge === 'Most popular';
           const shown = priceParts(plan, currency);
           const tone = featured ? 'is-primary' : 'is-outline';
-          const verb = currentIndex >= 0 && index < currentIndex ? 'Switch to' : 'Upgrade to';
+          const verb = currentIndex >= 0 && index < currentIndex ? 'Switch to {name}' : 'Upgrade to {name}';
           let cta;
           if (current && !free && !billingHref) {
-            cta = checkoutButton(plan, 'is-outline', <><RefreshCw size={14} /> Renew now</>);
+            cta = checkoutButton(plan, 'is-outline', <><RefreshCw size={14} /> {t('Renew now')}</>);
           } else if (current) {
-            cta = <span className="plan-cta is-disabled"><Check size={14} /> Your current plan</span>;
+            cta = <span className="plan-cta is-disabled"><Check size={14} /> {t('Your current plan')}</span>;
           } else if (free && currentPlanId === 'trial') {
             // The trial ends on its own; there is nothing to switch.
-            cta = <span className="plan-cta is-disabled">Yours when the trial ends</span>;
+            cta = <span className="plan-cta is-disabled">{t('Yours when the trial ends')}</span>;
           } else if (free) {
             cta = (
               <a className="plan-cta is-outline" href={storeUrl || (signedIn ? '/account/billing' : '/login')}>
-                {signedIn ? 'Switch to Free' : 'Get started free'} <ArrowRight size={14} />
+                {signedIn ? t('Switch to Free') : t('Get started free')} <ArrowRight size={14} />
               </a>
             );
           } else if (!signedIn && plan.id === TRIAL_OF) {
             // Signing up starts the Pro trial on its own, so the way in is the sign-in page.
-            cta = <a className={`plan-cta ${tone}`} href="/login?next=%2Fpricing">Try {plan.name} free for 7 days <ArrowRight size={14} /></a>;
+            cta = <a className={`plan-cta ${tone}`} href="/login?next=%2Fpricing">{t('Try {name} free for 7 days', { name: plan.name })} <ArrowRight size={14} /></a>;
           } else if (!signedIn) {
-            cta = <a className={`plan-cta ${tone}`} href="/login?next=%2Fpricing">Sign in to get {plan.name} <ArrowRight size={14} /></a>;
+            cta = <a className={`plan-cta ${tone}`} href="/login?next=%2Fpricing">{t('Sign in to get {name}', { name: plan.name })} <ArrowRight size={14} /></a>;
           } else if (billingHref) {
-            cta = <a className={`plan-cta ${tone}`} href={billingHref(plan.id)}>Choose {plan.name} <ArrowRight size={14} /></a>;
+            cta = <a className={`plan-cta ${tone}`} href={billingHref(plan.id)}>{t('Choose {name}', { name: plan.name })} <ArrowRight size={14} /></a>;
           } else if (change && price(plan) < currentPrice) {
             cta = change.url
-              ? <a className={`plan-cta ${tone}`} href={change.url} target="_blank" rel="noreferrer">Switch in your subscription <ArrowRight size={14} /></a>
-              : <span className={`plan-cta ${tone} is-disabled`} aria-disabled="true">Cancel first to switch</span>;
+              ? <a className={`plan-cta ${tone}`} href={change.url} target="_blank" rel="noreferrer">{t('Switch in your subscription')} <ArrowRight size={14} /></a>
+              : <span className={`plan-cta ${tone} is-disabled`} aria-disabled="true">{t('Cancel first to switch')}</span>;
           } else {
-            cta = checkoutButton(plan, tone, <>{verb} {plan.name} <ArrowRight size={14} /></>);
+            cta = checkoutButton(plan, tone, <>{t(verb, { name: plan.name })} <ArrowRight size={14} /></>);
           }
           return (
             <article key={plan.id} className={`plan-card${featured ? ' is-featured' : ''}${current ? ' is-current' : ''}${chosenPlanId === plan.id && !current ? ' is-chosen' : ''}`}>
-              {plan.badge && <span className="plan-ribbon">{featured && <Sparkles size={11} />} {plan.badge}</span>}
+              {plan.badge && <span className="plan-ribbon">{featured && <Sparkles size={11} />} {t(plan.badge)}</span>}
               <div className="plan-top">
                 <span className="plan-icon"><Icon size={17} /></span>
                 <h3>{plan.name}</h3>
               </div>
-              <p className="plan-tagline">{plan.description}</p>
+              <p className="plan-tagline">{plan.description && t(plan.description)}</p>
               <div className="plan-price">
                 <span className="plan-currency">{shown.symbol}</span><strong>{free ? '0' : shown.amount}</strong>
-                <span className="plan-period">{free ? 'forever' : isLocalPass ? '/ 30 days' : '/ month'}</span>
+                <span className="plan-period">{free ? t('forever') : isLocalPass ? t('/ 30 days') : t('/ month')}</span>
               </div>
               {cta}
               <ul className="plan-features">
@@ -211,25 +213,14 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
       {checkout?.error && <p className="plan-error" role="alert">{checkout.error}</p>}
       {showRenewNote(showRenewFootnote, Boolean(change), isLocalPass)}
       <p className="plan-footnote">
-        {isLocalPass ? (
-          <>
-            {CREDITS_NOTE} Monthly allowances run with your 30-day period; daily ones reset at midnight UTC.
-            {fairUse ? <> On every plan, summaries, chat messages and AI note drafts together also have a fair-use ceiling of {fairUse.toLocaleString()} a day.</> : null}
-            {' '}Prices are in Egyptian pounds (EGP). Pay with Visa, Mastercard, Meeza, or mobile wallets (Vodafone Cash, Orange Cash, Etisalat Cash, WE Pay). Plans last 30 days with no auto-renewal.
-          </>
-        ) : isEgp ? (
-          <>
-            {CREDITS_NOTE} Monthly allowances run with your billing period and reset when it renews; daily ones reset at midnight UTC.
-            {fairUse ? <> On every plan, summaries, chat messages and AI note drafts together also have a fair-use ceiling of {fairUse.toLocaleString()} a day.</> : null}
-            {' '}Pay with a Visa or Mastercard enabled for online payments, Apple Pay or Google Pay.
-          </>
-        ) : (
-          <>
-            {CREDITS_NOTE} Monthly allowances run with your billing period and reset when it renews; daily ones reset at midnight UTC.
-            {fairUse ? <> On every plan, summaries, chat messages and AI note drafts together also have a fair-use ceiling of {fairUse.toLocaleString()} a day.</> : null}
-            {' '}Prices are in US dollars (USD). Pay with Visa, Mastercard, Apple Pay or Google Pay.
-          </>
-        )}
+        {t(CREDITS_NOTE)}{' '}
+        {isLocalPass ? t('Monthly allowances run with your 30-day period; daily ones reset at midnight UTC.') : t('Monthly allowances run with your billing period and reset when it renews; daily ones reset at midnight UTC.')}
+        {fairUse ? <> {t('On every plan, summaries, chat messages and AI note drafts together also have a fair-use ceiling of {n} a day.', { n: formatNumber(fairUse) })}</> : null}
+        {' '}{isLocalPass
+          ? t('Prices are in Egyptian pounds (EGP). Pay with Visa, Mastercard, Meeza, or mobile wallets (Vodafone Cash, Orange Cash, Etisalat Cash, WE Pay). Plans last 30 days with no auto-renewal.')
+          : isEgp
+            ? t('Pay with a Visa or Mastercard enabled for online payments, Apple Pay or Google Pay.')
+            : t('Prices are in US dollars (USD). Pay with Visa, Mastercard, Apple Pay or Google Pay.')}
       </p>
     </>
   );
@@ -240,14 +231,13 @@ function showRenewNote(show: boolean, hasAutoRenewChange: boolean, isEgp: boolea
   if (isEgp && !hasAutoRenewChange) {
     return (
       <p className="plan-footnote">
-        Ran out early? Renew now or upgrade: a new 30-day period starts today with every allowance reset. Days left on the current period are not carried over.
+        {t('Ran out early? Renew now or upgrade: a new 30-day period starts today with every allowance reset. Days left on the current period are not carried over.')}
       </p>
     );
   }
   return (
     <p className="plan-footnote">
-      Ran out early? Renew now or upgrade: a new billing period starts today with every allowance reset, and your current
-      subscription is cancelled automatically, so you are never charged twice. Days left on the current period are not carried over.
+      {t('Ran out early? Renew now or upgrade: a new billing period starts today with every allowance reset, and your current subscription is cancelled automatically, so you are never charged twice. Days left on the current period are not carried over.')}
     </p>
   );
 }
@@ -268,24 +258,24 @@ function comparisonRows(plans: PlanCardData[], isLocalPass: boolean): Row[] {
   if (!first) return [];
   const quotaRows: Row[] = first.quotas.map((template) => ({
     key: `quota:${template.key}`,
-    label: template.label,
+    label: t(template.label),
     // Only the credit pool needs a hint: it is the one row that is not a plain count.
-    hint: template.key === 'premium_credits' ? 'One use costs 1–20 credits, by model' : undefined,
+    hint: template.key === 'premium_credits' ? t('One use costs 1–20 credits, by model') : undefined,
     cell: (p) => {
       const row = quota(p, template.key);
       if (!row) return <Minus size={14} className="cmp-none" />;
-      return row.included ? row.text : <Minus size={14} className="cmp-none" />;
+      return row.included ? planText(row.text) : <Minus size={14} className="cmp-none" />;
     },
   }));
   const featureRows: Row[] = first.features.map((template) => ({
     key: `feature:${template.key}`,
-    label: template.label,
+    label: t(template.label),
     cell: (p) => yesNo(p.features.some((f) => f.key === template.key && f.included)),
   }));
   // Suffixed, because the quota rows above already use "Advanced models" for the allowance.
   const tierRows: Row[] = first.models.tiers.map((template) => ({
     key: `tier:${template.tier}`,
-    label: `${template.label} to choose from`,
+    label: t('{label} to choose from', { label: t(template.label) }),
     cell: (p) => {
       const tier = p.models.tiers.find((t) => t.tier === template.tier);
       if (!tier?.count) return <Minus size={14} className="cmp-none" />;
@@ -293,11 +283,11 @@ function comparisonRows(plans: PlanCardData[], isLocalPass: boolean): Row[] {
     },
   }));
   return [
-    { key: 'price', label: 'Price', cell: (p, currency) => (price(p) === 0 ? 'Free' : `${priceText(p, currency)} ${isLocalPass ? '/ 30 days' : '/ month'}`) },
+    { key: 'price', label: t('Price'), cell: (p, currency) => (price(p) === 0 ? t('Free') : <><bdi dir="ltr">{priceText(p, currency)}</bdi> <span className="cmp-period">{isLocalPass ? t('/ 30 days') : t('/ month')}</span></>) },
     ...quotaRows,
     ...tierRows,
     ...featureRows,
-    { key: 'default-model', label: 'Default model', cell: (p) => p.default_model?.display_name ?? '—' },
+    { key: 'default-model', label: t('Default model'), cell: (p) => p.default_model?.display_name ?? '—' },
   ];
 }
 
@@ -311,7 +301,7 @@ export function PlanComparison() {
       <table className="comparison-table plan-compare">
         <thead>
           <tr>
-            <th>Compare plans</th>
+            <th>{t('Compare plans')}</th>
             {plans.map((plan) => <th key={plan.id} className={plan.badge === 'Most popular' ? 'is-featured' : ''}>{plan.name}</th>)}
           </tr>
         </thead>

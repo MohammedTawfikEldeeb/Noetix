@@ -6,6 +6,7 @@ import {
   Volume2, X,
 } from 'lucide-react';
 import { YouTubeIcon } from '../shared';
+import { localePath, t } from '../i18n';
 import wordmark from '../../../../assets/fullword_notix_withoutbackground.png';
 import appIcon from '../../../../assets/n_icon_withoutbackground.png';
 
@@ -61,7 +62,7 @@ function Empty({ icon, text }: { icon: ReactNode; text: string }) {
 interface HL { id: number; text: string; color: Color }
 interface Note { id: number; text: string; time?: string }
 
-const SENTENCE = 'Most tools decide when to shrink the history, often once it reaches about 75% of the limit.';
+export const SENTENCE = 'Most tools decide when to shrink the history, often once it reaches about 75% of the limit.';
 
 export function WebDemo() {
   const [tab, setTab] = useState('summary');
@@ -71,37 +72,37 @@ export function WebDemo() {
   const [asked, setAsked] = useState(false);
   const [quick, setQuick] = useState(false);
 
-  const hlList: HL[] = marked ? [{ id: 1, text: SENTENCE, color: marked }] : [];
+  const hlList: HL[] = marked ? [{ id: 1, text: t(SENTENCE), color: marked }] : [];
   const mark = (c: Color) => { setColor(c); setMarked(c); setTab('highlights'); };
 
-  return <div className="mk-demo">
+  return <div className="mk-demo" dir="ltr">
     <div className="mk-browser">
       <div className="mk-browser-bar"><i/><i/><i/><span>learn.example.com/how-agents-remember</span></div>
       <article className="mk-article">
         <small>LEARN.EXAMPLE.COM</small>
-        <h3>How AI agents remember long conversations</h3>
-        <p>Every language model reads through a fixed-size context window. Once a conversation grows past it, something has to give.</p>
-        <h5>When does compaction happen?</h5>
+        <h3>{t('How AI agents remember long conversations')}</h3>
+        <p>{t('Every language model reads through a fixed-size context window. Once a conversation grows past it, something has to give.')}</p>
+        <h5>{t('When does compaction happen?')}</h5>
         <div className="mk-sel-wrap">
           <div className="mk-toolbar" role="toolbar" aria-label="Selection toolbar (demo)">
             <button type="button" className="mk-tb-main" onClick={() => mark(color)}><Sparkles size={12}/> Highlight</button>
             <span className="mk-dots">{COLORS.map((c) => <button key={c} type="button" aria-label={`Highlight ${c}`} className={`mk-dot ${c}${color === c ? ' on' : ''}`} onClick={() => mark(c)}/>)}</span>
             <button type="button" onClick={() => { setQuick(true); setTab('summary'); }}><Sparkles size={12}/> Summarize</button>
-            <button type="button" onClick={() => { setNotes([{ id: 1, text: 'Compaction usually starts around 75% of the window.' }]); setTab('notes'); }}><FileText size={12}/> Note</button>
+            <button type="button" onClick={() => { setNotes([{ id: 1, text: t('Compaction usually starts around 75% of the window.') }]); setTab('notes'); }}><FileText size={12}/> Note</button>
             <button type="button" onClick={() => { setAsked(true); setTab('chat'); }}><MessageCircle size={12}/> Ask</button>
           </div>
-          <p className="mk-sel-p"><span className={marked ? `mk-hl ${marked}` : 'mk-selected'}>{SENTENCE}</span> The shrinking step itself is usually handled by the model.</p>
+          <p className="mk-sel-p"><span className={marked ? `mk-hl ${marked}` : 'mk-selected'}>{t(SENTENCE)}</span> {t('The shrinking step itself is usually handled by the model.')}</p>
         </div>
-        <p className="mk-dim">Some systems keep a running notebook of key facts instead, which saves cost and time.</p>
+        <p className="mk-dim">{t('Some systems keep a running notebook of key facts instead, which saves cost and time.')}</p>
       </article>
-      <div className="mk-hint"><span className="mk-pulse"/> Try it: click a color, Summarize, Note or Ask</div>
+      <div className="mk-hint"><span className="mk-pulse"/> {t('Try it: click a color, Summarize, Note or Ask')}</div>
     </div>
 
     <Panel tab={tab} onTab={setTab} tabs={[{ id: 'summary', label: 'Summary' }, { id: 'highlights', label: 'Highlights' }, { id: 'notes', label: 'Notes' }, { id: 'chat', label: 'Chat' }]}>
       {tab === 'summary' && <SummaryBlock badge="Page brief" minutes={2}
-        extra={quick && <div className="mk-card mk-quote"><span className="mk-eyebrow">SELECTION SUMMARY</span><p className="mk-p">Tools usually compact history when it hits roughly three quarters of the model’s limit.</p></div>}
-        overview="The article explains how agents shrink a growing conversation so it fits the model’s token limit: when it triggers, common strategies, and how to limit information loss."
-        takeaways={['Compaction is inevitable – long chats must be reduced to fit the window.', 'Triggers vary – often a threshold such as 75% of the limit.', 'Summarizing is the default – the model writes a shorter version of the session.']}/>}
+        extra={quick && <div className="mk-card mk-quote"><span className="mk-eyebrow">SELECTION SUMMARY</span><p className="mk-p">{t('Tools usually compact history when it hits roughly three quarters of the model’s limit.')}</p></div>}
+        overview={t('The article explains how agents shrink a growing conversation so it fits the model’s token limit: when it triggers, common strategies, and how to limit information loss.')}
+        takeaways={[t('Compaction is inevitable – long chats must be reduced to fit the window.'), t('Triggers vary – often a threshold such as 75% of the limit.'), t('Summarizing is the default – the model writes a shorter version of the session.')]}/>}
       {tab === 'highlights' && <div className="mk-stack"><h4 className="mk-mark">Highlights {hlList.length}</h4>
         {hlList.length === 0 ? <Empty icon={<BookOpen size={20}/>} text="Select a passage on the webpage and choose a highlight color."/> :
           hlList.map((h) => <div key={h.id} className={`mk-saved ${h.color}`}><p><mark>{h.text}</mark></p><button type="button" aria-label="Remove highlight" onClick={() => setMarked(null)}><Trash2 size={13}/></button></div>)}</div>}
@@ -109,7 +110,7 @@ export function WebDemo() {
         {notes.length === 0 ? <Empty icon={<FileText size={20}/>} text="Select text on the webpage to draft an AI note, or write one manually."/> :
           notes.map((n) => <div key={n.id} className="mk-note"><span className="mk-saved-tag"><Check size={11}/> Saved automatically</span><p>{n.text}</p><div className="mk-row between"><button className="mk-ghost" type="button"><Pencil size={12}/> Edit</button><Trash2 size={13} className="mk-faint"/></div></div>)}</div>}
       {tab === 'chat' && <div className="mk-stack"><span className="mk-eyebrow">ASK ABOUT THIS PAGE</span>
-        {asked && <div className="mk-thread"><div className="mk-card mk-quote"><span className="mk-eyebrow">QUOTED PASSAGE</span><p className="mk-p">“{SENTENCE}”</p></div><Bubble who="you">Why 75% and not 100%?</Bubble><Bubble who="ai">Output tokens also count against the window, so tools keep a buffer. Compacting at about 75% leaves room for the next reply.</Bubble></div>}
+        {asked && <div className="mk-thread"><div className="mk-card mk-quote"><span className="mk-eyebrow">QUOTED PASSAGE</span><p className="mk-p">“{t(SENTENCE)}”</p></div><Bubble who="you">{t('Why 75% and not 100%?')}</Bubble><Bubble who="ai">{t('Output tokens also count against the window, so tools keep a buffer. Compacting at about 75% leaves room for the next reply.')}</Bubble></div>}
         {!asked && <Empty icon={<MessageCircle size={20}/>} text="Select a passage and press Ask, or type a question below."/>}
         <div className="mk-input"><span>Ask a question about this page…</span><Send size={14}/></div></div>}
     </Panel>
@@ -120,7 +121,7 @@ export function WebDemo() {
 /* 2. YouTube demo                                                     */
 /* ------------------------------------------------------------------ */
 
-const SEGMENTS = [
+export const SEGMENTS = [
   { t: 15, label: '00:15', text: 'Today we look at how attention lets a model decide which words matter most.' },
   { t: 135, label: '02:15', text: 'Self-attention compares every token with every other token to build context.' },
   { t: 520, label: '08:40', text: 'Each transformer block adds feed-forward layers that behave like a memory.' },
@@ -130,7 +131,7 @@ const SEGMENTS = [
 const DURATION = 1455;
 const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-const QUESTIONS = [
+export const QUESTIONS = [
   { q: 'What is self-attention?', a: 'Every token is compared with every other token so the model can weigh which words matter for the current one.', cites: ['02:15'] },
   { q: 'Why is a KV cache useful?', a: 'It stores earlier keys and values so each new token does not recompute the whole history, which lowers latency.', cites: ['16:05'] },
 ];
@@ -142,20 +143,21 @@ export function YouTubeDemo() {
   const [noteMode, setNoteMode] = useState<'ai' | 'manual'>('ai');
   const [time, setTime] = useState(0);
   const [query, setQuery] = useState('');
-  const [notes, setNotes] = useState<Note[]>([{ id: 1, time: '02:15', text: 'Main idea: self-attention compares every token with every other token. Useful detail: this is why context length is costly.' }]);
+  const [notes, setNotes] = useState<Note[]>([{ id: 1, time: '02:15', text: t('Main idea: self-attention compares every token with every other token. Useful detail: this is why context length is costly.') }]);
   const [answers, setAnswers] = useState<number[]>([]);
 
-  const shown = useMemo(() => SEGMENTS.filter((s) => s.text.toLowerCase().includes(query.trim().toLowerCase())), [query]);
+  const shown = useMemo(() => SEGMENTS.filter((s) => t(s.text).toLowerCase().includes(query.trim().toLowerCase())), [query]);
   const jump = (s: number) => setTime(s);
   const act = (id: string) => { if (id === 'note') { setNoteOpen(true); setMenu(false); return; } setTab(id); setNoteOpen(false); };
   const addNote = () => {
-    setNotes((n) => [...n, { id: n.length + 1, time: fmt(time), text: noteMode === 'ai' ? 'Main idea: a KV cache keeps earlier computation so generation stays fast. Useful detail: this trades memory for speed.' : 'My note: revisit this part before the exam.' }]);
+    setNotes((n) => [...n, { id: n.length + 1, time: fmt(time), text: noteMode === 'ai' ? t('Main idea: a KV cache keeps earlier computation so generation stays fast. Useful detail: this trades memory for speed.') : t('My note: revisit this part before the exam.') }]);
     setNoteOpen(false); setMenu(false); setTab('notes');
   };
 
-  return <div className="mk-demo mk-demo-yt">
+  return <div className="mk-demo mk-demo-yt" dir="ltr">
     <div className="mk-browser">
       <div className="mk-browser-bar"><i/><i/><i/><span>youtube.com/watch?v=3jL8z1d0XkM</span></div>
+      {/* The YouTube page itself is not translated; only what Noetix writes beside it is. */}
       <div className="mk-yt-top"><YouTubeIcon size={14}/><span className="mk-yt-search"><Search size={11}/>attention transformers lecture</span><span className="mk-yt-dots"><Ellipsis size={13}/></span><span className="mk-yt-me">M</span></div>
       <div className="mk-video" onMouseLeave={() => setMenu(false)}>
         <div className="mk-slide">
@@ -190,23 +192,23 @@ export function YouTubeDemo() {
         </div>
         <p className="mk-yt-views">142K views · 3 weeks ago · #transformers #attention #llm</p>
       </div>
-      <div className="mk-hint"><span className="mk-pulse"/> Hover the Noetix button on the video, then try Create note</div>
+      <div className="mk-hint"><span className="mk-pulse"/> {t('Hover the Noetix button on the video, then try Create note')}</div>
     </div>
 
     <Panel tab={tab} onTab={setTab} tabs={[{ id: 'summary', label: 'Summary' }, { id: 'transcript', label: 'Transcript' }, { id: 'notes', label: 'Notes' }, { id: 'chat', label: 'Chat' }]}>
       {tab === 'summary' && <SummaryBlock badge="Video brief" minutes={4}
-        overview="The talk explains how attention lets a model weigh every token against every other token, how transformer blocks stack, and why inference tricks like a KV cache matter."
-        takeaways={['Attention builds context – each token is compared with all others.', 'Blocks add memory – feed-forward layers act like associative memory.', 'Caching speeds inference – a KV cache avoids recomputing history.', 'Trade-offs are real – latency, memory and quality pull against each other.']}/>}
+        overview={t('The talk explains how attention lets a model weigh every token against every other token, how transformer blocks stack, and why inference tricks like a KV cache matter.')}
+        takeaways={[t('Attention builds context – each token is compared with all others.'), t('Blocks add memory – feed-forward layers act like associative memory.'), t('Caching speeds inference – a KV cache avoids recomputing history.'), t('Trade-offs are real – latency, memory and quality pull against each other.')]}/>}
       {tab === 'transcript' && <div className="mk-stack">
         <div className="mk-search"><Search size={14}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search transcript" aria-label="Search transcript"/></div>
         <div className="mk-row between"><span className="mk-select">All chapters ⌄</span><span className="mk-faint">{shown.length} of {SEGMENTS.length} sections</span></div>
         {shown.length === 0 && <Empty icon={<Search size={20}/>} text="No section matches your search."/>}
-        {shown.map((s) => <button type="button" key={s.t} className={`mk-seg${time >= s.t && time < s.t + 400 ? ' now' : ''}`} onClick={() => jump(s.t)}><span className="mk-time"><Play size={9} fill="currentColor"/> {s.label}</span><p>{s.text}</p></button>)}</div>}
+        {shown.map((s) => <button type="button" key={s.t} className={`mk-seg${time >= s.t && time < s.t + 400 ? ' now' : ''}`} onClick={() => jump(s.t)}><span className="mk-time"><Play size={9} fill="currentColor"/> {s.label}</span><p>{t(s.text)}</p></button>)}</div>}
       {tab === 'notes' && <div className="mk-stack"><h4 className="mk-mark">Notes {notes.length}</h4>
         {notes.map((n) => <div key={n.id} className="mk-note"><div className="mk-row between"><button type="button" className="mk-time" onClick={() => n.time && jump(Number(n.time.split(':')[0]) * 60 + Number(n.time.split(':')[1]))}><Play size={9} fill="currentColor"/> {n.time}</button><span className="mk-saved-tag"><Check size={11}/> Saved</span></div><p>{n.text}</p><div className="mk-row between"><button className="mk-ghost" type="button"><Pencil size={12}/> Edit</button><Trash2 size={13} className="mk-faint"/></div></div>)}</div>}
       {tab === 'chat' && <div className="mk-stack"><span className="mk-eyebrow">QUESTIONS FROM THIS VIDEO</span>
-        {answers.length === 0 && QUESTIONS.map((q, i) => <button key={q.q} type="button" className="mk-prompt" onClick={() => setAnswers((a) => [...a, i])}><span className="mk-prompt-i"><Sparkles size={14}/></span><span><b>{q.q}</b><small>Based on this video</small></span><ArrowUpRight size={14}/></button>)}
-        {answers.map((i) => <div key={i} className="mk-thread"><Bubble who="you">{QUESTIONS[i].q}</Bubble><Bubble who="ai">{QUESTIONS[i].a} {QUESTIONS[i].cites.map((c) => <Cite key={c} time={c} onClick={() => jump(Number(c.split(':')[0]) * 60 + Number(c.split(':')[1]))}/>)}</Bubble></div>)}
+        {answers.length === 0 && QUESTIONS.map((q, i) => <button key={q.q} type="button" className="mk-prompt" onClick={() => setAnswers((a) => [...a, i])}><span className="mk-prompt-i"><Sparkles size={14}/></span><span><b>{t(q.q)}</b><small>Based on this video</small></span><ArrowUpRight size={14}/></button>)}
+        {answers.map((i) => <div key={i} className="mk-thread"><Bubble who="you">{t(QUESTIONS[i].q)}</Bubble><Bubble who="ai">{t(QUESTIONS[i].a)} {QUESTIONS[i].cites.map((c) => <Cite key={c} time={c} onClick={() => jump(Number(c.split(':')[0]) * 60 + Number(c.split(':')[1]))}/>)}</Bubble></div>)}
         <div className="mk-input"><span>Ask a question about the video…</span><Send size={14}/></div></div>}
     </Panel>
   </div>;
@@ -229,11 +231,12 @@ const WHATS: { id: What; label: string }[] = [{ id: 'summary', label: 'Summary' 
 export function ExportDemo() {
   const [dest, setDest] = useState<Dest>('obsidian');
   const [what, setWhat] = useState<What>('all');
+  // The video's own title: the made-up YouTube page stays in English in every language.
   const name = 'The Architecture of Modern LLMs';
   const sections = what === 'all' ? ['Summary', 'Transcript', 'Notes'] : [WHATS.find((w) => w.id === what)!.label];
   const ext = dest === 'text' ? 'txt' : 'md';
 
-  return <div className="mk-export">
+  return <div className="mk-export" dir="ltr">
     <div className="mk-dialog">
       <div className="mk-dialog-head"><div><small>YOUTUBE</small><h4>Export</h4></div><X size={15}/></div>
       <span className="mk-label">Destination</span>
@@ -248,16 +251,16 @@ export function ExportDemo() {
     </div>
 
     <div className="mk-result" aria-live="polite">
-      <span className="mk-eyebrow">WHAT YOU GET</span>
+      <span className="mk-eyebrow">{t('WHAT YOU GET')}</span>
       {dest === 'obsidian' && <div className="mk-obs">
         <div className="mk-tree"><b>Noetix</b><div>▾ YouTube</div><div className="in">▾ {name}</div><div className="in2 sel">{what === 'all' ? 'Combined note' : sections[0]}</div></div>
         <div className="mk-note-doc"><h5>{name}</h5>
           <dl className="mk-props"><dt>title</dt><dd>{name}</dd><dt>tags</dt><dd><i>youtube</i><i>noetix</i></dd><dt>content_type</dt><dd>{what === 'all' ? 'all' : what}</dd><dt>source_url</dt><dd className="lnk">youtube.com/watch?v=3jL8z1d0XkM</dd></dl>
-          {sections.map((s) => <div key={s}><h6>{s}</h6><p>{s === 'Summary' ? 'The talk explains how attention lets a model weigh every token…' : s === 'Transcript' ? '[02:15] Self-attention compares every token with every other token…' : '[02:15] Main idea: self-attention builds context…'}</p></div>)}
+          {sections.map((s) => <div key={s}><h6>{s}</h6><p>{s === 'Summary' ? t('The talk explains how attention lets a model weigh every token…') : s === 'Transcript' ? `[02:15] ${t('Self-attention compares every token with every other token…')}` : `[02:15] ${t('Main idea: self-attention builds context…')}`}</p></div>)}
           <p className="mk-faint">Obsidian receives one combined note with every section.</p></div></div>}
       {dest === 'notion' && <div className="mk-notion"><h5>{name}</h5>{sections.map((s) => <div key={s} className="mk-npage"><FileText size={14}/> {s}</div>)}<p className="mk-faint">One Notion page per video, with a sub-page for each section you picked.</p></div>}
       {(dest === 'markdown' || dest === 'text') && <div className="mk-file"><div className="mk-file-name"><FileText size={13}/> {name.toLowerCase().replace(/ /g, '-')}.{ext}</div>
-        <pre>{dest === 'markdown' ? `# ${name}\n\n${sections.map((s) => `## ${s}\n${s === 'Summary' ? 'The talk explains how attention…' : s === 'Transcript' ? '[02:15] Self-attention compares…' : '[02:15] Main idea: …'}`).join('\n\n')}` : `${name.toUpperCase()}\n\n${sections.map((s) => `${s}\n${s === 'Summary' ? 'The talk explains how attention…' : s === 'Transcript' ? '[02:15] Self-attention compares…' : '[02:15] Main idea: …'}`).join('\n\n')}`}</pre></div>}
+        <pre>{dest === 'markdown' ? `# ${name}\n\n${sections.map((s) => `## ${s}\n${s === 'Summary' ? t('The talk explains how attention…') : s === 'Transcript' ? `[02:15] ${t('Self-attention compares…')}` : `[02:15] ${t('Main idea: …')}`}`).join('\n\n')}` : `${name.toUpperCase()}\n\n${sections.map((s) => `${s}\n${s === 'Summary' ? t('The talk explains how attention…') : s === 'Transcript' ? `[02:15] ${t('Self-attention compares…')}` : `[02:15] ${t('Main idea: …')}`}`).join('\n\n')}`}</pre></div>}
       <p className="mk-where">Lands in <b>Noetix › YouTube › …</b>{dest === 'markdown' || dest === 'text' ? ' as a download' : ''}</p>
     </div>
   </div>;
@@ -284,16 +287,16 @@ export function ModelDemo() {
   const [pick, setPick] = useState('sonnet');
   const [nudge, setNudge] = useState('');
   const active = MODELS.find((m) => m.id === pick)!;
-  return <div className="mk-model">
+  return <div className="mk-model" dir="ltr">
     {open && <div className="mk-pop"><div className="mk-pop-head"><b>AI model</b><span className="mk-pill pro">Pro plan</span></div>
       <div className="mk-pop-list">{MODELS.map((m) => <button key={m.id} type="button" className={`mk-opt${pick === m.id ? ' on' : ''}${m.plan ? ' locked' : ''}`}
         onClick={() => { if (m.plan) { setNudge(`${m.name} is included in the ${m.plan} plan.`); return; } setNudge(''); setPick(m.id); }}>
         <span className={`mk-prov ${m.provider ?? 'auto'}`}>{m.provider ? PROVIDER_MARK[m.provider] : <Sparkles size={12}/>}</span>
         <span className="mk-opt-text"><b>{m.name}{m.tier && <em className="mk-prem">{m.tier}</em>}</b><small>{m.desc}</small></span>
         {m.plan ? <span className="mk-lock"><Lock size={11}/> {m.plan}</span> : pick === m.id && <Check size={14}/>}</button>)}</div>
-      {nudge && <p className="mk-nudge">{nudge} <a href="/pricing">See plans</a></p>}
+      {nudge && <p className="mk-nudge">{nudge} <a href={localePath('/pricing')}>See plans</a></p>}
       <div className="mk-meter"><div className="mk-row between"><b>210 of 300 premium credits left</b><span className="mk-faint">Resets Dec 1</span></div><div className="mk-meter-bar"><span style={{ width: '70%' }}/></div>
-        <p className="mk-faint">Claude Sonnet 5.5: 5 credits per use · Summaries: 612 of 1,000</p><a href="/pricing">Upgrade for more of everything ↗</a></div></div>}
+        <p className="mk-faint">Claude Sonnet 5.5: 5 credits per use · Summaries: 612 of 1,000</p><a href={localePath('/pricing')}>Upgrade for more of everything ↗</a></div></div>}
     <ModelChip name={active.id === 'auto' ? 'Claude Haiku 5.5' : active.name} auto={active.id === 'auto'} left="210 credits left" open={open} onClick={() => setOpen((o) => !o)}/>
   </div>;
 }

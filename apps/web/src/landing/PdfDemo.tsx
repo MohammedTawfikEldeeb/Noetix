@@ -3,10 +3,11 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, FileText, MessageCircle, Send, Sparkles, Trash2 } from 'lucide-react';
 import { Panel, type Color } from './mockups';
+import { t } from '../i18n';
 
 const COLORS: Color[] = ['blue', 'yellow', 'green', 'pink', 'purple', 'orange', 'red'];
 
-const PAGES = [
+export const PAGES = [
   {
     title: 'Field notes on spaced practice',
     before: 'Most study plans pack a topic into one long session. It feels productive, and the feeling fades within days.',
@@ -52,7 +53,7 @@ export function PdfDemo() {
   );
   const marked = PAGES.map((_, index) => index).filter((index) => marks[index]);
 
-  return <div className="mk-demo">
+  return <div className="mk-demo" dir="ltr">
     <div className="mk-browser">
       <div className="mk-reader-bar">
         <FileText size={13} aria-hidden="true"/><b>spaced-practice.pdf</b>
@@ -64,51 +65,51 @@ export function PdfDemo() {
       </div>
       <div className="mk-reader-desk">
         <article className="mk-sheet">
-          <h4>{current.title}</h4>
-          <p>{current.before}</p>
+          <h4>{t(current.title)}</h4>
+          <p>{t(current.before)}</p>
           <div className="mk-sel-wrap">
             <div className="mk-toolbar" role="toolbar" aria-label="Selection toolbar (demo)">
               <button type="button" className="mk-tb-main" onClick={() => mark(color)}><Sparkles size={12}/> Highlight</button>
               <span className="mk-dots">{COLORS.map((c) => <button key={c} type="button" aria-label={`Highlight ${c}`} className={`mk-dot ${c}${color === c ? ' on' : ''}`} onClick={() => mark(c)}/>)}</span>
               <button type="button" onClick={() => { setAsked(true); setTab('chat'); }}><MessageCircle size={12}/> Ask</button>
             </div>
-            <p><span className={marks[page] ? `mk-hl ${marks[page]}` : 'mk-selected'}>{current.key}</span></p>
+            <p><span className={marks[page] ? `mk-hl ${marks[page]}` : 'mk-selected'}>{t(current.key)}</span></p>
           </div>
-          <p>{current.after}</p>
+          <p>{t(current.after)}</p>
           <footer>{page + 1}</footer>
         </article>
       </div>
-      <div className="mk-hint"><span className="mk-pulse"/> Try it: highlight the line, then press a page number in the panel</div>
+      <div className="mk-hint"><span className="mk-pulse"/> {t('Try it: highlight the line, then press a page number in the panel')}</div>
     </div>
 
     <Panel height={430} tab={tab} onTab={setTab} tabs={[{ id: 'summary', label: 'Summary' }, { id: 'highlights', label: 'Highlights' }, { id: 'notes', label: 'Notes' }, { id: 'chat', label: 'Chat' }]}>
       {tab === 'summary' && <div className="mk-brief">
         <div className="mk-brief-bar"><span className="mk-kicker">PDF brief</span><small>3 pages</small></div>
         <h4 className="mk-mark">Overview</h4>
-        <p className="mk-lead">Short, spaced reviews beat one long session, as long as each review makes you work to remember.</p>
+        <p className="mk-lead">{t('Short, spaced reviews beat one long session, as long as each review makes you work to remember.')}</p>
         <h4 className="mk-mark tone-1">Key takeaways</h4>
-        <div className="mk-slip"><i/><p><b>Space it out.</b> A return after a gap sticks better. {ref(0)}</p></div>
-        <div className="mk-slip"><i/><p><b>Make recall effortful.</b> Widen the gap after each success. {ref(1)}</p></div>
-        <div className="mk-slip"><i/><p><b>Test, then check.</b> Answer from memory before rereading. {ref(2)}</p></div>
+        <div className="mk-slip"><i/><p><b>{t('Space it out.')}</b> {t('A return after a gap sticks better.')} {ref(0)}</p></div>
+        <div className="mk-slip"><i/><p><b>{t('Make recall effortful.')}</b> {t('Widen the gap after each success.')} {ref(1)}</p></div>
+        <div className="mk-slip"><i/><p><b>{t('Test, then check.')}</b> {t('Answer from memory before rereading.')} {ref(2)}</p></div>
       </div>}
       {tab === 'highlights' && <div className="mk-stack">
         <h4 className="mk-mark">Highlights {marked.length}</h4>
         {marked.length === 0 && <div className="mk-empty"><p>Select a line on the page and pick a color.</p></div>}
         {marked.map((index) => <div key={index} className={`mk-saved ${marks[index]}`}>
-          <p><mark>{PAGES[index]!.key}</mark> {ref(index)}</p>
+          <p><mark>{t(PAGES[index]!.key)}</mark> {ref(index)}</p>
           <button type="button" aria-label="Remove highlight" onClick={() => unmark(index)}><Trash2 size={13}/></button>
         </div>)}
       </div>}
       {tab === 'notes' && <div className="mk-stack">
         <h4 className="mk-mark">Saved notes 1</h4>
-        <div className="mk-note"><p><b>Try this:</b> review tomorrow from memory, then wait three days. {ref(1)}</p><span className="mk-saved-tag">AI note</span></div>
+        <div className="mk-note"><p><b>{t('Try this:')}</b> {t('review tomorrow from memory, then wait three days.')} {ref(1)}</p><span className="mk-saved-tag">AI note</span></div>
       </div>}
       {tab === 'chat' && <div className="mk-stack">
         <div className="mk-thread">
           {asked ? <>
-            <div className="mk-bubble you">How long should I wait before reviewing?</div>
-            <div className="mk-bubble ai"><span className="mk-bubble-who">Noetix</span>Wait until remembering takes some effort. The document suggests starting with a day and widening the gap each time you succeed. {ref(1)}</div>
-          </> : <button type="button" className="mk-prompt" onClick={() => setAsked(true)}><span className="mk-prompt-i"><Sparkles size={14}/></span><span><b>How long should I wait before reviewing?</b><small>Based on this PDF</small></span></button>}
+            <div className="mk-bubble you">{t('How long should I wait before reviewing?')}</div>
+            <div className="mk-bubble ai"><span className="mk-bubble-who">Noetix</span><span>{t('Wait until remembering takes some effort. The document suggests starting with a day and widening the gap each time you succeed.')}</span> {ref(1)}</div>
+          </> : <button type="button" className="mk-prompt" onClick={() => setAsked(true)}><span className="mk-prompt-i"><Sparkles size={14}/></span><span><b>{t('How long should I wait before reviewing?')}</b><small>Based on this PDF</small></span></button>}
         </div>
         <div className="mk-input"><span>Ask a question about this PDF…</span><Send size={14}/></div>
       </div>}
