@@ -3,7 +3,7 @@ import { Sparkles, Search, Download, FileText, FileUp, ListVideo, MessageCircle,
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { UploadPdfButton } from '../../../shared/components/UploadPdfButton';
-import { configuredApiBase, ensureOriginPermission, getApiBase, hasOriginPermission } from '../../auth/services/auth.service';
+import { configuredApiBase, getApiBase } from '../../auth/services/auth.service';
 import { ChatMessageRow, ChatThinkingRow } from '../../chat/components/ChatMessage';
 import { ChatStarterList, VIDEO_STARTERS } from '../../chat/components/ChatStarters';
 import { AskAnything } from '../../chat/components/AskAnything';
@@ -118,7 +118,6 @@ export function VideoPanel({ session }: { session: Session }) {
   // Handed to the webpage panel: a page cannot use the video transcript style.
   const [webpageSummaryType, setWebpageSummaryType] = useState(initialPreferences?.webpage_summary_type ?? 'detailed');
   const [exportNotice, setExportNotice] = useState<{ message: string; url?: string } | null>(null);
-  const [apiPermissionRequired, setApiPermissionRequired] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -490,13 +489,6 @@ export function VideoPanel({ session }: { session: Session }) {
         setTranscriptLoaded(true);
         return cachedSegments;
       }
-      if (!(await hasOriginPermission(base))) {
-        setApiPermissionRequired(true);
-        setTranscriptLoaded(true);
-        setStatus(`Allow Noetix to connect to ${new URL(base).host} to load this video.`);
-        return null;
-      }
-      setApiPermissionRequired(false);
       const hadCachedTranscript = cachedSegments.length > 0;
       if (!hadCachedTranscript && !backgroundRefresh) { setTranscript([]); transcriptLoadedVideoId.current = null; setSummary(''); }
       setSummaryError(''); setBusy(true); if (!hadCachedTranscript) setStatus('Loading transcript…');
@@ -855,7 +847,7 @@ export function VideoPanel({ session }: { session: Session }) {
   const currentVideoThumbnail = currentVideoId && thumbnailVariant < 2
     ? `https://i.ytimg.com/vi/${currentVideoId}/${thumbnailVariant === 0 ? 'maxresdefault' : 'hqdefault'}.jpg`
     : videoPreview;
-  const showStatusCard = cacheStale || apiPermissionRequired || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status));
+  const showStatusCard = cacheStale || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status));
   const webpageKey = page?.type === 'webpage' ? (() => { try { return canonicalUrl(page.url); } catch { return page.url; } })() : '';
   // Keyed without the #page=N hash, so jumping to a cited page does not reload the panel.
   if (page?.type === 'pdf') return <PdfPanel key={(() => { try { return canonicalUrl(page.url); } catch { return page.url; } })()} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={webpageSummaryType}/>;
@@ -899,7 +891,7 @@ export function VideoPanel({ session }: { session: Session }) {
     {activeTab === 'Transcript' && <>
       <div className="transcript-tools"><label className="search-box"><Search size={15}/><input aria-label="Search transcript" placeholder="Search transcript" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)}/>{searchTerm && <button onClick={() => setSearchTerm('')}>×</button>}</label><button type="button" className="export-open-button" disabled={!transcript.length} onClick={() => openExport('transcript')}><Download size={13}/>Export</button><button type="button" className="tool-button" onClick={() => { forceTranscriptRefresh.current = true; setTranscript([]); setTranscriptLoaded(false); }} title="Reload transcript" aria-label="Reload transcript"><RotateCw size={13}/></button></div>
     </>}
-    {showStatusCard && <section className="status-card"><span className="status-dot" />{apiPermissionRequired ? 'Allow Noetix to connect to the video service.' : status}{apiPermissionRequired && <button className="permission-action" onClick={() => void ensureOriginPermission(apiBase).then(() => { if (page) { setApiPermissionRequired(false); setTranscriptLoaded(false); void openSummary(); } }).catch((cause) => setStatus(cause instanceof Error ? cause.message : 'API access was not granted.'))}>Allow access</button>}</section>}
+    {showStatusCard && <section className="status-card"><span className="status-dot" />{status}</section>}
     <section className={`content-view webpage-content ${activeTab.toLowerCase()}`}>
       {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p dir={containsArabic(segment.text) ? 'rtl' : 'ltr'}>{segment.text}</p></article>) : <StartState busy={!transcriptLoaded} title={transcriptLoaded ? <>No <mark>transcript</mark> here</> : <>Reading the <mark>transcript</mark></>}>{transcriptLoaded ? (searchTerm && transcript.length ? 'Nothing matches your search.' : 'This video doesn’t have an accessible transcript.') : 'This takes a few seconds.'}</StartState>
        : activeTab === 'Summary' ? <div className="summary-live">

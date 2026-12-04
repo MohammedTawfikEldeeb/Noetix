@@ -109,7 +109,7 @@ Noetix helps users understand and remember the content they choose to open (YouT
 | `scripting` | `Injects the extension's bundled script into pages the user has granted access to, in order to read the page text, show the selection toolbar and restore the user's highlights.` |
 | `contextMenus` | `Adds right-click actions (highlight, summarize, note, ask) for text selected in Chrome's PDF viewer, which does not allow an on-page toolbar.` |
 | `downloads` | `Optional, requested at the first file export, to save Markdown or text files into Noetix folders in Downloads.` |
-| Host permissions | `The two required hosts are the Noetix API and the authentication service. Access to other sites and local files is optional and requested at runtime, only when the user opens Noetix on that page or PDF, so its text can be read. The content script on youtube.com adds Noetix buttons on video pages only and reads the player's current time for timestamped notes.` |
+| Host permissions | `No host permission is required at install. Access to other sites and local files is optional and requested at runtime, only when the user opens Noetix on that page or PDF, so its text can be read. The content script on youtube.com adds Noetix buttons on video pages only and reads the player's current time for timestamped notes.` |
 
 **Remote code:** اختار **No, I am not using remote code**.
 

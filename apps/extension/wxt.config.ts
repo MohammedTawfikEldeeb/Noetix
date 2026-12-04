@@ -71,12 +71,13 @@ export default defineConfig({
       name: '__MSG_extName__',
       short_name: 'Noetix',
       description: '__MSG_extDescription__',
-      version: '0.1.4',
+      version: '0.1.5',
       homepage_url: 'https://noetixhub.com',
       permissions: ['sidePanel', 'activeTab', 'storage', 'scripting', 'contextMenus'],
       externally_connectable: { matches: webOrigins(env, mode).map((origin) => `${origin}/*`) },
       // api.noetixhub.com and Supabase both allow CORS from chrome-extension:// origins,
       // so neither needs host_permissions (which would show extra domains in the install prompt).
+      // Never ask for access to them before calling them either.
       // file:///* lets Noetix read a PDF opened from this computer (Chrome also asks the user to
       // turn on "Allow access to file URLs" for the extension).
       optional_host_permissions: ['http://*/*', 'https://*/*', 'file:///*'],

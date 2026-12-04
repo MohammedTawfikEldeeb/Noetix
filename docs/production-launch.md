@@ -269,7 +269,7 @@ cd D:\Mohamed\Projects\chrome-extention\Noetix\apps\extension; npm run zip
 - [ ] `description` في `wxt.config.ts` قصيرة ومش بتقول المنتج بيعمل إيه. مثلاً: `Summarize YouTube videos, web pages and PDFs, ask questions, take notes and export them.` (الحد 132 حرف).
 - [ ] لو هترفع زيب جديد، زوّد `version`.
 - [ ] جرّب الـ production build من `.output/chrome-mv3` وافتح الـ console.
-- [ ] مفيش `localhost` في `manifest.json` الناتج، والـ `host_permissions` هي الـ API و Supabase بس.
+- [ ] مفيش `localhost` في `manifest.json` الناتج، ومفيش `host_permissions` خالص.
 
 ### Store listing
 - [ ] وصف كامل صادق، من غير حشو كلمات مفتاحية.
@@ -294,7 +294,6 @@ cd D:\Mohamed\Projects\chrome-extention\Noetix\apps\extension; npm run zip
 | `scripting` | Injects the bundled script that reads page text and shows highlights on pages the user chose. |
 | `contextMenus` | Adds a right-click action to open content in Noetix. |
 | `downloads` (optional) | Saves Markdown/TXT exports; requested on first export. |
-| Host permissions | Calls the Noetix API and the authentication service. |
 | Optional `http/https/file` | Requested at runtime, per site, to read the page or PDF the user selects. |
 | YouTube content script | Adds Noetix features on YouTube watch pages and syncs with the player. |
 
