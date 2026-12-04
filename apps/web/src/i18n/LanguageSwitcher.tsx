@@ -32,7 +32,8 @@ export function LanguageSwitcher({ currentPath = '/' }: { currentPath?: string }
     <div className={`lang-switch${open ? ' open' : ''}`} ref={root} onClick={(event) => event.stopPropagation()}>
       <button ref={toggle} type="button" className="lang-btn" aria-label={`Language: ${current.name}`} aria-expanded={open} aria-controls="lang-menu" onClick={() => setOpen((value) => !value)}>
         <Globe size={15} aria-hidden="true"/>
-        <span lang={current.lang}>{current.name}</span>
+        <span className="lang-name" lang={current.lang}>{current.name}</span>
+        <span className="lang-code" aria-hidden="true">{current.code.toUpperCase()}</span>
         <ChevronDown size={13} className="lang-caret" aria-hidden="true"/>
       </button>
       <ul className="lang-menu" id="lang-menu" hidden={!open}>

@@ -618,6 +618,7 @@ html[dir="rtl"] .button svg.lucide-arrow-right, html[dir="rtl"] a svg.lucide-arr
 .lang-switch { position: relative; flex: none; }
 .lang-btn { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); color: #575953; font: inherit; font-size: 13px; line-height: 1; white-space: nowrap; cursor: pointer; transition: border-color .15s, color .15s, background .15s; }
 .lang-btn:hover, .lang-switch.open .lang-btn { color: var(--ink); border-color: #d3cbbd; background: #fff; }
+.lang-code { display: none; }
 .lang-caret { transition: transform .18s; }
 .lang-switch.open .lang-caret { transform: rotate(180deg); }
 .lang-menu { position: absolute; z-index: 20; top: calc(100% + 8px); inset-inline-end: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 272px; margin: 0; padding: 6px; list-style: none; border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: 0 18px 40px -18px #1c1c1940, 0 2px 8px #0000000a; }

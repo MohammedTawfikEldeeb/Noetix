@@ -274,13 +274,13 @@ button.nav-signout{font-family:inherit;cursor:pointer}
   html:not([lang="en"]) .nav-signout svg{display:block}
   html:not([lang="en"]) .nav-signout span{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)}
 }
-/* Signed in there is one more link and three more actions: the links take a second row */
+/* Signed in there is one more link and three more actions. To stay on one row, the actions
+   show their icons only and the language shows its code; the words remain for screen readers. */
 @media(min-width:900.02px){
-  html:not([lang="en"]) .site-header:has(.nav-account){height:auto}
-  html:not([lang="en"]) .nav:has(.nav-account){height:auto;flex-wrap:wrap;padding-top:12px}
-  html:not([lang="en"]) .nav:has(.nav-account) .nav-panel{display:contents}
-  html:not([lang="en"]) .nav:has(.nav-account) .nav-actions{margin-inline-start:auto}
-  html:not([lang="en"]) .nav:has(.nav-account) .nav-panel nav{order:1;flex-basis:100%;justify-content:center;padding:12px 0}
+  html:not([lang="en"]) .nav:has(.nav-account) :is(.nav-preferences,.nav-account,.nav-signout){justify-content:center;gap:0;width:34px;padding:0}
+  html:not([lang="en"]) .nav:has(.nav-account) :is(.nav-preferences-label,.nav-user-badge>span:last-child,.nav-signout span,.lang-name){position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)}
+  html:not([lang="en"]) .nav:has(.nav-account) .nav-signout svg{display:block}
+  html:not([lang="en"]) .nav:has(.nav-account) .lang-code{display:inline}
 }
 @media(max-width:900px){
   .nav-actions{align-items:stretch;flex-direction:column;gap:10px}
