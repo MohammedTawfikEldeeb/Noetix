@@ -53,7 +53,7 @@ def test_a_new_account_gets_pro_models_for_seven_days_with_a_small_premium_allow
     entitlements = _get(user, email, "/billing/entitlements")
     assert entitlements["plan"] == {"id": "trial", "name": "Pro trial"}
     quotas = {row["key"]: row for row in entitlements["quotas"]}
-    assert quotas["premium_credits"]["limit"] == 50
+    assert quotas["premium_credits"]["limit"] == 20
     assert quotas["highlights"]["unlimited"] and quotas["notes"]["unlimited"]
 
     overview = _get(user, email, "/billing/me")
@@ -75,7 +75,7 @@ def test_running_out_of_trial_credits_points_to_pro(make_user, admin_engine):
     start = scalar(admin_engine, "SELECT current_period_start FROM subscriptions WHERE user_id = :id", id=user.id)
     with admin_engine.begin() as connection:
         connection.execute(text(
-            "INSERT INTO feature_usage (user_id, key, period_start, used) VALUES (:user, 'premium_credits', :start, 50)"
+            "INSERT INTO feature_usage (user_id, key, period_start, used) VALUES (:user, 'premium_credits', :start, 20)"
         ), {"user": user.id, "start": start})
     quotas = {row["key"]: row for row in _get(user, email, "/billing/entitlements")["quotas"]}
     assert quotas["premium_credits"]["remaining"] == 0

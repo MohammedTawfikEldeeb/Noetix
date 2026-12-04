@@ -313,7 +313,7 @@ def test_the_trial_is_pro_with_a_small_premium_allowance_and_is_never_sold():
     assert {m for p, m in pairs if p == "trial"} == {m for p, m in pairs if p == "pro"}
     # Ranked below Pro, so an upgrade prompt on the trial points to Pro.
     assert trial["sort_order"] < pro["sort_order"]
-    assert trial["limits"]["premium_credits"] == {"limit": 50, "period": "month"}
+    assert trial["limits"]["premium_credits"] == {"limit": 20, "period": "month"}
     for key, quota in trial["limits"].items():
         assert quota["period"] == pro["limits"][key]["period"], key
         high = pro["limits"][key]["limit"]
@@ -331,5 +331,5 @@ def test_a_trial_costs_at_most_a_few_dozen_pounds_even_when_drained():
     capped = sum(trial["limits"][key]["limit"] for key in ("basic_summaries", "chat_messages", "note_drafts"))
     basic = min(capped, catalog["settings"]["fair_use_daily_ai_actions"] * 7) * dearest_basic
     premium = trial["limits"]["premium_credits"]["limit"] * dearest_credit
-    assert premium <= 50 * catalog["settings"]["egp_per_credit"]
-    assert basic + premium <= 120, f"a drained trial costs {basic + premium:.0f} EGP"
+    assert premium <= 20 * catalog["settings"]["egp_per_credit"]
+    assert basic + premium <= 50, f"a drained trial costs {basic + premium:.0f} EGP"
