@@ -25,7 +25,8 @@ def active_plans(catalog: dict) -> list[dict]:
 
 def reachable(catalog: dict, plan: dict) -> list[dict]:
     order = {p["id"]: p["sort_order"] for p in catalog["plans"]}
-    return [m for m in catalog["models"] if order[m["min_plan"]] <= plan["sort_order"]]
+    rank = order[plan.get("models_from", plan["id"])]
+    return [m for m in catalog["models"] if order[m["min_plan"]] <= rank]
 
 
 def cap(limits: dict, key: str) -> int | None:
@@ -263,7 +264,7 @@ def test_paid_plans_get_more_of_everything_than_the_plan_below():
 
 def test_a_removed_plan_is_gone_and_its_members_have_somewhere_to_go():
     plans = {plan["id"]: plan for plan in load_catalog()["plans"]}
-    assert list(plans) == ["free", "starter", "pro", "ultimate"]
+    assert list(plans) == ["free", "starter", "pro", "ultimate", "trial"]
     for removed, successor in RETIRED_PLAN_SUCCESSORS.items():
         assert removed not in plans
         assert plans[successor]["is_active"]
@@ -301,3 +302,34 @@ def test_the_catalog_no_longer_freezes_an_egp_plan_price():
     """EGP prices follow the live rate (app.services.billing.fx), so the catalog holds USD only."""
     for plan in load_catalog()["plans"]:
         assert "price_egp_monthly" not in plan, plan["id"]
+
+
+def test_the_trial_is_pro_with_a_small_premium_allowance_and_is_never_sold():
+    catalog = load_catalog()
+    plans = {plan["id"]: plan for plan in catalog["plans"]}
+    trial, pro = plans["trial"], plans["pro"]
+    assert trial["is_active"] is False and not trial["price_usd_monthly"]
+    pairs = plan_model_pairs(catalog)
+    assert {m for p, m in pairs if p == "trial"} == {m for p, m in pairs if p == "pro"}
+    # Ranked below Pro, so an upgrade prompt on the trial points to Pro.
+    assert trial["sort_order"] < pro["sort_order"]
+    assert trial["limits"]["premium_credits"] == {"limit": 50, "period": "month"}
+    for key, quota in trial["limits"].items():
+        assert quota["period"] == pro["limits"][key]["period"], key
+        high = pro["limits"][key]["limit"]
+        assert high is None or (quota["limit"] is not None and quota["limit"] <= high), key
+
+
+def test_a_trial_costs_at_most_a_few_dozen_pounds_even_when_drained():
+    """The trial lasts 7 days: the daily fair-use ceiling bounds basic actions over that week,
+    and its premium allowance is spent at no more than a credit's worth each."""
+    catalog = load_catalog()
+    trial = next(plan for plan in catalog["plans"] if plan["id"] == "trial")
+    models = reachable(catalog, trial)
+    dearest_basic = max(summary_cost_egp(m) for m in models if m["tier"] == "basic")
+    dearest_credit = max(summary_cost_egp(m) / credits_of(catalog, m) for m in models if m["tier"] != "basic")
+    capped = sum(trial["limits"][key]["limit"] for key in ("basic_summaries", "chat_messages", "note_drafts"))
+    basic = min(capped, catalog["settings"]["fair_use_daily_ai_actions"] * 7) * dearest_basic
+    premium = trial["limits"]["premium_credits"]["limit"] * dearest_credit
+    assert premium <= 50 * catalog["settings"]["egp_per_credit"]
+    assert basic + premium <= 120, f"a drained trial costs {basic + premium:.0f} EGP"

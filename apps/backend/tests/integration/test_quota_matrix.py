@@ -31,9 +31,9 @@ PROMISED = {
     "chat_messages":        {"free": (5, "week"), "starter": (200, "month"), "pro": (500, "month"), "ultimate": (4000, "month")},
     "note_drafts":          {"free": (5, "week"), "starter": (200, "month"), "pro": (500, "month"), "ultimate": (4000, "month")},
     "transcripts":          {"free": (20, "month"), "starter": (500, "month"), "pro": (1500, "month"), "ultimate": (4000, "month")},
-    "highlights":           {"free": (50, "total"), "starter": (1000, "total"), "pro": (None, "total"), "ultimate": (None, "total")},
-    "notes":                {"free": (50, "total"), "starter": (500, "total"), "pro": (None, "total"), "ultimate": (None, "total")},
-    "exports":              {"free": (20, "month"), "starter": (500, "month"), "pro": (None, "month"), "ultimate": (None, "month")},
+    "highlights":           {"free": (None, "total"), "starter": (None, "total"), "pro": (None, "total"), "ultimate": (None, "total")},
+    "notes":                {"free": (None, "total"), "starter": (None, "total"), "pro": (None, "total"), "ultimate": (None, "total")},
+    "exports":              {"free": (None, "month"), "starter": (None, "month"), "pro": (None, "month"), "ultimate": (None, "month")},
     "pdf_cloud_storage_mb": {"free": (0, "total"), "starter": (500, "total"), "pro": (5000, "total"), "ultimate": (20000, "total")},
 }
 PLANS = ["free", "starter", "pro", "ultimate"]

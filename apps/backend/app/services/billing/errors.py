@@ -1,4 +1,5 @@
 from app.schemas.errors import error_payload
+from app.services.billing.trial import TRIAL_PLAN_ID
 
 
 class BillingError(Exception):
@@ -63,7 +64,7 @@ class QuotaExceededError(BillingError):
         message = (
             _shortfall_message(label, amount, remaining, required_plan_name)
             if amount > 1 and remaining > 0
-            else _quota_message(label, limit, period, required_plan_name)
+            else _quota_message(label, limit, period, required_plan_name, plan_id)
         )
         super().__init__(
             "plan_limit_reached",
@@ -96,9 +97,14 @@ def _shortfall_message(label: str, amount: int, remaining: int, required_plan_na
     return f"{message} Upgrade to {required_plan_name} for more." if required_plan_name else message
 
 
-def _quota_message(label: str, limit: int, period: str, required_plan_name: str | None) -> str:
+def _quota_message(
+    label: str, limit: int, period: str, required_plan_name: str | None, plan_id: str | None = None
+) -> str:
     if limit <= 0:
         allowance = f"{label.capitalize()} are not included in your plan."
+    elif plan_id == TRIAL_PLAN_ID:
+        # The trial's window is the trial itself: it ends on Free rather than resetting.
+        allowance = f"You have used the {limit:,} {label} in your Pro trial."
     else:
         allowance = "You have used your " + _PERIOD_PHRASES.get(period, _PERIOD_PHRASES["month"]).format(
             limit=limit, label=label

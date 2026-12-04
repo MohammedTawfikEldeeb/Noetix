@@ -6,6 +6,8 @@ import { rememberUserSignOut } from '../session/auth-handoff';
 import { UsageMeter } from '../../models/components/UsageMeter';
 import { ModelSelect } from '../../models/components/ModelSelect';
 import { useModelPicker } from '../../models/hooks/useModelPicker';
+import { fetchTrial } from '../../models/services/models.service';
+import { daysText } from '../../models/utils/trial';
 import {
   fetchNotionConnection,
   fetchPreferences,
@@ -52,6 +54,19 @@ export function AccountSettings({
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { catalog, entitlements, selected: aiModel, error: modelError, locked: lockedModel, choose, showLocked } = useModelPicker(apiBase, userId);
+  const onTrial = entitlements?.plan.id === 'trial';
+  const trialCredits = entitlements?.quotas.find((quota) => quota.key === 'premium_credits')?.limit ?? null;
+  const [trialDaysLeft, setTrialDaysLeft] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!onTrial) {
+      setTrialDaysLeft(null);
+      return;
+    }
+    let live = true;
+    void fetchTrial(apiBase).then((trial) => { if (live) setTrialDaysLeft(trial?.daysLeft ?? null); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [apiBase, onTrial]);
 
   useEffect(() => {
     setOutputLanguage(initialOutputLanguage);
@@ -119,11 +134,20 @@ export function AccountSettings({
             <div className="section-title-group">
               <Bot size={15} />
               <h3>AI Model</h3>
-              <span className="plan-pill">{entitlements?.plan.name ?? catalog.plan.name}</span>
+              <span className="plan-pill">
+                {entitlements?.plan.name ?? catalog.plan.name}
+                {trialDaysLeft ? ` · ${daysText(trialDaysLeft)} left` : ''}
+              </span>
             </div>
             <p className="section-description">
               Choose the model behind summaries, chat and notes. The advanced and deep models spend your premium credits.
             </p>
+            {onTrial && (
+              <p className="section-description">
+                Your Pro trial includes the advanced models{trialCredits ? ` and ${trialCredits.toLocaleString('en-US')} premium credits` : ''}. When it ends you move to the Free plan, with no charge.{' '}
+                <a href={`${noetixWebBase}/pricing`} target="_blank" rel="noreferrer">See plans</a>
+              </p>
+            )}
             <div className="language-selector-wrap">
               <ModelSelect
                 catalog={catalog}

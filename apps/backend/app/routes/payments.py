@@ -23,6 +23,7 @@ from app.services.billing.subscriptions import (
     has_paid_access,
     lock_user,
 )
+from app.services.billing.trial import is_trial
 from app.services.payments.base import CheckoutRequest, InvalidWebhookError, PaymentError
 from app.services.payments.cancellation import can_cancel_renewal
 from app.services.payments.registry import get_provider, provider_name_for_currency
@@ -72,7 +73,8 @@ async def start_checkout(body: CheckoutBody, user: AuthenticatedUser = Depends(g
             )
 
     query = {"checkout": "success", "plan": plan.id}
-    if sub is not None and has_paid_access(sub, now):
+    # The trial is not a plan they bought, so buying from it is never a renewal.
+    if sub is not None and has_paid_access(sub, now) and not is_trial(sub):
         # A renewal of the plan they already have does not change the plan id, so the billing
         # page cannot tell from the plan alone that the new membership has landed. It waits for
         # the period to move off this start instead (and then reloads the reset allowances).

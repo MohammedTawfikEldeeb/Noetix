@@ -15,6 +15,7 @@ from app.services.billing.presentation import FEATURE_COPY, QUOTA_COPY, build_pl
 from app.services.billing.quotas import QUOTA_KEYS, quotas_for
 from app.services.billing.registry import Catalog, ModelSpec, catalog_cache
 from app.services.billing.subscriptions import current_period, effective_plan_id, get_subscription, has_paid_access
+from app.services.billing.trial import is_trial, trial_days_left
 from app.services.payments.cancellation import can_cancel_renewal
 
 router = APIRouter(tags=["billing"])
@@ -103,9 +104,13 @@ async def billing_overview(user: AuthenticatedUser = Depends(get_current_user)) 
             "price_usd_monthly": float(plan.price_usd_monthly) if plan.price_usd_monthly is not None else None,
             "price_egp_monthly": egp_price(plan.price_usd_monthly, await egp_per_usd()),
         },
+        # The trial is not a subscription anyone pays for or manages.
         "subscription": None
-        if subscription is None
+        if subscription is None or is_trial(subscription)
         else {"provider": subscription.provider, "manage_url": subscription.provider_manage_url},
+        "trial": {"ends_at": subscription.current_period_end.isoformat(), "days_left": days_left}
+        if subscription is not None and (days_left := trial_days_left(subscription, now)) is not None
+        else None,
         "status": subscription.status if subscription else "active",
         "cancel_at_period_end": bool(subscription and subscription.cancel_at_period_end),
         "can_cancel": can_cancel_renewal(subscription),

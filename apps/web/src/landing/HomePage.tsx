@@ -163,6 +163,15 @@ export function HomePage({ session }: { session: Session | null }) {
     ? <a className="button button-primary hero-btn-primary" href={storeUrl} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('cta_install_clicked', { location: 'home' })}><ChromeIcon size={19}/><span>Add to Chrome</span></a>
     : <button className="button button-primary hero-btn-primary" onClick={() => void handleInstallOrConnect()} disabled={connecting}>{connecting ? <Loader2 size={18} className="button-spinner"/> : <ChromeIcon size={19}/>}<span>{connecting ? 'Connecting…' : 'Add to Chrome'}</span></button>;
 
+  // Only for visitors: someone signed in already has the trial, or has had it.
+  const trialNote = !session && (
+    <div className="lp-trial-note">
+      <Sparkles size={15} aria-hidden="true"/>
+      <span><b>7 days of Pro, free</b> when you sign up. No card needed.</span>
+      <a href="/login">Start free trial <ArrowRight size={14} aria-hidden="true"/></a>
+    </div>
+  );
+
   return <main className="lp" ref={root}>
     {/* ---------------- HERO ---------------- */}
     <section className="lp-hero">
@@ -173,6 +182,7 @@ export function HomePage({ session }: { session: Session | null }) {
         <h1>Read it. Watch it.<br/><span className="lp-shine">Actually keep it.</span></h1>
         <p className="lp-rise" style={stagger(2)}>Noetix lives in Chrome’s side panel. It summarizes articles, YouTube videos and PDFs, lets you highlight, take notes and ask questions, then sends it all to Notion, Obsidian or Markdown.</p>
         <div className="hero-actions lp-rise" style={stagger(3)}>{installButton}<a className="button button-light hero-btn-secondary" href="#how-it-works"><span>See how it works</span><ArrowRight size={16}/></a></div>
+        {trialNote}
         {connectionMessage && <div className={`connection-message ${ok ? 'success' : 'error'}`} role="status">{ok && <CheckCircle2 size={15}/>}<span>{connectionMessage}</span></div>}
         <div className="lp-stage lp-stage-hero lp-rise" style={stagger(4)}>
           <div className="lp-float f1"><CheckCircle2 size={14}/> Summary ready · 2 min read</div>
@@ -289,7 +299,7 @@ export function HomePage({ session }: { session: Session | null }) {
 
     {/* ---------------- PLANS ---------------- */}
     <section className="lp-section wrap" id="plans">
-      <SectionHead center kicker="PLANS" title="Start free. Upgrade when you need more." lead="Each plan gives you a plain number of summaries, chat messages and transcripts, and every plan exports to Markdown, Obsidian and Notion."/>
+      <SectionHead center kicker="PLANS" title="Start free. Upgrade when you need more." lead="New accounts start with 7 days of Pro, free and with no card. After that, each plan gives you a plain number of summaries, chat messages and transcripts, and every plan exports to Markdown, Obsidian and Notion."/>
       {/* Each card goes straight to its plan on the billing page, not a generic pricing link,
           so a click is one step from paying rather than just another brief overview. A compact
           version of the real plan card: same icon, a headline figure in place of the price, and
@@ -325,6 +335,7 @@ export function HomePage({ session }: { session: Session | null }) {
       <h2>Keep the ideas that matter.</h2>
       <p>Open any article, video or PDF and see what you can take away.</p>
       <div className="hero-actions">{installButton}<a className="button button-light hero-btn-secondary" href="/pricing"><span>See pricing</span><ArrowRight size={16}/></a></div>
+      {trialNote}
       <div className="lp-cta-pills"><span><Globe size={13}/> Any web page</span><span><Play size={13}/> YouTube</span><span><FileText size={13}/> PDFs</span><span><Download size={13}/> Notion · Obsidian · Markdown</span></div>
     </div></section>
   </main>;

@@ -1,9 +1,30 @@
-"""Plan limits end to end: the seeded production catalog, the quota ledger in PostgreSQL, and the
-402 the extension turns into the upgrade dialog. Numbers come from app/services/billing/catalog.json."""
+"""Plan limits end to end: the quota ledger in PostgreSQL and the 402 the extension turns into
+the upgrade dialog.
 
+Exports and notes are unlimited on every plan now, but they are the metered actions a test can
+take with no outside call, so Free's caps for them are pinned here (20 exports a month, 50
+notes) on top of the seeded catalog. What each plan really promises is test_quota_matrix."""
+
+from dataclasses import replace
+
+import pytest
 from sqlalchemy import text
 
+from app.services.billing.registry import Quota, catalog_cache
 from tests.integration.conftest import scalar, set_plan
+
+
+@pytest.fixture(autouse=True)
+def free_caps_pinned(monkeypatch):
+    real_get = catalog_cache.get
+
+    async def pinned(session):
+        catalog = await real_get(session)
+        free = catalog.plans["free"]
+        limits = {**free.limits, "exports": Quota("exports", 20, "month"), "notes": Quota("notes", 50, "total")}
+        return replace(catalog, plans={**catalog.plans, "free": replace(free, limits=limits)})
+
+    monkeypatch.setattr(catalog_cache, "get", pinned)
 
 PAGE = {"url": "https://example.com/a", "title": "A page", "extracted_text": "Some readable text on the page."}
 

@@ -51,13 +51,14 @@ def _https_website(monkeypatch):
 
 
 class FakeDb:
-    def __init__(self, plan_id="free", status="active", cancel_at_period_end=False):
+    def __init__(self, plan_id="free", status="active", cancel_at_period_end=False, provider=None):
         self.sub = None
         if plan_id != "free":
             now = datetime.now(timezone.utc)
             self.sub = Subscription(
                 user_id=USER.id, plan_id=plan_id, status=status, cancel_at_period_end=cancel_at_period_end,
                 current_period_start=now - timedelta(days=1), current_period_end=now + timedelta(days=29),
+                provider=provider,
             )
 
     async def get(self, model_class, key, **_):
@@ -198,6 +199,13 @@ def test_a_purchase_from_a_paid_period_tells_the_billing_page_which_period_it_re
 
 def test_a_first_purchase_has_no_period_to_wait_past(client, monkeypatch):
     whop = use(monkeypatch, Whop())
+    assert client.post("/api/v1/billing/checkout", json={"plan_id": "pro"}).status_code == 200
+    assert "since=" not in json.loads(whop.requests[0].content)["redirect_url"]
+
+
+def test_buying_from_the_trial_is_a_first_purchase_not_a_renewal(client, monkeypatch):
+    whop = use(monkeypatch, Whop())
+    client.state.update(plan_id="trial", cancel_at_period_end=True, provider="trial")
     assert client.post("/api/v1/billing/checkout", json={"plan_id": "pro"}).status_code == 200
     assert "since=" not in json.loads(whop.requests[0].content)["redirect_url"]
 

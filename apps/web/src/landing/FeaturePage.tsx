@@ -60,7 +60,7 @@ export function FeaturePage({ feature }: { feature: FeatureContent }) {
       <div className="lp-blobs" aria-hidden="true"><i/><i/></div>
       <span className="section-kicker">START FREE</span>
       <h2>Try it on what you have open.</h2>
-      <p>The Free plan needs no card.</p>
+      <p>Every new account gets 7 days of Pro. No card needed.</p>
       <div className="hero-actions">{install('cta')}</div>
     </div></section>
   </main>;

@@ -48,11 +48,15 @@ def model_row(entry: dict) -> dict:
 
 
 def plan_model_pairs(catalog: dict) -> set[tuple[str, str]]:
+    """A model belongs to every plan ranked at or above its `min_plan`. A plan with
+    `models_from` takes that plan's rank here instead of its own (the trial reaches Pro's
+    models while ranking below Pro for upgrade prompts)."""
     order = {plan["id"]: plan["sort_order"] for plan in catalog["plans"]}
+    access = {plan["id"]: order[plan.get("models_from", plan["id"])] for plan in catalog["plans"]}
     return {
         (plan_id, model["id"])
         for model in catalog["models"]
-        for plan_id, rank in order.items()
+        for plan_id, rank in access.items()
         if rank >= order[model["min_plan"]]
     }
 

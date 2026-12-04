@@ -29,4 +29,5 @@ pythonpath = ["."]
 testpaths = ["tests"]
 markers = [
     "integration: needs the migrated local Supabase PostgreSQL (scripts/test_integration.py)",
+    "trial: new accounts start on the Pro trial (integration tests turn it off otherwise)",
 ]

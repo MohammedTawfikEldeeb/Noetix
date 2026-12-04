@@ -73,6 +73,8 @@ export function usePlans(): PlansState {
 }
 
 const ICONS = [Sparkles, Zap, Rocket, Crown];
+/** The plan a new account tries for 7 days (the backend's hidden `trial` plan has its models). */
+const TRIAL_OF = 'pro';
 const CREDITS_NOTE =
   'Limits count the thing itself, except premium credits: each use of an Advanced or Deep model spends that model’s credits, once more for every extra 30,000 tokens of a very long source or conversation.';
 const price = (plan: PlanCardData) => (plan.price_usd_monthly ?? 0);
@@ -135,7 +137,7 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
   const currentPrice = currentIndex >= 0 ? price(plans[currentIndex]!) : 0;
   const isEgp = currency === 'EGP';
   const isLocalPass = isEgp && egpMode === 'local_pass';
-  const showRenewFootnote = !billingHref && (Boolean(change) || Boolean(currentPlanId && currentPlanId !== 'free'));
+  const showRenewFootnote = !billingHref && (Boolean(change) || Boolean(currentPlanId && currentPlanId !== 'free' && currentPlanId !== 'trial'));
   const checkoutButton = (plan: PlanCardData, tone: string, label: ReactNode) => {
     const pending = checkout?.pendingPlanId === plan.id;
     return (
@@ -146,6 +148,9 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
   };
   return (
     <>
+      {!signedIn && (
+        <p className="plan-trial-note"><Sparkles size={14} /><span>Every new account starts with <b>7 days of Pro, free</b>. No card needed.</span></p>
+      )}
       <div className="plan-grid">
         {plans.map((plan, index) => {
           const Icon = ICONS[index % ICONS.length]!;
@@ -160,12 +165,18 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
             cta = checkoutButton(plan, 'is-outline', <><RefreshCw size={14} /> Renew now</>);
           } else if (current) {
             cta = <span className="plan-cta is-disabled"><Check size={14} /> Your current plan</span>;
+          } else if (free && currentPlanId === 'trial') {
+            // The trial ends on its own; there is nothing to switch.
+            cta = <span className="plan-cta is-disabled">Yours when the trial ends</span>;
           } else if (free) {
             cta = (
               <a className="plan-cta is-outline" href={storeUrl || (signedIn ? '/account/billing' : '/login')}>
                 {signedIn ? 'Switch to Free' : 'Get started free'} <ArrowRight size={14} />
               </a>
             );
+          } else if (!signedIn && plan.id === TRIAL_OF) {
+            // Signing up starts the Pro trial on its own, so the way in is the sign-in page.
+            cta = <a className={`plan-cta ${tone}`} href="/login?next=%2Fpricing">Try {plan.name} free for 7 days <ArrowRight size={14} /></a>;
           } else if (!signedIn) {
             cta = <a className={`plan-cta ${tone}`} href="/login?next=%2Fpricing">Sign in to get {plan.name} <ArrowRight size={14} /></a>;
           } else if (billingHref) {

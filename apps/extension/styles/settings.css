@@ -868,3 +868,9 @@ button.upgrade-dialog-cta { border: 0; font-family: var(--font-ui); cursor: poin
 .model-speed { display: inline-flex; flex: none; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 999px; font: 600 9px/1.6 var(--font-ui); }
 .model-speed.is-fast { background: #e6f6ec; color: #17704a; }
 .model-speed.is-thinking { background: #efeafc; color: #5b3fb0; }
+/* One-time Pro trial welcome (features/models/components/TrialWelcome.tsx), on the upgrade dialog's frame. */
+.trial-welcome-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 20px; background: linear-gradient(135deg, #eef3ff, #fcf9f4); border-bottom: 1px solid #e5e2dd; font: 500 10.5px/1.4 var(--font-mono, ui-monospace, monospace); color: #73736d; }
+.trial-welcome-head b { color: #1c1c19; font-weight: 700; }
+.trial-welcome-badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; background: #2563eb; color: #fff; font: 600 11px/1 var(--font-ui); }
+.trial-welcome-list { display: grid; gap: 5px; margin: 10px 0 0; padding: 0 0 0 16px; font-size: 12px; line-height: 1.45; color: #1c1c19; }
+.trial-welcome-list li::marker { color: #2563eb; }

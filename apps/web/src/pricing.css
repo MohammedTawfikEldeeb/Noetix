@@ -1,4 +1,6 @@
 /* Plan cards and comparison (Pricing.tsx). Tokens come from site.css. */
+.plan-trial-note { display: flex; align-items: center; justify-content: center; gap: 8px; width: fit-content; max-width: 100%; margin: 0 auto 26px; padding: 8px 16px; border: 1px solid color-mix(in srgb, var(--blue, #2563eb) 30%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--blue, #2563eb) 7%, transparent); color: var(--ink, inherit); font-size: 13.5px; text-align: center; }
+.plan-trial-note svg { flex: none; color: var(--blue, #2563eb); }
 .plan-grid {
   display: grid;
   /* `auto-fit` sizes its track count off the 214px minimum alone, not the card count, so at

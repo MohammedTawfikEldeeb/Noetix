@@ -3,6 +3,8 @@ import { isModelRejection, publishModelRejected } from './usage-events';
 /** What a used-up allowance refusal says about itself; each field only when the backend sent it. */
 export interface RefusedQuota {
   limit: number;
+  /** The allowance that ran out, e.g. premium_credits. */
+  key?: string;
   period?: string;
   label?: string;
   planName?: string;
@@ -17,7 +19,7 @@ export function readRefusedQuota(source: Record<string, unknown> | undefined): R
   if (typeof source?.limit !== 'number') return undefined;
   const text = (value: unknown) => typeof value === 'string' ? value : undefined;
   return {
-    limit: source.limit, period: text(source.period), label: text(source.limit_label), planName: text(source.required_plan_name),
+    limit: source.limit, key: text(source.limit_key), period: text(source.period), label: text(source.limit_label), planName: text(source.required_plan_name),
     currentPlan: typeof source.plan_id === 'string' && typeof source.plan_name === 'string' ? { id: source.plan_id, name: source.plan_name } : undefined,
     resetsAt: text(source.resets_at),
     ...(typeof source.amount === 'number' && source.amount > 1 && typeof source.used === 'number' && source.used < source.limit

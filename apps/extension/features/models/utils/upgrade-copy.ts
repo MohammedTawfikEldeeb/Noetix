@@ -24,10 +24,12 @@ export function upgradeCopy(quota: RefusedQuota | undefined, message: string): U
 
   const { limit, period, planName, currentPlan } = quota;
   const noun = quota.label ?? 'uses';
-  const paid = Boolean(currentPlan && currentPlan.id !== 'free');
+  // The Pro trial is free and cannot be bought again, so it is never renewed.
+  const trial = currentPlan?.id === 'trial';
+  const paid = Boolean(currentPlan && currentPlan.id !== 'free' && !trial);
   const renew = paid && limit > 0 && (period === 'week' || period === 'month') ? currentPlan : undefined;
   // A paid user checks out from their billing page; everyone else starts at the plans.
-  const upgradePath = paid ? '/account/billing' : '/pricing';
+  const upgradePath = paid || trial ? '/account/billing' : '/pricing';
 
   const actions: UpgradeCopy['actions'] = [];
   if (planName) actions.push({ label: `Upgrade to ${planName}`, path: upgradePath });
@@ -43,6 +45,14 @@ export function upgradeCopy(quota: RefusedQuota | undefined, message: string): U
     : renew ? `Renew ${renew.name} to start again.${wait}`
     : planName ? `Upgrade to ${planName} for more.${wait}`
     : wait.trim() || 'Compare plans to see your options.';
+
+  if (trial) {
+    // Its window is the trial itself: when it ends the account is on Free, not reset.
+    const used = quota.shortfall ? message : `You’ve used all ${count} ${noun} in your Pro trial.`;
+    const next = planName ? ` Upgrade to ${planName} to keep going.` : ' Compare plans to keep going.';
+    const still = quota.key === 'premium_credits' ? ' The standard models still work until your trial ends.' : '';
+    return { title: quota.shortfall ? 'Not enough credits for this' : 'You’ve used your trial allowance', detail: `${used}${next}${still}`, actions };
+  }
 
   const note = renew ? 'Renewing starts a new billing period today. Unused days don’t carry over.' : undefined;
   // The backend's message says what the request needs and what is left, so keep its words.

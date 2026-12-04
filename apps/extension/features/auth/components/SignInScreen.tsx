@@ -35,7 +35,7 @@ export function SignInScreen() {
         <LogIn size={15} aria-hidden="true" />
         <span>Sign in with Google</span>
       </button>
-      <p className="signin-note">Free plan: 5 summaries a week. No card needed.</p>
+      <p className="signin-note">New accounts get 7 days of Pro, free. No card needed.</p>
       {error && <p className="signin-error" role="alert">{error}</p>}
     </main>
   );

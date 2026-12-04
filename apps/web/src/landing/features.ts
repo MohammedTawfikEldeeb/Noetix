@@ -39,7 +39,7 @@ export const FEATURES: FeatureContent[] = [
     faq: [
       ['Does it work on every YouTube video?', 'It works on videos with an available transcript. Some videos, including some very long ones, may not work.'],
       ['Can I get the summary in another language?', 'Yes. Choose the language Noetix writes in, including Arabic, Spanish, French and German, or let it follow the language of the source.'],
-      ['Is it free?', 'The Free plan includes 5 summaries a week, shared between videos, web pages and PDFs, plus a monthly number of transcripts. Paid plans raise the limits.'],
+      ['Is it free?', 'Yes. Every new account starts with 7 days of Pro, no card needed. After that the Free plan includes 5 summaries a week, shared between videos, web pages and PDFs, a monthly number of transcripts, and unlimited highlights and notes. Paid plans raise the limits.'],
       ['Can I keep the transcript and notes?', 'Yes. Export the summary, the transcript, your notes or everything at once to Notion, Obsidian, Markdown or plain text.'],
       ['Does Noetix read my YouTube history?', 'No. It only processes the video you open it on.'],
     ],
@@ -118,7 +118,7 @@ export const FEATURES: FeatureContent[] = [
       { title: 'Markdown and plain text', text: 'A .md or .txt file you can open anywhere. Unlimited on every plan.' },
     ],
     faq: [
-      ['Is Notion and Obsidian export free?', 'It is on every plan, Free included, with a monthly allowance. Pro and Ultimate have no limit.'],
+      ['Is Notion and Obsidian export free?', 'Yes. It is unlimited on every plan, Free included.'],
       ['What happens if I export the same item twice?', 'Exporting again with the same name replaces the previous export, so you don’t end up with duplicates.'],
       ['Can I export a YouTube transcript?', 'Yes, on its own or together with the summary and your notes.'],
       ['Can I export without Notion or Obsidian?', 'Yes. Download Markdown or plain text files on any plan.'],

@@ -1,5 +1,5 @@
 {
-  "_readme": "Source of truth for plans, models, per-feature quotas and model access. Edit and re-run `python -m app.services.billing.seed`. Model prices are EGP per 1M tokens, copied from the gateway price list; they are used for cost telemetry and for ranking models, never to charge the user. A model with no price stays INACTIVE (the DB refuses to activate an unpriced model). Each plan meters features by a plain count of the thing itself: `limits` maps a quota key to {limit, period}, where `limit: null` means unlimited and `limit: 0` means not included. Periods are `day`, `week` (rolling 7 days), `month` (the user's billing period, or the calendar month on Free) and `total` (lifetime per account). `tier` splits models into basic / advanced / deep because one summary costs a few hundredths of an EGP on the cheapest model and tens of EGP on the most expensive: whichever route an action takes (summary, chat, note draft), an advanced or deep model draws on one shared `premium_credits` pool instead of that route's own quota. One use costs the model's credits: its price for a 25k-in / 2k-out request divided by `settings.egp_per_credit`, rounded up (derived from the prices here, never typed twice), charged once per 30k input tokens. `min_plan` on each model is the cheapest plan that can select it at all — model access is a plan entitlement on top of the quota, not instead of it. `fair_use_daily_ai_actions` is a hard daily ceiling across basic_summaries + chat_messages + note_drafts combined (fine print, not a plan-card row), on top of each one's own monthly cap. Plan prices are defined in USD (price_usd_monthly) for international checkouts (Whop) and converted per request from the live USD/EGP rate (app.services.billing.fx), rounded up to a pound ending in 9, for Egyptian EGP checkouts (Paymob); settings.egp_per_usd only seeds that rate when the database has none and sizes the cost-ceiling tests.",
+  "_readme": "Source of truth for plans, models, per-feature quotas and model access. Edit and re-run `python -m app.services.billing.seed`. Model prices are EGP per 1M tokens, copied from the gateway price list; they are used for cost telemetry and for ranking models, never to charge the user. A model with no price stays INACTIVE (the DB refuses to activate an unpriced model). Each plan meters features by a plain count of the thing itself: `limits` maps a quota key to {limit, period}, where `limit: null` means unlimited and `limit: 0` means not included. Periods are `day`, `week` (rolling 7 days), `month` (the user's billing period, or the calendar month on Free) and `total` (lifetime per account). `tier` splits models into basic / advanced / deep because one summary costs a few hundredths of an EGP on the cheapest model and tens of EGP on the most expensive: whichever route an action takes (summary, chat, note draft), an advanced or deep model draws on one shared `premium_credits` pool instead of that route's own quota. One use costs the model's credits: its price for a 25k-in / 2k-out request divided by `settings.egp_per_credit`, rounded up (derived from the prices here, never typed twice), charged once per 30k input tokens. `min_plan` on each model is the cheapest plan that can select it at all (a plan with `models_from` reaches the models of the plan it names instead of its own rank; the hidden `trial` plan uses it to get Pro's models while ranking below Pro, so upgrade prompts still point to Pro). The inactive `trial` plan is the 7-day Pro trial every new account starts on (app.services.billing.trial); a trial month is its 7 days, so `premium_credits` there is the whole trial's allowance — model access is a plan entitlement on top of the quota, not instead of it. `fair_use_daily_ai_actions` is a hard daily ceiling across basic_summaries + chat_messages + note_drafts combined (fine print, not a plan-card row), on top of each one's own monthly cap. Plan prices are defined in USD (price_usd_monthly) for international checkouts (Whop) and converted per request from the live USD/EGP rate (app.services.billing.fx), rounded up to a pound ending in 9, for Egyptian EGP checkouts (Paymob); settings.egp_per_usd only seeds that rate when the database has none and sizes the cost-ceiling tests.",
   "settings": {
     "egp_per_usd": 59.18,
     "default_max_output_tokens": 8192,
@@ -22,9 +22,9 @@
         "chat_messages": {"limit": 5, "period": "week"},
         "note_drafts": {"limit": 5, "period": "week"},
         "transcripts": {"limit": 20, "period": "month"},
-        "highlights": {"limit": 50, "period": "total"},
-        "notes": {"limit": 50, "period": "total"},
-        "exports": {"limit": 20, "period": "month"},
+        "highlights": {"limit": null, "period": "total"},
+        "notes": {"limit": null, "period": "total"},
+        "exports": {"limit": null, "period": "month"},
         "pdf_cloud_storage_mb": {"limit": 0, "period": "total"}
       },
       "features": {"export_markdown": true, "web_pdf_reader": true, "long_pdfs": false, "priority_support": false}
@@ -44,9 +44,9 @@
         "chat_messages": {"limit": 200, "period": "month"},
         "note_drafts": {"limit": 200, "period": "month"},
         "transcripts": {"limit": 500, "period": "month"},
-        "highlights": {"limit": 1000, "period": "total"},
-        "notes": {"limit": 500, "period": "total"},
-        "exports": {"limit": 500, "period": "month"},
+        "highlights": {"limit": null, "period": "total"},
+        "notes": {"limit": null, "period": "total"},
+        "exports": {"limit": null, "period": "month"},
         "pdf_cloud_storage_mb": {"limit": 500, "period": "total"}
       },
       "features": {"export_markdown": true, "web_pdf_reader": true, "long_pdfs": true, "priority_support": false}
@@ -94,6 +94,29 @@
         "pdf_cloud_storage_mb": {"limit": 20000, "period": "total"}
       },
       "features": {"export_markdown": true, "web_pdf_reader": true, "long_pdfs": true, "priority_support": true}
+    },
+    {
+      "id": "trial",
+      "name": "Pro trial",
+      "description": "Every new account gets Pro for 7 days, with no card.",
+      "price_usd_monthly": null,
+      "badge": null,
+      "default_model": "gpt-oss-20b",
+      "sort_order": 1,
+      "models_from": "pro",
+      "is_active": false,
+      "limits": {
+        "basic_summaries": {"limit": 100, "period": "month"},
+        "premium_credits": {"limit": 50, "period": "month"},
+        "chat_messages": {"limit": 100, "period": "month"},
+        "note_drafts": {"limit": 50, "period": "month"},
+        "transcripts": {"limit": 300, "period": "month"},
+        "highlights": {"limit": null, "period": "total"},
+        "notes": {"limit": null, "period": "total"},
+        "exports": {"limit": null, "period": "month"},
+        "pdf_cloud_storage_mb": {"limit": 500, "period": "total"}
+      },
+      "features": {"export_markdown": true, "web_pdf_reader": true, "long_pdfs": true, "priority_support": false}
     }
   ],
   "models": [

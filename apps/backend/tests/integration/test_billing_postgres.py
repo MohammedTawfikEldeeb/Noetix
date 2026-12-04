@@ -318,13 +318,13 @@ async def test_saving_a_new_transcript_charges_the_quota_under_row_level_securit
 
 
 @pytest.mark.asyncio
-async def test_a_failed_export_is_refunded(billing_user):
+async def test_a_failed_action_is_refunded(billing_user):
     async with get_system_session(billing_user) as session:
-        await (await quotas_for(session, billing_user, NOW)).consume("exports")
-    assert await _used(billing_user, "exports") == 1
+        await (await quotas_for(session, billing_user, NOW)).consume("transcripts")
+    assert await _used(billing_user, "transcripts") == 1
     async with get_system_session(billing_user) as session:
-        await (await quotas_for(session, billing_user, NOW)).refund("exports")
-    assert await _used(billing_user, "exports") == 0
+        await (await quotas_for(session, billing_user, NOW)).refund("transcripts")
+    assert await _used(billing_user, "transcripts") == 0
 
 
 @pytest.mark.asyncio
@@ -380,7 +380,8 @@ async def test_an_obsidian_export_is_recorded_and_deleted_with_the_account(billi
 
     user = AuthenticatedUser(id=billing_user, claims={"sub": str(billing_user)}, access_token="t")
     await export_obsidian(ObsidianExportRequest(content_id=None, scope="notes"), user)
-    assert await _used(billing_user, "exports") == 1
+    # Exports are unlimited, so nothing is counted; the history row is what records it.
+    assert await _used(billing_user, "exports") == 0
     async with get_user_session(billing_user) as session:
         rows = (await session.scalars(select(Export).where(Export.user_id == billing_user))).all()
     assert [(row.destination, row.content_type, row.status) for row in rows] == [("obsidian", "notes", "succeeded")]

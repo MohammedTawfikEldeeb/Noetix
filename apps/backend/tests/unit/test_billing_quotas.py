@@ -74,3 +74,13 @@ def test_the_quota_keys_cover_every_metered_surface_once():
         "note_drafts", "transcripts", "highlights", "notes", "exports",
         "pdf_cloud_storage_mb",
     }
+
+
+def test_running_out_on_the_trial_says_so_instead_of_naming_a_monthly_reset():
+    from app.services.billing.errors import QuotaExceededError
+
+    error = QuotaExceededError(
+        key="premium_credits", label="premium credits", limit=50, period="month", used=50,
+        required_plan="pro", required_plan_name="Pro", plan_id="trial", plan_name="Pro trial",
+    )
+    assert error.args[0] == "You have used the 50 premium credits in your Pro trial. Upgrade to Pro for more."

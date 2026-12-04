@@ -111,6 +111,19 @@ def runtime_database(monkeypatch):
     db_session.get_session_factory.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def no_trial_unless_marked(request, monkeypatch):
+    """New accounts start on the Pro trial; most tests here mean a plain Free account, so the
+    trial is off unless a test is marked `trial`."""
+    if request.node.get_closest_marker("trial") is None:
+        from app.services.billing import trial
+
+        async def no_trial(*_args, **_kwargs) -> bool:
+            return False
+
+        monkeypatch.setattr(trial, "start_trial", no_trial)
+
+
 @dataclass
 class TestUser:
     id: uuid.UUID

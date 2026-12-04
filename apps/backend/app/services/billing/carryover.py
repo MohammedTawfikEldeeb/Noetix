@@ -20,6 +20,7 @@ from app.db.models import DeletedAccountUsage, FeatureUsage, Profile
 from app.services.billing.quotas import AI_ACTIONS_FAIR_USE_KEY, QUOTA_KEYS, period_end_for, period_start_for
 from app.services.billing.registry import Catalog, catalog_cache
 from app.services.billing.subscriptions import current_period
+from app.services.billing.trial import TRIAL_USED_KEY
 
 FREE_PLAN_ID = "free"
 
@@ -68,20 +69,26 @@ async def remember_usage(session: AsyncSession, user_id: uuid.UUID, email: str, 
     return kept
 
 
-async def restore_usage(session: AsyncSession, user_id: uuid.UUID, email: str | None, now: datetime) -> None:
+async def restore_usage(session: AsyncSession, user_id: uuid.UUID, email: str | None, now: datetime) -> bool:
     """Applies carried-over usage to a new account, once. Updating the profile first locks it,
-    so a second request for the same account waits until the counters are committed."""
+    so a second request for the same account waits until the counters are committed.
+    True for the request that claimed the account's first sign-in, False for any later one."""
     claimed = await session.scalar(
         update(Profile)
         .where(Profile.id == user_id, Profile.usage_restored_at.is_(None))
         .values(usage_restored_at=now)
         .returning(Profile.id)
     )
-    if claimed is None or not email or not email.strip():
-        return
+    if claimed is None:
+        return False
+    if not email or not email.strip():
+        return True
     rows = (await session.execute(
         select(DeletedAccountUsage.key, DeletedAccountUsage.period_start, DeletedAccountUsage.used).where(
-            DeletedAccountUsage.email_hash == email_hash(email), DeletedAccountUsage.expires_at > now,
+            DeletedAccountUsage.email_hash == email_hash(email),
+            DeletedAccountUsage.expires_at > now,
+            # A marker, not a counter: whether the address already had its trial.
+            DeletedAccountUsage.key != TRIAL_USED_KEY,
         )
     )).all()
     for key, start, used in rows:
@@ -90,6 +97,7 @@ async def restore_usage(session: AsyncSession, user_id: uuid.UUID, email: str | 
             index_elements=["user_id", "key", "period_start"],
             set_={"used": func.greatest(FeatureUsage.used, statement.excluded.used), "updated_at": func.now()},
         ))
+    return True
 
 
 async def purge_expired(session: AsyncSession, now: datetime) -> int:

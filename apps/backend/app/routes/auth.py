@@ -18,7 +18,8 @@ from app.config.settings import settings
 from app.db.models import PdfContent, Profile, RevokedAuthSession, Subscription, UserPreference
 from app.db.session import get_system_session, get_user_session
 from app.services import analytics
-from app.services.billing.carryover import remember_usage
+from app.services.billing.carryover import email_hash, remember_usage
+from app.services.billing.trial import remember_trial
 from app.services.email import send_email, welcome_email
 from app.services.payments.base import PaymentError
 from app.services.payments.registry import get_provider
@@ -330,13 +331,15 @@ async def _delete_cloud_files(user_id: UUID) -> None:
 
 
 async def _remember_usage(user: AuthenticatedUser) -> None:
-    """The counters go with the account, so what was spent is noted first; otherwise deleting
-    and signing up again would reset the free plan."""
+    """The counters go with the account, so what was spent is noted first, and that the address
+    had its trial; otherwise deleting and signing up again would reset the free plan."""
     email = user.claims.get("email")
     if not isinstance(email, str) or not email.strip():
         return
+    now = datetime.now(UTC)
     async with get_system_session(user.id) as session:
-        await remember_usage(session, user.id, email, datetime.now(UTC))
+        await remember_usage(session, user.id, email, now)
+        await remember_trial(session, email_hash(email), now)
 
 
 # Deleting an account needs a Google sign-in this recent. Only "oauth" counts: the extension's
