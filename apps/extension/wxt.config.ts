@@ -71,7 +71,7 @@ export default defineConfig({
       name: '__MSG_extName__',
       short_name: 'Noetix',
       description: '__MSG_extDescription__',
-      version: '0.1.7',
+      version: '0.1.8',
       homepage_url: 'https://noetixhub.com',
       permissions: ['sidePanel', 'activeTab', 'storage', 'scripting', 'contextMenus'],
       externally_connectable: { matches: webOrigins(env, mode).map((origin) => `${origin}/*`) },

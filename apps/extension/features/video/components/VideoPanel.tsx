@@ -35,6 +35,7 @@ import { normalizePanelAction, subscribePendingSources } from '../services/panel
 import { readCurrentVideoTime, seekVideo } from '../services/youtube-player.client';
 import type { PanelTab } from '../types/video.types';
 import { SourceHeader } from '../../../shared/components/SourceHeader';
+import { NoCaptionsState } from './NoCaptionsState';
 import { NoteCard } from '../../notes/components/NoteCard';
 import { StartState } from '../../../shared/components/StartState';
 import { errorMessage } from '../../../shared/utils/guards';
@@ -50,11 +51,13 @@ import brandWordmark from '../../../../../assets/fullword_notix_withoutbackgroun
 import videoPreview from '../../../../../assets/youtube-learning-thumbnail.png';
 
 // Worded with "unavailable" so the Transcript tab shows it as a status card.
-const NO_TRANSCRIPT_MESSAGE = 'Transcript unavailable: this video has no captions, so Noetix can’t summarize it.';
+const NO_TRANSCRIPT_MESSAGE = 'Transcript unavailable: this video has no transcript, so Noetix can’t summarize it.';
 
-const NO_TRANSCRIPT_UNUSABLE = {
-  Notes: 'This video has no captions, so Noetix can’t take notes on it.',
-  Chat: 'This video has no captions, so Noetix can’t answer questions about it.',
+const NO_CAPTIONS_APOLOGY = {
+  Summary: 'This video has no transcript, so Noetix can’t summarize it. Try another video and we’ll take it from there.',
+  Transcript: 'This video has no transcript, so Noetix has nothing to show you here.',
+  Notes: 'This video has no transcript, so Noetix can’t take notes on it.',
+  Chat: 'This video has no transcript, so Noetix can’t answer questions about it.',
 };
 
 type SavedVideo = { summary: string | null; summaryLanguage: string; transcript: Segment[] };
@@ -75,7 +78,7 @@ export function VideoPanel({ session }: { session: Session }) {
   const [thumbnailFallbacks, setThumbnailFallbacks] = useState<Record<string, number>>({});
   const [transcript, setTranscript] = useState<Segment[]>([]);
   const [transcriptLoaded, setTranscriptLoaded] = useState(false);
-  /** The video has no captions, so nothing that reads the transcript can work. */
+  /** The video has no transcript, so nothing that reads the transcript can work. */
   const [noCaptions, setNoCaptions] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [chatPrompt, setChatPrompt] = useState('');
@@ -857,7 +860,8 @@ export function VideoPanel({ session }: { session: Session }) {
   const currentVideoThumbnail = currentVideoId && thumbnailVariant < 2
     ? `https://i.ytimg.com/vi/${currentVideoId}/${thumbnailVariant === 0 ? 'maxresdefault' : 'hqdefault'}.jpg`
     : videoPreview;
-  const showStatusCard = cacheStale || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status));
+  // The apology says it all for a video without captions.
+  const showStatusCard = !noCaptions && (cacheStale || status.startsWith('API:') || (activeTab === 'Transcript' && !busy && /failed|could not|unavailable|used|denied|error/i.test(status)));
   const webpageKey = page?.type === 'webpage' ? (() => { try { return canonicalUrl(page.url); } catch { return page.url; } })() : '';
   // Keyed without the #page=N hash, so jumping to a cited page does not reload the panel.
   if (page?.type === 'pdf') return <PdfPanel key={(() => { try { return canonicalUrl(page.url); } catch { return page.url; } })()} page={page} session={session} apiBase={apiBase} outputLanguage={outputLanguage} summaryType={webpageSummaryType}/>;
@@ -903,10 +907,12 @@ export function VideoPanel({ session }: { session: Session }) {
     </>}
     {showStatusCard && <section className="status-card"><span className="status-dot" />{status}</section>}
     <section className={`content-view webpage-content ${activeTab.toLowerCase()}`}>
-      {activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p dir={containsArabic(segment.text) ? 'rtl' : 'ltr'}>{segment.text}</p></article>) : <StartState busy={!transcriptLoaded} title={transcriptLoaded ? <>No <mark>transcript</mark> here</> : <>Reading the <mark>transcript</mark></>}>{transcriptLoaded ? (searchTerm && transcript.length ? 'Nothing matches your search.' : 'This video doesn’t have an accessible transcript.') : 'This takes a few seconds.'}</StartState>
+      {noCaptions && !transcript.length && activeTab === 'Transcript' ? <NoCaptionsState>{NO_CAPTIONS_APOLOGY.Transcript}</NoCaptionsState>
+       : activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p dir={containsArabic(segment.text) ? 'rtl' : 'ltr'}>{segment.text}</p></article>) : <StartState busy={!transcriptLoaded} title={transcriptLoaded ? <>No <mark>transcript</mark> here</> : <>Reading the <mark>transcript</mark></>}>{transcriptLoaded ? (searchTerm && transcript.length ? 'Nothing matches your search.' : 'This video doesn’t have an accessible transcript.') : 'This takes a few seconds.'}</StartState>
        : activeTab === 'Summary' ? <div className="summary-live">
           {!transcript.length ? (summaryPreparing || busy
             ? <StartState busy title={<>Reading the <mark>video</mark></>}>Gathering the transcript before summarizing it.</StartState>
+            : noCaptions ? <NoCaptionsState>{NO_CAPTIONS_APOLOGY.Summary}</NoCaptionsState>
             : <StartState title={<>No <mark>summary</mark> yet</>} action={savedLoadFailed ? <button type="button" className="primary-action" onClick={() => void openSummary()}><RotateCw size={13}/>Try again</button> : undefined}>{summaryError || (page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</StartState>
           ) : <>
             {summaryError && <div className="summary-error" role="alert"><strong>{savedLoadFailed ? 'Couldn’t load summary' : 'Couldn’t generate summary'}</strong><span>{summaryError}</span>{savedLoadFailed ? <button type="button" className="primary-action" onClick={() => void openSummary()}><RotateCw size={13}/>Try again</button> : errorAction(summaryCause) ? <UpgradeNotice error={summaryCause}/> : <small>Please try again in a moment.</small>}</div>}
@@ -918,7 +924,7 @@ export function VideoPanel({ session }: { session: Session }) {
             {!!summary && !summaryBusy && <AskAnything language={outputLanguage} sample={summary} onOpen={() => setActiveTab('Chat')}/>}
           </>}
        </div>
-       : noCaptions && !contentId ? <StartState title={<>No <mark>transcript</mark> here</>}>{NO_TRANSCRIPT_UNUSABLE[activeTab === 'Notes' ? 'Notes' : 'Chat']}</StartState>
+       : noCaptions && !contentId ? <NoCaptionsState>{NO_CAPTIONS_APOLOGY[activeTab === 'Notes' ? 'Notes' : 'Chat']}</NoCaptionsState>
        : activeTab === 'Notes' ? <div className="notes-workspace">
           <div className="notes-list-heading"><h2>Notes</h2><span>{notes.length}</span><div className="notes-list-actions"><button className="notes-export-button" type="button" onClick={() => openExport('notes')} disabled={!notes.some((note) => note.body.trim())}><Download size={13}/>Export</button>{!noteEditorOpen && <button className="notes-export-button" type="button" onClick={beginNewNote}><Plus size={13}/>New note</button>}</div></div>
           {aiNoteBusy ? <section className="note-processing-card" role="status" aria-live="polite"><span className="note-processing-spinner"><span className="button-spinner"/></span><div><span className="note-kicker">AI NOTE</span><h2>Creating your note…</h2><p>Using the transcript around {noteStartSeconds === null ? 'this moment' : formatTimestamp(noteStartSeconds)}. Your note will appear here when it’s ready.</p></div></section>

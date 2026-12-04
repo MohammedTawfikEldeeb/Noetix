@@ -73,6 +73,17 @@
 .start-state.is-busy h2 mark { animation: nx-sweep 1.4s ease-in-out infinite alternate; }
 @keyframes nx-sweep { from { background-size: 8% 40%; } to { background-size: 100% 40%; } }
 
+.start-state.no-captions { align-items: center; text-align: center; }
+.no-captions svg { margin-bottom: 14px; overflow: visible; }
+.no-captions-shadow { fill: var(--nx-rule); }
+.no-captions-screen { fill: #fff; stroke: var(--nx-ink); stroke-width: 3.5; }
+.no-captions-line { fill: none; stroke: var(--nx-ink); stroke-width: 3.5; stroke-linecap: round; }
+.no-captions-eye { fill: var(--nx-ink); }
+.no-captions-tear { fill: var(--nx-yellow); stroke: var(--nx-ink); stroke-width: 2; }
+.no-captions-player { animation: nx-droop 3s ease-in-out infinite alternate; }
+@keyframes nx-droop { from { transform: translateY(0); } to { transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .no-captions-player { animation: none; } }
+
 /* The main button is ink everywhere; blue is kept for links and focus. */
 .shell .primary-action, .nx-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 0 14px; border: 1px solid var(--nx-ink); border-radius: 8px; background: var(--nx-ink); box-shadow: none; font: 650 12px var(--font-ui); color: #fff; cursor: pointer; }
 .shell .primary-action:hover:not(:disabled), .nx-button:hover:not(:disabled) { border-color: #000; background: #000; }
