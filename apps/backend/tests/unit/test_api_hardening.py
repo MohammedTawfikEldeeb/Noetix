@@ -173,6 +173,7 @@ async def test_concurrent_requests_for_one_video_share_a_single_provider_call(mo
 
     monkeypatch.setattr(transcript_service, "read_cached_transcript", nothing_cached)
     monkeypatch.setattr(transcript_service, "_store_cached_transcript", store)
+    monkeypatch.setattr(transcript_service, "_known_unavailable", nothing_cached)
     monkeypatch.setattr(transcript_service, "get_youtube_transcript", provider)
     results = await asyncio.gather(*(transcript_service.load_youtube_transcript("dQw4w9WgXcQ") for _ in range(5)))
     assert calls == ["dQw4w9WgXcQ"] and stored == ["dQw4w9WgXcQ"]

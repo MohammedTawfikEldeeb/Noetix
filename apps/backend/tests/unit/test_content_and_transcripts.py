@@ -494,6 +494,7 @@ async def test_concurrent_requests_with_different_lang_casing_share_provider_cal
 
     monkeypatch.setattr(transcript_service, "read_cached_transcript", nothing_cached)
     monkeypatch.setattr(transcript_service, "_store_cached_transcript", store)
+    monkeypatch.setattr(transcript_service, "_known_unavailable", nothing_cached)
     monkeypatch.setattr(transcript_service, "get_youtube_transcript", provider)
 
     res_a, res_b = await asyncio.gather(

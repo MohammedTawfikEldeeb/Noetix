@@ -52,6 +52,11 @@ import videoPreview from '../../../../../assets/youtube-learning-thumbnail.png';
 // Worded with "unavailable" so the Transcript tab shows it as a status card.
 const NO_TRANSCRIPT_MESSAGE = 'Transcript unavailable: this video has no captions, so Noetix can’t summarize it.';
 
+const NO_TRANSCRIPT_UNUSABLE = {
+  Notes: 'This video has no captions, so Noetix can’t take notes on it.',
+  Chat: 'This video has no captions, so Noetix can’t answer questions about it.',
+};
+
 type SavedVideo = { summary: string | null; summaryLanguage: string; transcript: Segment[] };
 
 /**
@@ -70,6 +75,8 @@ export function VideoPanel({ session }: { session: Session }) {
   const [thumbnailFallbacks, setThumbnailFallbacks] = useState<Record<string, number>>({});
   const [transcript, setTranscript] = useState<Segment[]>([]);
   const [transcriptLoaded, setTranscriptLoaded] = useState(false);
+  /** The video has no captions, so nothing that reads the transcript can work. */
+  const [noCaptions, setNoCaptions] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [chatPrompt, setChatPrompt] = useState('');
   const [contentId, setContentId] = useState<string | null>(null);
@@ -254,6 +261,7 @@ export function VideoPanel({ session }: { session: Session }) {
     setTranscript([]);
     transcriptLoadedVideoId.current = null;
     setTranscriptLoaded(false);
+    setNoCaptions(false);
     setSummary('');
     setSummaryError('');
     setContentId(null);
@@ -492,7 +500,7 @@ export function VideoPanel({ session }: { session: Session }) {
       const hadCachedTranscript = cachedSegments.length > 0;
       if (!hadCachedTranscript && !backgroundRefresh) { setTranscript([]); transcriptLoadedVideoId.current = null; setSummary(''); }
       setSummaryError(''); setBusy(true); if (!hadCachedTranscript) setStatus('Loading transcript…');
-      setTranscriptCause(null); transcriptRefusal.current = '';
+      setTranscriptCause(null); transcriptRefusal.current = ''; setNoCaptions(false);
       try {
         const loaded = await streamYoutubeTranscript(base, videoId, {
           onStage: setStatus,
@@ -517,6 +525,8 @@ export function VideoPanel({ session }: { session: Session }) {
       } catch (error) {
         const noTranscript = error instanceof ApiRequestError && error.code === 'TRANSCRIPT_UNAVAILABLE';
         if (noTranscript) transcriptRefusal.current = NO_TRANSCRIPT_MESSAGE;
+        // The panel may have moved to another video while this one was loading.
+        if (noTranscript && !hadCachedTranscript && youtubeVideoId(currentPageUrl.current) === videoId) setNoCaptions(true);
         if (billingErrorCode(error)) {
           transcriptRefusal.current = errorMessage(error, 'You’ve reached your transcript limit.');
           setTranscriptCause(error);
@@ -908,6 +918,7 @@ export function VideoPanel({ session }: { session: Session }) {
             {!!summary && !summaryBusy && <AskAnything language={outputLanguage} sample={summary} onOpen={() => setActiveTab('Chat')}/>}
           </>}
        </div>
+       : noCaptions && !contentId ? <StartState title={<>No <mark>transcript</mark> here</>}>{NO_TRANSCRIPT_UNUSABLE[activeTab === 'Notes' ? 'Notes' : 'Chat']}</StartState>
        : activeTab === 'Notes' ? <div className="notes-workspace">
           <div className="notes-list-heading"><h2>Notes</h2><span>{notes.length}</span><div className="notes-list-actions"><button className="notes-export-button" type="button" onClick={() => openExport('notes')} disabled={!notes.some((note) => note.body.trim())}><Download size={13}/>Export</button>{!noteEditorOpen && <button className="notes-export-button" type="button" onClick={beginNewNote}><Plus size={13}/>New note</button>}</div></div>
           {aiNoteBusy ? <section className="note-processing-card" role="status" aria-live="polite"><span className="note-processing-spinner"><span className="button-spinner"/></span><div><span className="note-kicker">AI NOTE</span><h2>Creating your note…</h2><p>Using the transcript around {noteStartSeconds === null ? 'this moment' : formatTimestamp(noteStartSeconds)}. Your note will appear here when it’s ready.</p></div></section>

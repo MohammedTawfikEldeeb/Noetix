@@ -1,6 +1,9 @@
 """The second transcript source: when it is called, what it returns and which error survives."""
 
 import asyncio
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -170,3 +173,62 @@ async def test_without_a_key_nothing_changes(monkeypatch):
 
     assert caught.value.code == "TRANSCRIPT_PROVIDER_ERROR"
     assert hosts(requests) == [PRIMARY_HOST]
+
+
+def memory_cache(monkeypatch):
+    """Stands in for the cache table, keeping the real read functions."""
+    rows = {}
+
+    class Session:
+        async def get(self, _model, key):
+            return rows.get(key)
+
+        async def scalars(self, _statement):
+            return SimpleNamespace(all=lambda: list(rows.values()))
+
+    @asynccontextmanager
+    async def system_session(_user_id=None):
+        yield Session()
+
+    async def store(video_id, language, data):
+        key = service.normalize_language_code(language)
+        rows[(video_id, key)] = SimpleNamespace(language_key=key, segments=data["segments"], fetched_at=datetime.now(UTC))
+
+    monkeypatch.setattr(service, "get_system_session", system_session)
+    monkeypatch.setattr(service, "_store_cached_transcript", store)
+    return rows
+
+
+async def ask_for_missing_video():
+    with pytest.raises(service.TranscriptProviderError) as caught:
+        await service.load_youtube_transcript(VIDEO)
+    return caught.value.code
+
+
+@pytest.mark.asyncio
+async def test_a_video_without_captions_is_not_asked_for_again(monkeypatch):
+    rows = memory_cache(monkeypatch)
+    requests = install(monkeypatch, primary=httpx.Response(404), supadata=[SUPADATA_NO_CAPTIONS] * 2)
+
+    assert await ask_for_missing_video() == "TRANSCRIPT_UNAVAILABLE"
+    assert await ask_for_missing_video() == "TRANSCRIPT_UNAVAILABLE"
+    assert hosts(requests) == [PRIMARY_HOST, SUPADATA_HOST]
+
+    # Once the answer expires the providers are asked again.
+    rows[(VIDEO, "")].fetched_at -= service.UNAVAILABLE_MAX_AGE + timedelta(seconds=1)
+    await ask_for_missing_video()
+    assert len(requests) == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("primary,fallback", [
+    (httpx.Response(500), httpx.Response(500, json={})),
+    (httpx.Response(404), httpx.Response(429, json={})),
+])
+async def test_an_unconfirmed_failure_is_not_remembered(monkeypatch, primary, fallback):
+    rows = memory_cache(monkeypatch)
+    install(monkeypatch, primary=primary, supadata=[fallback])
+
+    await ask_for_missing_video()
+
+    assert rows == {}

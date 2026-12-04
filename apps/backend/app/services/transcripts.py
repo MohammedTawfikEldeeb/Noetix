@@ -26,6 +26,9 @@ PRIMARY_DEADLINE_WITH_FALLBACK = 20.0
 FALLBACK_DEADLINE = 60.0
 # Captions on a published video almost never change; refresh occasionally in case they do.
 CACHE_MAX_AGE = timedelta(days=30)
+# A "no captions" answer is remembered so the paid providers are not asked again. It expires
+# because YouTube can add captions after a video is published.
+UNAVAILABLE_MAX_AGE = timedelta(days=7)
 
 
 class TranscriptProviderError(Exception):
@@ -33,6 +36,8 @@ class TranscriptProviderError(Exception):
         self.code = code
         self.message = message
         self.retryable = retryable
+        # False when the fallback broke before it could confirm a "no captions" answer.
+        self.confirmed = True
 
 
 def normalize_language_code(language: str | None) -> str:
@@ -79,6 +84,7 @@ async def get_youtube_transcript(video_id: str, language: str | None = None) -> 
             logger.warning("transcripts.fallback_failed video=%s code=%s", video_id, fallback_error.code, exc_info=True)
             if fallback_error.code == "TRANSCRIPT_UNAVAILABLE":
                 raise fallback_error
+            primary_error.confirmed = False
             raise primary_error
 
 
@@ -237,7 +243,8 @@ async def read_cached_transcript(video_id: str, language: str | None = None, *, 
         logger.warning("transcripts.cache_read_failed", exc_info=True)
         return None
     now = datetime.now(UTC)
-    eligible = [candidate for candidate in rows if allow_stale or now - candidate.fetched_at <= CACHE_MAX_AGE]
+    # A row without segments records "no captions" (see _known_unavailable).
+    eligible = [candidate for candidate in rows if candidate.segments and (allow_stale or now - candidate.fetched_at <= CACHE_MAX_AGE)]
     row = next((candidate for candidate in eligible if candidate.language_key == lang_key), None)
     if row is None and lang_key:
         # Reuse a default ('') entry when its detected caption language matches what was requested.
@@ -272,6 +279,17 @@ async def _store_cached_transcript(video_id: str, language: str | None, data: di
         logger.warning("transcripts.cache_write_failed", exc_info=True)
 
 
+async def _known_unavailable(video_id: str, language: str | None) -> bool:
+    """Whether the providers recently said this video has no captions in this language."""
+    try:
+        async with get_system_session() as session:
+            row = await session.get(YoutubeTranscriptCache, (video_id, normalize_language_code(language)))
+    except Exception:
+        logger.warning("transcripts.cache_read_failed", exc_info=True)
+        return False
+    return row is not None and not row.segments and datetime.now(UTC) - row.fetched_at <= UNAVAILABLE_MAX_AGE
+
+
 _in_flight: dict[tuple[str, str], asyncio.Task[dict[str, object]]] = {}
 
 
@@ -283,16 +301,20 @@ async def load_youtube_transcript(video_id: str, language: str | None = None) ->
     cached = await read_cached_transcript(video_id, language)
     if cached:
         return cached
+    if await _known_unavailable(video_id, language):
+        raise TranscriptProviderError("TRANSCRIPT_UNAVAILABLE", "No transcript is available for this video.")
     key = (video_id, normalize_language_code(language))
     task = _in_flight.get(key)
     if task is None:
         async def fetch() -> dict[str, object]:
             try:
                 data = await get_youtube_transcript(video_id, language)
-            except TranscriptProviderError:
+            except TranscriptProviderError as error:
                 stale = await read_cached_transcript(video_id, language, allow_stale=True)
                 if stale:
                     return stale
+                if error.code == "TRANSCRIPT_UNAVAILABLE" and error.confirmed:
+                    await _store_cached_transcript(video_id, language, {"segments": [], "source_hash": ""})
                 raise
             data = {**data, "source_hash": transcript_source_hash(list(data["segments"]))}
             await _store_cached_transcript(video_id, language, data)
