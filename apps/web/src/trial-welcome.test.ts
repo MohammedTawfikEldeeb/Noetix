@@ -6,7 +6,10 @@ const memory = () => {
   return { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => { items.set(key, value); } };
 };
 const api = (trial: unknown) => async (url: string) => new Response(JSON.stringify(
-  url.endsWith('/billing/me') ? { trial } : { quotas: [{ key: 'premium_credits', limit: 50 }] },
+  url.endsWith('/billing/me') ? { trial } : { quotas: [
+    { key: 'premium_credits', limit: 20 }, { key: 'basic_summaries', limit: 50 }, { key: 'chat_messages', limit: 50 },
+    { key: 'note_drafts', limit: 20 }, { key: 'transcripts', limit: 50 },
+  ] },
 ));
 
 describe('trial welcome', () => {
@@ -15,7 +18,7 @@ describe('trial welcome', () => {
   it('says what a running trial gives, once per account', async () => {
     const store = memory();
     const found = await loadTrialWelcome('t', 'user-a', '/api', store, api(running));
-    expect(found).toMatchObject({ daysLeft: 7, credits: 50 });
+    expect(found).toMatchObject({ daysLeft: 7, credits: 20, summaries: 50, chats: 50, noteDrafts: 20, transcripts: 50 });
     markTrialWelcomeSeen('user-a', store);
     expect(await loadTrialWelcome('t', 'user-a', '/api', store, api(running))).toBeNull();
     expect(await loadTrialWelcome('t', 'user-b', '/api', store, api(running))).not.toBeNull();

@@ -5,20 +5,32 @@ import { getApiBase } from './api-base';
 import { loadTrialWelcome, markTrialWelcomeSeen, type TrialWelcomeInfo } from './trial-welcome';
 import './trial-welcome.css';
 
+const count = (value: number) => value.toLocaleString('en-US');
+
+/** The trial has its own, smaller limits than Pro, so the welcome names them. */
 function trialCopy(info: TrialWelcomeInfo) {
+  const { credits, summaries, chats, noteDrafts, transcripts } = info;
+  const known = summaries && chats && noteDrafts && transcripts;
   return {
     days: `${info.daysLeft} ${info.daysLeft === 1 ? 'day' : 'days'}`,
     ends: info.endsAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
     perks: [
-      'The advanced models, like Claude Sonnet and GPT-5.4',
-      `${info.credits ? `${info.credits.toLocaleString('en-US')} premium credits` : 'Premium credits'} to use on them`,
-      'More summaries and chat, unlimited highlights and notes',
+      `${credits ? `${count(credits)} premium credits` : 'Some premium credits'} for the advanced models, like Claude Sonnet and GPT-5.4`,
+      ...(known
+        ? [`${count(summaries)} summaries and ${count(chats)} chat messages`, `${count(noteDrafts)} AI note drafts and ${count(transcripts)} video transcripts`]
+        : ['A limited number of summaries, chat messages, note drafts and transcripts']),
+      'Unlimited highlights, notes and exports',
     ],
   };
 }
 
 function Perks({ perks }: { perks: string[] }) {
-  return <ul>{perks.map((perk) => <li key={perk}><Check size={15} aria-hidden="true"/><span>{perk}</span></li>)}</ul>;
+  return (
+    <>
+      <p className="trial-limits-lead">The trial has its own limits, smaller than the paid Pro plan. In total it includes:</p>
+      <ul>{perks.map((perk) => <li key={perk}><Check size={15} aria-hidden="true"/><span>{perk}</span></li>)}</ul>
+    </>
+  );
 }
 
 /**
@@ -30,7 +42,7 @@ export function TrialHandoffCard({ info, onContinue }: { info: TrialWelcomeInfo;
   return (
     <div className="trial-handoff">
       <span className="trial-modal-badge"><Sparkles size={13} aria-hidden="true"/> Pro trial · {days} left</span>
-      <h1>You have Pro free for {days}</h1>
+      <h1>Try Pro free for {days}</h1>
       <p>Your new account comes with a Pro trial until {ends}. No card needed: when it ends you move to the Free plan.</p>
       <Perks perks={perks}/>
       <button type="button" className="button button-primary full-button" onClick={onContinue} autoFocus>Continue <ArrowRight size={15} aria-hidden="true"/></button>
@@ -70,7 +82,7 @@ export function TrialWelcome({ session }: { session: Session }) {
     <div className="trial-modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div className="trial-modal" role="dialog" aria-modal="true" aria-labelledby="trial-modal-title" aria-describedby="trial-modal-text">
         <span className="trial-modal-badge"><Sparkles size={13} aria-hidden="true"/> Pro trial · {days} left</span>
-        <h2 id="trial-modal-title">Welcome! You have Pro free for {days}</h2>
+        <h2 id="trial-modal-title">Welcome! Try Pro free for {days}</h2>
         <p id="trial-modal-text">Your new account comes with a Pro trial until {ends}. No card needed: when it ends you move to the Free plan.</p>
         <Perks perks={perks}/>
         <div className="trial-modal-actions">

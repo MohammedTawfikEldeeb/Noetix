@@ -3,8 +3,12 @@
 export interface TrialWelcomeInfo {
   daysLeft: number;
   endsAt: Date;
-  /** Premium credits the trial includes; null when the API did not say. */
+  /** What the whole trial includes; each is null when the API did not say. */
   credits: number | null;
+  summaries: number | null;
+  chats: number | null;
+  noteDrafts: number | null;
+  transcripts: number | null;
 }
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
@@ -31,8 +35,19 @@ export async function loadTrialWelcome(
     const endsAt = new Date(typeof trial?.ends_at === 'string' ? trial.ends_at : Number.NaN);
     if (typeof daysLeft !== 'number' || !(daysLeft > 0) || Number.isNaN(endsAt.getTime())) return null;
     const entitlements = await get('/billing/entitlements').catch(() => null) as { quotas?: Array<{ key?: string; limit?: unknown }> } | null;
-    const limit = entitlements?.quotas?.find((quota) => quota.key === 'premium_credits')?.limit;
-    return { daysLeft: Math.ceil(daysLeft), endsAt, credits: typeof limit === 'number' && limit > 0 ? limit : null };
+    const limit = (key: string): number | null => {
+      const value = entitlements?.quotas?.find((quota) => quota.key === key)?.limit;
+      return typeof value === 'number' && value > 0 ? value : null;
+    };
+    return {
+      daysLeft: Math.ceil(daysLeft),
+      endsAt,
+      credits: limit('premium_credits'),
+      summaries: limit('basic_summaries'),
+      chats: limit('chat_messages'),
+      noteDrafts: limit('note_drafts'),
+      transcripts: limit('transcripts'),
+    };
   } catch {
     return null;
   }
