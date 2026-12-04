@@ -223,7 +223,7 @@ def pdf_source_url(raw_url: str | None, file_name: str | None) -> str:
         parsed = urlsplit(raw_url)
         if parsed.scheme == "file":
             file_name = file_name or unquote(parsed.path.rsplit("/", 1)[-1])
-    name = (file_name or "document.pdf").strip()[:200] or "document.pdf"
+    name = (file_name or "document.pdf").replace("\x00", "").strip()[:200] or "document.pdf"
     return f"file:///{name}"
 
 

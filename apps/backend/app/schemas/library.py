@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
 
 def non_blank(value: str) -> str:
@@ -12,23 +12,43 @@ def non_blank(value: str) -> str:
     return stripped
 
 
-class NoteCreate(BaseModel):
+def _strip_nul(value: object) -> object:
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, list):
+        return [_strip_nul(item) for item in value]
+    if isinstance(value, dict):
+        return {_strip_nul(key): _strip_nul(item) for key, item in value.items()}
+    return value
+
+
+class TextInput(BaseModel):
+    """A request body whose strings may be stored. Postgres text cannot hold NUL, and pdf.js
+    emits it for glyphs a font does not map to Unicode, so it is removed before validation."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_nul(cls, data: object) -> object:
+        return _strip_nul(data)
+
+
+class NoteCreate(TextInput):
     body: Annotated[str, Field(min_length=1, max_length=20_000), AfterValidator(non_blank)]
     start_seconds: float | None = Field(default=None, ge=0)
     source_text: str | None = Field(default=None, max_length=20_000)
     instruction: str | None = Field(default=None, max_length=2_000)
 
 
-class NoteDraftCreate(BaseModel):
+class NoteDraftCreate(TextInput):
     start_seconds: float = Field(ge=0)
     instruction: str = Field(default="", max_length=2_000)
 
 
-class NoteUpdate(BaseModel):
+class NoteUpdate(TextInput):
     body: Annotated[str, Field(min_length=1, max_length=20_000), AfterValidator(non_blank)]
 
 
-class HighlightCreate(BaseModel):
+class HighlightCreate(TextInput):
     selected_text: Annotated[str, Field(min_length=1, max_length=20_000), AfterValidator(non_blank)]
     color: Literal["blue", "yellow", "green", "pink", "purple", "orange", "red"] = "yellow"
     anchor_data: dict[str, str] | None = None
@@ -47,19 +67,19 @@ class HighlightCreate(BaseModel):
         return value
 
 
-class WebPageCreate(BaseModel):
+class WebPageCreate(TextInput):
     url: str = Field(min_length=8, max_length=4_000)
     title: Annotated[str, Field(min_length=1, max_length=500), AfterValidator(non_blank)]
     extracted_text: Annotated[str, Field(min_length=1, max_length=160_000), AfterValidator(non_blank)]
 
 
-class PdfOutlineItem(BaseModel):
+class PdfOutlineItem(TextInput):
     title: str = Field(min_length=1, max_length=300)
     page: int = Field(ge=1)
     depth: int = Field(default=0, ge=0, le=12)
 
 
-class PdfCreate(BaseModel):
+class PdfCreate(TextInput):
     """A PDF's text, extracted page by page in the browser (pdf.js)."""
 
     url: str | None = Field(default=None, max_length=4_000)
@@ -81,7 +101,7 @@ class PdfSummaryCreate(BaseModel):
     force_regenerate: bool = False
 
 
-class WebPageSummaryCreate(BaseModel):
+class WebPageSummaryCreate(TextInput):
     content_id: UUID
     selection_text: Annotated[str, Field(min_length=1, max_length=20_000), AfterValidator(non_blank)] | None = None
     # No "transcript": that style breaks a summary into timestamped segments,
@@ -90,13 +110,13 @@ class WebPageSummaryCreate(BaseModel):
     force_regenerate: bool = False
 
 
-class WebPageNoteDraftCreate(BaseModel):
+class WebPageNoteDraftCreate(TextInput):
     content_id: UUID
     selected_text: str | None = Field(default=None, max_length=20_000)
     instruction: str = Field(default="", max_length=2_000)
 
 
-class ChatMessageCreate(BaseModel):
+class ChatMessageCreate(TextInput):
     conversation_id: UUID | None = None
     body: Annotated[str, Field(min_length=1, max_length=12_000), AfterValidator(non_blank)]
 
