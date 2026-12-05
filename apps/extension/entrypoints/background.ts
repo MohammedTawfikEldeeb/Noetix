@@ -13,6 +13,7 @@ import {
 } from '../features/preferences/services/preferences.storage';
 import type { NotionConnectionInfo } from '../features/preferences/types/preferences.types';
 import { registerPdfHighlightMenu } from '../features/pdf/services/pdf-menu';
+import { injectYouTubeScript } from '../features/video/services/youtube-player.client';
 import { createRuntimeRouter } from '../infrastructure/messaging/runtime-messaging';
 import { isRecord } from '../shared/utils/guards';
 import { sha256 } from '../shared/utils/text';
@@ -226,6 +227,10 @@ export default defineBackground(() => {
     void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
     // Migrates legacy caches and removes orphaned cache keys once per install/update.
     void contentCache.maintenance().catch((error: unknown) => console.warn('[Noetix] Cache maintenance failed:', error));
+    // YouTube tabs that are already open get a working toolbar without being reloaded.
+    void chrome.tabs.query({ url: 'https://www.youtube.com/*' })
+      .then((tabs) => Promise.allSettled(tabs.flatMap((tab) => tab.id === undefined ? [] : [injectYouTubeScript(tab.id)])))
+      .catch(() => undefined);
   });
 
   chrome.action.onClicked.addListener((tab) => {

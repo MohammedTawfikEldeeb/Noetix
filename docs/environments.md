@@ -218,8 +218,8 @@ Also public. **Never put a secret key here.**
 | `VITE_NOETIX_WEB_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | `https://noetixhub.com,https://www.noetixhub.com` (the only pages allowed to message the extension) |
 | `VITE_SENTRY_DSN` | empty | A Sentry Browser project DSN |
 
-The API and Supabase allow the extension through CORS, so it needs no `host_permissions` and users
-never see an "allow access" prompt for them.
+The API and Supabase allow the extension through CORS, so they need no `host_permissions` and users
+never see an "allow access" prompt for them. The only entry there is `https://www.youtube.com/*`.
 
 ### Google sign-in
 

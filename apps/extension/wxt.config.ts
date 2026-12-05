@@ -71,10 +71,13 @@ export default defineConfig({
       name: '__MSG_extName__',
       short_name: 'Noetix',
       description: '__MSG_extDescription__',
-      version: '0.1.8',
+      version: '0.1.9',
       homepage_url: 'https://noetixhub.com',
       permissions: ['sidePanel', 'activeTab', 'storage', 'scripting', 'contextMenus'],
       externally_connectable: { matches: webOrigins(env, mode).map((origin) => `${origin}/*`) },
+      // YouTube is already covered by the content script's install warning. Naming it here also
+      // lets Noetix add that script to tabs opened before an install or update.
+      host_permissions: ['https://www.youtube.com/*'],
       // api.noetixhub.com and Supabase both allow CORS from chrome-extension:// origins,
       // so neither needs host_permissions (which would show extra domains in the install prompt).
       // Never ask for access to them before calling them either.

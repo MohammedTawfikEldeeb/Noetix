@@ -1,3 +1,5 @@
+🎁 Teste o Pro grátis por 7 dias, sem cartão. O teste tem limites (veja os planos abaixo).
+
 Noetix é uma ferramenta de IA para resumir e fazer anotações de YouTube, PDFs e páginas web. Obtenha o resumo de um vídeo do YouTube a partir da transcrição, converse com um PDF, destaque artigos e exporte suas notas para o Notion ou o Obsidian. Funciona no painel lateral do Chrome, ao lado do que você está assistindo ou lendo.
 
 RESUMO E TRANSCRIÇÃO DO YOUTUBE
@@ -27,6 +29,7 @@ COMO FUNCIONA
 3. Resuma, pergunte, destaque ou anote. Seu trabalho fica salvo na sua conta.
 
 PLANOS
+Toda conta nova começa com um teste grátis do Pro por 7 dias, sem cartão. O teste tem limites definidos: 50 resumos, 50 mensagens de chat, 20 rascunhos de notas com IA, 50 transcrições de vídeo e 20 créditos premium para modelos avançados. Quando termina, você passa para o plano gratuito, sem cobrança.
 O plano gratuito inclui 5 resumos, 5 mensagens de chat e 5 rascunhos de notas com IA por semana, e 20 transcrições de vídeo por mês. Os planos pagos, cobrados em noetixhub.com, aumentam esses limites e adicionam mais modelos de IA e armazenamento em nuvem para arquivos PDF. Os modelos avançados estão apenas em alguns planos pagos.
 
 BOM SABER

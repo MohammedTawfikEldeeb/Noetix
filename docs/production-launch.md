@@ -269,7 +269,7 @@ cd D:\Mohamed\Projects\chrome-extention\Noetix\apps\extension; npm run zip
 - [ ] `description` في `wxt.config.ts` قصيرة ومش بتقول المنتج بيعمل إيه. مثلاً: `Summarize YouTube videos, web pages and PDFs, ask questions, take notes and export them.` (الحد 132 حرف).
 - [ ] لو هترفع زيب جديد، زوّد `version`.
 - [ ] جرّب الـ production build من `.output/chrome-mv3` وافتح الـ console.
-- [ ] مفيش `localhost` في `manifest.json` الناتج، ومفيش `host_permissions` خالص.
+- [ ] مفيش `localhost` في `manifest.json` الناتج، و`host_permissions` فيها `https://www.youtube.com/*` بس.
 
 ### Store listing
 - [ ] وصف كامل صادق، من غير حشو كلمات مفتاحية.

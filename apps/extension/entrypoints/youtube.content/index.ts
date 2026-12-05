@@ -5,7 +5,7 @@ export default defineContentScript({
   // script limited to /watch never runs for someone who started on the home page.
   matches: ['https://www.youtube.com/*'],
   runAt: 'document_idle',
-  main() {
+  main(ctx) {
     const actions = [
       { id: 'Summary', label: 'Summary', icon: '<path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-2-5.8L4 11l6-2.2L12 3Z"/><path d="m19 14 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14Z"/>' },
       { id: 'Transcript', label: 'Transcript', icon: '<path d="M6 5h12M6 9h12M6 13h8M6 17h6"/><path d="M4 2h16a2 2 0 0 1 2 2v16l-4-3H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/>' },
@@ -15,14 +15,22 @@ export default defineContentScript({
     let statusTimer = 0;
     let hoverCollapseTimer = 0;
 
+    let toolbarHost: HTMLElement | null = null;
+
     const attachToolbar = () => {
+      // A copy left behind by an update or reload can't reach the extension any more.
+      if (ctx.isInvalid) return;
       // Buttons belong to watch pages only; the player element can outlive the page it was on.
       if (location.pathname !== '/watch') {
-        document.querySelectorAll('[data-noetix-toolbar]').forEach((toolbarHost) => toolbarHost.remove());
+        document.querySelectorAll('[data-noetix-toolbar]').forEach((existing) => existing.remove());
         return;
       }
       const player = document.querySelector<HTMLElement>('#movie_player');
-      if (!player || player.querySelector(':scope > [data-noetix-toolbar]')) return;
+      if (!player) return;
+      const existing = player.querySelector(':scope > [data-noetix-toolbar]');
+      if (existing && existing === toolbarHost) return;
+      // Replace a toolbar an earlier copy of this script drew; its buttons are dead.
+      existing?.remove();
       const host = document.createElement('div');
       host.dataset.noetixToolbar = 'true';
       const shadow = host.attachShadow({ mode: 'open' });
@@ -184,6 +192,7 @@ export default defineContentScript({
         });
       });
       player.appendChild(host);
+      toolbarHost = host;
     };
 
     attachToolbar();

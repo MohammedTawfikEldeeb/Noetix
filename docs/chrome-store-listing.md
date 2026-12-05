@@ -17,6 +17,8 @@
 **Description:**
 
 ```text
+🎁 Try Pro free for 7 days, no card needed. Trial limits apply (see PLANS below).
+
 Noetix is an AI summarizer and note taker for YouTube, PDFs and web pages. Get a YouTube summary from the video's transcript, chat with a PDF, highlight articles, and export your notes to Notion or Obsidian. It works in Chrome's side panel, next to what you are watching or reading.
 
 YOUTUBE SUMMARY AND TRANSCRIPT
@@ -46,6 +48,7 @@ HOW IT WORKS
 3. Summarize, ask, highlight or take a note. Your work is saved to your account.
 
 PLANS
+Every new account starts with a free 7-day Pro trial, no card needed. The trial has set limits: 50 summaries, 50 chat messages, 20 AI note drafts, 50 video transcripts and 20 premium credits for advanced models. When it ends you move to the free plan, with no charge.
 The free plan includes 5 summaries, 5 chat messages and 5 AI note drafts a week, and 20 video transcripts a month. Paid plans, billed on noetixhub.com, raise these limits, add more AI models and cloud storage for PDF files. Advanced models are only on some paid plans.
 
 GOOD TO KNOW
@@ -109,7 +112,7 @@ Noetix helps users understand and remember the content they choose to open (YouT
 | `scripting` | `Injects the extension's bundled script into pages the user has granted access to, in order to read the page text, show the selection toolbar and restore the user's highlights.` |
 | `contextMenus` | `Adds right-click actions (highlight, summarize, note, ask) for text selected in Chrome's PDF viewer, which does not allow an on-page toolbar.` |
 | `downloads` | `Optional, requested at the first file export, to save Markdown or text files into Noetix folders in Downloads.` |
-| Host permissions | `No host permission is required at install. Access to other sites and local files is optional and requested at runtime, only when the user opens Noetix on that page or PDF, so its text can be read. The content script on youtube.com adds Noetix buttons on video pages only and reads the player's current time for timestamped notes.` |
+| Host permissions | `The only host permission at install is https://www.youtube.com/*. The content script there adds Noetix buttons on video pages only and reads the player's current time for timestamped notes; the permission lets the extension add that script to YouTube tabs that were already open when it was installed or updated. Access to other sites and local files is optional and requested at runtime, only when the user opens Noetix on that page or PDF, so its text can be read.` |
 
 **Remote code:** اختار **No, I am not using remote code**.
 
