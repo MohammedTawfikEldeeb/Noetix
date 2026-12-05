@@ -3,7 +3,6 @@ import appIcon from '../../../assets/n_icon_withoutbackground.png';
 import { FEATURES } from './landing/features';
 import { localePath, t } from './i18n';
 
-export const extensionId = import.meta.env.VITE_CHROME_EXTENSION_ID as string | undefined;
 export const storeUrl = import.meta.env.VITE_CHROME_WEB_STORE_URL as string | undefined;
 
 export function Brand({ compact = false }: { compact?: boolean }) {

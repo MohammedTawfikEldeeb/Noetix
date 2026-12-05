@@ -1,0 +1,45 @@
+🎁 Teste Pro 7 Tage kostenlos, ohne Karte. Es gelten Testlimits (siehe Tarife weiter unten).
+
+Noetix ist ein KI-Werkzeug zum Zusammenfassen und Notieren für YouTube, PDFs und Webseiten. Erhalte eine YouTube-Zusammenfassung aus dem Transkript des Videos, chatte mit einem PDF, markiere Artikel und exportiere deine Notizen nach Notion oder Obsidian. Es arbeitet in der Seitenleiste von Edge, neben dem, was du gerade ansiehst oder liest.
+
+YOUTUBE-ZUSAMMENFASSUNG UND TRANSKRIPT
+• Fasse ein Video anhand seines Transkripts zusammen: kurzer Überblick, ausführliche Analyse oder Durchgang nach Zeitstempeln.
+• Durchsuche das Transkript und klicke auf eine Zeit, um zu dieser Stelle zu springen.
+• Stelle Fragen und erhalte Antworten mit Zeitstempeln, die du prüfen kannst.
+• Speichere Notizen auf die Sekunde genau, selbst geschrieben oder mit KI entworfen.
+
+MIT EINEM PDF CHATTEN
+• Öffne ein PDF aus dem Web oder lade eines von deinem Computer hoch.
+• Erhalte eine Zusammenfassung und stelle dann Fragen. Antworten nennen anklickbare Seiten.
+• Markiere Textstellen im Noetix Reader.
+
+WEBSEITEN ZUSAMMENFASSEN UND MARKIEREN
+• Fasse einen ganzen Artikel oder nur die ausgewählte Stelle zusammen.
+• Markiere Text in sieben Farben und füge Notizen hinzu.
+• Stelle Fragen zur Seite, ohne sie zu verlassen.
+
+NOTIZEN BEHALTEN UND EXPORTIEREN
+• Finde deine Zusammenfassungen, Markierungen und Notizen in deiner Bibliothek auf noetixhub.com wieder.
+• Exportiere nach Notion, Obsidian, Markdown oder als reinen Text.
+• Wähle die Sprache, in der Noetix schreibt, auch Deutsch.
+
+SO FUNKTIONIERT ES
+1. Melde dich mit Google an. Ein Noetix-Konto ist erforderlich.
+2. Öffne ein YouTube-Video, eine Webseite oder ein PDF und öffne Noetix.
+3. Fasse zusammen, frage, markiere oder notiere. Deine Arbeit wird in deinem Konto gespeichert.
+
+TARIFE
+Jedes neue Konto startet mit einer kostenlosen 7-tägigen Pro-Testphase, ohne Karte. Die Testphase hat feste Limits: 50 Zusammenfassungen, 50 Chatnachrichten, 20 KI-Notizentwürfe, 50 Videotranskripte und 20 Premium-Credits für fortgeschrittene Modelle. Danach wechselst du ohne Kosten zum kostenlosen Tarif.
+Der kostenlose Tarif enthält 5 Zusammenfassungen, 5 Chatnachrichten und 5 KI-Notizentwürfe pro Woche sowie 20 Videotranskripte pro Monat. Kostenpflichtige Tarife, die auf noetixhub.com abgerechnet werden, erhöhen diese Grenzen und bieten mehr KI-Modelle und Cloud-Speicher für PDF-Dateien. Fortgeschrittene Modelle gibt es nur in einigen kostenpflichtigen Tarifen.
+
+GUT ZU WISSEN
+• Die Oberfläche von Noetix ist auf Englisch.
+• Videozusammenfassungen benötigen ein verfügbares Transkript. Manche Videos, auch einige sehr lange, funktionieren möglicherweise nicht.
+• PDFs benötigen auswählbaren Text. Gescannte Seiten können noch nicht gelesen werden. Der kostenlose Tarif liest PDFs mit bis zu 50 Seiten.
+• Wenn du Noetix auf einer Seite oder einem PDF öffnest, wird der Text in deinem Konto gespeichert, und der für deine Anfrage nötige Text wird an unsere KI-Anbieter gesendet.
+• KI-Antworten können falsch sein. Prüfe Wichtiges anhand der Quelle.
+
+Noetix steht in keiner Verbindung zu YouTube, Notion oder Obsidian.
+
+Datenschutzerklärung: https://noetixhub.com/privacy
+Support: support@noetixhub.com

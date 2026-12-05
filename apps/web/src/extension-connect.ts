@@ -1,13 +1,7 @@
 import { useEffect } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { getApiBase } from './api-base';
-import { extensionId } from './shared';
-
-declare global {
-  interface Window {
-    chrome?: { runtime?: { sendMessage: (extensionId: string, message: unknown) => Promise<unknown> } };
-  }
-}
+import { canMessageExtension, extensionIds, sendToExtension } from './extension-messaging';
 
 type Reply = { ok?: boolean; needsSession?: boolean; error?: string } | undefined;
 
@@ -44,19 +38,19 @@ export function connectExtension(session: Session, options: ConnectExtensionOpti
 
 async function connectOnce(session: Session, options: ConnectExtensionOptions): Promise<void> {
   const params = new URLSearchParams(window.location.search);
-  if (!extensionId) throw new Error('The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID in apps/web/.env.development (or .env.production) and restart the website.');
+  if (!extensionIds().length) throw new Error('The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID in apps/web/.env.development (or .env.production) and restart the website.');
   if (!window.chrome?.runtime?.sendMessage) throw new Error('This page cannot message Chrome extensions. Open Noetix in Chrome or Edge and retry.');
   const tokenHash = await requestSignInCode(session);
   let reply: Reply;
   try {
-    reply = (await window.chrome.runtime.sendMessage(extensionId, {
+    reply = (await sendToExtension({
       type: 'NOETIX_AUTH_SUCCESS', tokenHash,
       destination: params.get('destination'), contentType: params.get('contentType'),
       returnToOrigin: options.returnToOrigin === true,
     })) as Reply;
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : '';
-    throw new Error(`Could not connect to the configured extension (${extensionId}). Check the installed extension ID and allow ${window.location.origin} in externally_connectable, then rebuild and reload the extension.${message ? ` Browser detail: ${message}` : ''}`);
+    throw new Error(`Could not connect to the configured extension (${extensionIds().join(', ')}). Check the installed extension ID and allow ${window.location.origin} in externally_connectable, then rebuild and reload the extension.${message ? ` Browser detail: ${message}` : ''}`);
   }
   if (reply?.ok !== true) throw new Error(reply?.error || 'The extension rejected the sign-in. Reload the extension and try again.');
 }
@@ -67,9 +61,9 @@ export async function notifyExtensionNotionStatus(
   notion: { connected: boolean; workspace_name?: string },
   returnToOrigin = false,
 ): Promise<void> {
-  if (!extensionId || !window.chrome?.runtime?.sendMessage) return;
+  if (!canMessageExtension()) return;
   try {
-    await window.chrome.runtime.sendMessage(extensionId, {
+    await sendToExtension({
       type: 'NOETIX_NOTION_STATUS_CHANGED',
       userId,
       notion,
@@ -92,15 +86,15 @@ const failedRecently = () => Date.now() - Number(sessionStorage.getItem(FAILED_A
  * either way, so every outcome is logged: otherwise a failure cannot be told from "not needed".
  */
 async function syncExtension(session: Session): Promise<void> {
-  if (syncing || !extensionId || !window.chrome?.runtime?.sendMessage || failedRecently()) return;
+  if (syncing || !canMessageExtension() || failedRecently()) return;
   syncing = true;
   try {
     const signedInAt = Date.parse(session.user.last_sign_in_at || '') || 0;
     let reply: Reply;
     try {
-      reply = (await window.chrome.runtime.sendMessage(extensionId, { type: 'NOETIX_AUTH_STATUS', signedInAt })) as Reply;
+      reply = (await sendToExtension({ type: 'NOETIX_AUTH_STATUS', signedInAt })) as Reply;
     } catch (cause) {
-      console.warn(`[Noetix] No extension answered at ${extensionId}:`, cause instanceof Error ? cause.message : cause);
+      console.warn(`[Noetix] No extension answered at ${extensionIds().join(', ')}:`, cause instanceof Error ? cause.message : cause);
       return;
     }
     if (reply?.ok !== true) {

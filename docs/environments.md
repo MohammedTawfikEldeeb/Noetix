@@ -200,6 +200,7 @@ Everything here ends up in the public JavaScript bundle. **Never put a secret ke
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | The dev project's URL and publishable key | The production project's |
 | `VITE_NOETIX_API_BASE` | `http://127.0.0.1:8000/api/v1` | `https://api.noetixhub.com/api/v1` |
 | `VITE_CHROME_EXTENSION_ID` | The unpacked extension's ID from `chrome://extensions` | The **Chrome Web Store** item ID (Developer Dashboard → the item). The site talks to the extension through it: a wrong ID breaks sign-in handoff. |
+| `VITE_EDGE_EXTENSION_ID` | empty | The Edge Add-ons **CRX ID** (Partner Center → Extension overview). Needed for sign-in handoff to the Edge store copy. |
 | `VITE_CHROME_WEB_STORE_URL` | empty | The store listing URL |
 | `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` | dev PostHog project or empty | production `phc_…`, `https://eu.i.posthog.com` |
 | `VITE_SENTRY_DSN` | empty | A Sentry **Browser/React** project DSN (only sent from production builds) |

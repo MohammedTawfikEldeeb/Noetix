@@ -17,6 +17,7 @@ import {
   Video,
   Zap,
 } from 'lucide-react';
+import { canMessageExtension, sendToExtension } from './extension-messaging';
 import './preferences.css';
 import { getApiBase } from './api-base';
 import { DeleteAccountSection } from './DeleteAccountSection';
@@ -106,7 +107,8 @@ function computeClientCacheSize(): string {
   }
 }
 
-function getExtensionId(): string | undefined {
+/** An extension ID given in the address bar (unpacked builds), tried before the store IDs. */
+function getExtensionIdOverride(): string | undefined {
   if (typeof window === 'undefined') return undefined;
   const urlExtId = new URLSearchParams(window.location.search).get('extId');
   if (urlExtId) {
@@ -117,7 +119,7 @@ function getExtensionId(): string | undefined {
     const saved = localStorage.getItem('noetix_extension_id');
     if (saved) return saved;
   } catch {}
-  return import.meta.env.VITE_CHROME_EXTENSION_ID as string | undefined;
+  return undefined;
 }
 
 const languageOptions = [
@@ -297,14 +299,14 @@ export function PreferencesPage({ session }: { session: Session }) {
         const info = (await res.json()) as NotionConnectionInfo;
         setNotionInfo(info);
         writePreferencesCache(session.user.id, preferencesRef.current, info);
-        const targetExtId = getExtensionId();
-        if (targetExtId && window.chrome?.runtime?.sendMessage) {
-          window.chrome.runtime.sendMessage(targetExtId, {
+        const override = getExtensionIdOverride();
+        if (canMessageExtension(override)) {
+          sendToExtension({
             type: 'NOETIX_NOTION_STATUS_CHANGED',
             userId: session.user.id,
             notion: info,
             returnToOrigin,
-          }).catch(() => undefined);
+          }, override).catch(() => undefined);
         }
         return info;
       }
@@ -561,13 +563,13 @@ export function PreferencesPage({ session }: { session: Session }) {
       writePreferencesCache(session.user.id, prefsToSave, notionInfo);
       setCacheSize(computeClientCacheSize());
 
-      const targetExtId = getExtensionId();
-      if (targetExtId && window.chrome?.runtime?.sendMessage) {
-        await window.chrome.runtime.sendMessage(targetExtId, {
+      const override = getExtensionIdOverride();
+      if (canMessageExtension(override)) {
+        await sendToExtension({
           type: 'NOETIX_PREFERENCES_UPDATED',
           userId: session.user.id,
           preferences: prefsToSave,
-        }).catch(() => undefined);
+        }, override).catch(() => undefined);
       }
 
       if (showSuccessToast) showToast('Preferences saved.');
