@@ -137,8 +137,8 @@ export const STYLES = [
 const LANGS = ['English', 'العربية', 'Español', 'Français', 'Deutsch', 'Português', 'हिन्दी', '日本語', '한국어', '中文'];
 
 export const FAQ = [
-  ['Does it work on every website?', 'Noetix works on web pages with readable text, on YouTube videos that have a transcript, and on PDFs with selectable text. Some browser pages, like the Chrome Web Store, can’t be opened by extensions.'],
-  ['Which PDFs can it read?', 'PDFs with selectable text, up to 150 MB. The Free plan covers documents of up to 50 pages; paid plans read up to 2,000. Scanned pages without a text layer can’t be read yet.'],
+  ['Does it work on every website?', 'Noetix works on web pages with readable text, on YouTube videos that have a transcript, and on PDFs. Some browser pages, like the Chrome Web Store, can’t be opened by extensions.'],
+  ['Which PDFs can it read?', 'PDFs up to 150 MB. The Free plan covers documents of up to 50 pages; paid plans read up to 2,000. Paid plans and the Pro trial can also read scanned pages in the extension, up to a monthly allowance.'],
   ['Can I use a PDF from my computer?', 'Yes. Upload it straight into Noetix Reader without changing any browser setting. To open local files in Chrome’s own viewer instead, turn on “Allow access to file URLs” for Noetix.'],
   ['Where does my saved content go?', 'Highlights, notes and summaries are saved to your Noetix account after you sign in, and show up in your Library on this site. Exports go where you choose; Notion and Obsidian need to be connected first.'],
   ['What happens if I export twice?', 'Exporting again with the same name replaces the previous export, so you never end up with duplicates.'],
@@ -259,7 +259,7 @@ export function HomePage({ session }: { session: Session | null }) {
         <Tile i={2} icon={<MessageCircle size={20}/>} title={t('Answers cite pages')}>{t('Click a page reference to check the source. Select a passage to ask about exactly that.')}</Tile>
         <Tile i={3} icon={<BookOpen size={20}/>} title={t('Long documents')}>{t('Read section by section, with deep Q&A across as many as 2,000 pages on paid plans.')}</Tile>
       </div>
-      <p className="lp-pdf-note">{t('PDFs need selectable text, so scanned pages can’t be read yet. The Free plan covers PDFs of up to 50 pages.')}</p>
+      <p className="lp-pdf-note">{t('Paid plans and the Pro trial can read scanned pages in the extension. The Free plan covers PDFs of up to 50 pages with selectable text.')}</p>
       <div className="lp-center" data-reveal><a className="button button-light" href={localePath('/pdf-summarizer')}>{t('More about the PDF summarizer')}<ArrowRight size={15}/></a></div>
     </div></section>
 

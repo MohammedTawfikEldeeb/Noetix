@@ -72,7 +72,7 @@ export function TermsPage() {
 export function PrivacyPage() {
   const mail = <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>;
   return (
-    <LegalShell kicker="LEGAL" title="Privacy Policy" updated="November 30, 2026">
+    <LegalShell kicker="LEGAL" title="Privacy Policy" updated="December 5, 2026">
       <section>
         <h2>1. Overview</h2>
         <p>
@@ -92,7 +92,7 @@ export function PrivacyPage() {
           <li><strong>Account details:</strong> your name, email address and profile picture link from Google when you sign in. We never receive your Google password.</li>
           <li><strong>YouTube videos:</strong> when the Noetix panel works on a video, we save its ID, address, title and transcript to your library.</li>
           <li><strong>Web pages:</strong> when you give Noetix access to a page and open the panel on it, the page’s address, title and readable text are saved to your account. This happens when the panel loads the page, before you ask for a summary.</li>
-          <li><strong>PDF documents:</strong> when Noetix opens a PDF, including one from your computer, we save its extracted text, file name, outline, a fingerprint of the file and, for a PDF from the web, its address. The file itself is covered in section 5.</li>
+          <li><strong>PDF documents:</strong> when Noetix opens a PDF, including one from your computer, we save its extracted text, file name, outline, a fingerprint of the file and, for a PDF from the web, its address. The file itself is covered in section 5. If you choose to have scanned pages read, the extension sends a picture of each of those pages to be turned into text; we do not keep the picture.</li>
           <li><strong>What you create:</strong> summaries, notes, highlights and the text you select, chat messages, and your settings.</li>
           <li><strong>Connections and exports:</strong> if you connect Notion, an access token (stored encrypted) and your workspace name; and a history of your exports.</li>
           <li><strong>Plan and usage:</strong> your plan, billing dates, how much of each allowance you used, and technical records of AI requests (feature, model, size and cost).</li>
@@ -140,7 +140,7 @@ export function PrivacyPage() {
           <li><strong>Google:</strong> sign-in. Our website and extension also load fonts from Google, and video thumbnails come from YouTube, so Google receives your IP address with those requests.</li>
           <li><strong>Railway:</strong> hosting for our servers.</li>
           <li><strong>Cloudflare:</strong> the website, cloud PDF files and incoming support email.</li>
-          <li><strong>SovereignEG:</strong> AI processing. The text needed for your request (such as a transcript, page or PDF text, your question and chat context) is sent to it, and for large PDFs, text used to make the document searchable. SovereignEG may use the provider of the model you pick (for example Anthropic, OpenAI, Google, Meta, Mistral, Qwen or Z.ai) to produce the answer.</li>
+          <li><strong>SovereignEG:</strong> AI processing. The text needed for your request (such as a transcript, page or PDF text, your question and chat context) is sent to it, for large PDFs, text used to make the document searchable, and, when you ask for scanned PDF pages to be read, pictures of those pages. SovereignEG may use the provider of the model you pick (for example Anthropic, OpenAI, Google, Meta, Mistral, Qwen or Z.ai) to produce the answer.</li>
           <li><strong>FreeTranscriptAPI:</strong> receives the ID of a YouTube video, and the caption language if one is chosen, to fetch its transcript.</li>
           <li><strong>Supadata:</strong> receives the same, only when FreeTranscriptAPI cannot return the transcript.</li>
           <li><strong>Whop:</strong> checkout, payments and subscriptions.</li>

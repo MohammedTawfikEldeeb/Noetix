@@ -64,7 +64,7 @@ export const FEATURES: FeatureContent[] = [
       { title: 'Long documents', text: 'Paid plans read PDFs of up to 2,000 pages, with deep Q&A across the document.' },
     ],
     faq: [
-      ['Which PDFs can it read?', 'PDFs with selectable text, up to 150 MB. Scanned pages without a text layer can’t be read yet.'],
+      ['Which PDFs can it read?', 'PDFs up to 150 MB. Scanned pages are read in the extension on paid plans and the Pro trial.'],
       ['How long can the PDF be?', 'Up to 50 pages on the Free plan and up to 2,000 pages on paid plans.'],
       ['Can I use a PDF saved on my computer?', 'Yes. Upload it into Noetix Reader. To use local files in Chrome’s own viewer instead, turn on “Allow access to file URLs” for Noetix.'],
       ['Do PDF summaries have their own limit?', 'No. They share one allowance with video and web page summaries. The Free plan includes 5 a week.'],
