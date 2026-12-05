@@ -71,7 +71,7 @@ def test_the_quota_keys_cover_every_metered_surface_once():
     assert len(QUOTA_KEYS) == len(set(QUOTA_KEYS))
     assert set(QUOTA_KEYS) == {
         "basic_summaries", "premium_credits", "chat_messages",
-        "note_drafts", "transcripts", "highlights", "notes", "exports",
+        "note_drafts", "ocr_pages", "transcripts", "highlights", "notes", "exports",
         "pdf_cloud_storage_mb",
     }
 

@@ -72,6 +72,12 @@ export async function savePdf(apiBase: string, input: {
   return toPdf(await readJson<PdfContent>(response, 'Could not save this PDF'));
 }
 
+/** POST /content/pdf/ocr-page: one scanned page (a base64 JPEG) read into text. */
+export async function readScannedPage(apiBase: string, image: string): Promise<string> {
+  const response = await authenticatedFetch(apiBase, '/content/pdf/ocr-page', { method: 'POST', body: JSON.stringify({ image }) });
+  return (await readJson<{ text: string }>(response, 'Could not read this page')).text;
+}
+
 /**
  * POST /summaries/pdf/stream. A long PDF reports progress ("Reading part 3 of 12…") through
  * `onStage` before the summary text streams in.

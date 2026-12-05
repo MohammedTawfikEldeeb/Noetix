@@ -101,7 +101,7 @@ def _quota_message(
     label: str, limit: int, period: str, required_plan_name: str | None, plan_id: str | None = None
 ) -> str:
     if limit <= 0:
-        allowance = f"{label.capitalize()} are not included in your plan."
+        allowance = f"{label[0].upper()}{label[1:]} are not included in your plan."
     elif plan_id == TRIAL_PLAN_ID:
         # The trial's window is the trial itself: it ends on Free rather than resetting.
         allowance = f"You have used the {limit:,} {label} in your Pro trial."

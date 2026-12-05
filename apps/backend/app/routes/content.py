@@ -1,3 +1,4 @@
+import base64
 import json
 from typing import Literal
 from uuid import UUID
@@ -11,8 +12,10 @@ from app.db.models import ContentItem, Conversation, Highlight, Note, Summary, U
 from app.db.session import get_system_session, get_user_session
 from app.routes.highlights import highlight_payload
 from app.routes.notes import note_payload
-from app.schemas.library import PdfCreate, PdfUploadUrlRequest, WebPageCreate
+from app.schemas.library import PdfCreate, PdfOcrPageRequest, PdfUploadUrlRequest, WebPageCreate
 from app.services.billing.quotas import quotas_for
+from app.services.llm.base import LLMProviderError
+from app.services.ocr import read_page_for_user
 from app.services.r2_storage import (
     MAX_PDF_CLOUD_FILE_BYTES,
     R2StorageError,
@@ -317,6 +320,24 @@ async def upsert_pdf(
         schedule_indexing(content.id, user.id)
         payload["index_status"] = "indexing"
     return payload
+
+
+@router.post("/pdf/ocr-page")
+async def ocr_pdf_page(
+    request: PdfOcrPageRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, str]:
+    """Reads one scanned page into text. Spends one `ocr_pages`; a failed read is not charged."""
+    try:
+        image = base64.b64decode(request.image, validate=True)
+    except ValueError:
+        image = b""
+    if not image.startswith(b"\xff\xd8\xff"):
+        raise HTTPException(status_code=422, detail="The page image must be a JPEG.")
+    try:
+        return {"text": await read_page_for_user(user.id, image)}
+    except LLMProviderError as error:
+        raise HTTPException(status_code=502, detail="Could not read this page right now. Try again.") from error
 
 
 @router.get("/pdf/{pdf_id}")

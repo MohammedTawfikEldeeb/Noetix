@@ -200,6 +200,7 @@ class OpenAICompatibleProvider:
         temperature: float | None = DEFAULT_TEMPERATURE,
         response_format: dict[str, object] | None = None,
         cache_prompt: bool = False,
+        reasoning_effort: str | None = None,
     ) -> ChatStream:
         return ChatStream(
             lambda stream: self._stream_chat_iter(
@@ -210,6 +211,7 @@ class OpenAICompatibleProvider:
                 temperature=temperature,
                 response_format=response_format,
                 cache_prompt=cache_prompt,
+                reasoning_effort=reasoning_effort,
             )
         )
 
@@ -303,6 +305,7 @@ class OpenAICompatibleProvider:
         temperature: float | None,
         response_format: dict[str, object] | None,
         cache_prompt: bool,
+        reasoning_effort: str | None = None,
     ) -> AsyncIterator[str]:
         if not self.api_key:
             raise LLMProviderError(self.missing_key_message, retryable=False, provider=self.provider_name)
@@ -321,8 +324,9 @@ class OpenAICompatibleProvider:
             payload["max_tokens"] = max_tokens
         if response_format is not None:
             payload["response_format"] = response_format
-        if effective_model in REASONING_EFFORT:
-            payload["reasoning_effort"] = REASONING_EFFORT[effective_model]
+        effort = reasoning_effort or REASONING_EFFORT.get(effective_model)
+        if effort:
+            payload["reasoning_effort"] = effort
 
         for attempt in range(self.max_retries + 1):
             yielded_any = False

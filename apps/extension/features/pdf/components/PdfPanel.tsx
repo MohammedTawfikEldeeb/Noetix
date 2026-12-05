@@ -37,8 +37,9 @@ import { canonicalUrl, isUploadedPdfUrl, pdfFileName, readerSource } from '../..
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
 import { hasPdfAccess, PdfAccessError, requestPdfAccess } from '../services/pdf-access';
 import type { ExtractedPdf } from '../services/pdf-extract';
-import { getPdf, savePdf, streamPdfSummary, type PdfContent } from '../services/pdf.api';
-import { findPageOfText, isSmallPdf, urlAtPage } from '../utils/pdf-text';
+import { cachedScans, mergeScans, readScans } from '../services/pdf-ocr';
+import { getPdf, readScannedPage, savePdf, streamPdfSummary, type PdfContent } from '../services/pdf.api';
+import { findPageOfText, hasEnoughText, isSmallPdf, MAX_SCANNED_PAGES, urlAtPage } from '../utils/pdf-text';
 
 type Tab = 'Summary' | 'Highlights' | 'Notes' | 'Chat';
 const TABS: Tab[] = ['Summary', 'Highlights', 'Notes', 'Chat'];
@@ -105,6 +106,11 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
   const loadedConversationId = useRef<string | null>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
+  /** Scanned pages still waiting to be read, and the progress while they are. */
+  const [unread, setUnread] = useState<number[]>([]);
+  const [scanning, setScanning] = useState<{ done: number; total: number } | null>(null);
+  /** Changes when the panel leaves this PDF, which stops a scan in progress. */
+  const scanRun = useRef(0);
 
   const isUploaded = isUploadedPdfUrl(page.url);
   const isFileUrl = page.url.startsWith('file:');
@@ -129,6 +135,49 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
     if (!latest) setMessages([]);
   }
 
+  const save = (extracted: ExtractedPdf) => savePdf(apiBase, {
+    url: isLocalFile ? null : viewerUrl,
+    fileName: pdfFileName(page.url),
+    title: extracted.title || page.title || pdfFileName(page.url),
+    fileSha256: extracted.fileSha256,
+    pages: extracted.pages,
+    outline: extracted.outline,
+  });
+
+  async function scanPages() {
+    if (!local || scanning) return;
+    const run = scanRun.current;
+    const wanted = local.scanned.slice(0, MAX_SCANNED_PAGES);
+    setAiError(null); setStatus(''); setScanning({ done: wanted.length - unread.length, total: wanted.length });
+    try {
+      const { openScanRenderer } = await import('../services/pdf-extract');
+      const renderer = await openScanRenderer(page.url);
+      const { scans, error } = await readScans({
+        sha: local.fileSha256,
+        numbers: wanted,
+        render: renderer.render,
+        read: (image) => readScannedPage(apiBase, image),
+        onProgress: (done, total) => { if (run === scanRun.current) setScanning({ done, total }); },
+        cancelled: () => run !== scanRun.current,
+      }).finally(renderer.close);
+      if (run !== scanRun.current) return;
+      const read = { ...local, pages: mergeScans(local.pages, scans) };
+      setLocal(read);
+      // What was read is saved even when a later page failed or the allowance ran out.
+      if (hasEnoughText(read.pages)) applySaved(await save(read));
+      setUnread(wanted.filter((number) => scans[number] === undefined));
+      if (error) throw error;
+      if (!hasEnoughText(read.pages)) setStatus('No text was found on these pages.');
+    } catch (error) {
+      if (run !== scanRun.current) return;
+      setStatus(errorMessage(error, 'Could not read the scanned pages.')); setAiError(error);
+    } finally {
+      if (run === scanRun.current) setScanning(null);
+    }
+  }
+
+  useEffect(() => () => { scanRun.current += 1; }, [page.url]);
+
   const load = useCallback(async () => {
     if (loadingRef.current) return;
     loadingRef.current = true;
@@ -137,18 +186,22 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
       // pdf.js is large: it loads only when a PDF is actually opened.
       const { extractPdf } = await import('../services/pdf-extract');
       const extracted = await extractPdf(page.url, (done, total) => setReading({ done, total }));
-      setLocal(extracted);
+      const scans = await cachedScans(extracted.fileSha256);
+      const wanted = extracted.scanned.slice(0, MAX_SCANNED_PAGES);
+      const pages = mergeScans(extracted.pages, scans);
+      const waiting = wanted.filter((number) => scans[number] === undefined);
+      setLocal({ ...extracted, pages });
       setReading(null);
       setStatus('Saving to your library…');
-      // Same bytes mean the same text, so a PDF already in the library is never re-uploaded.
-      const saved = await getPdf(apiBase, extracted.fileSha256) ?? await savePdf(apiBase, {
-        url: isLocalFile ? null : viewerUrl,
-        fileName: pdfFileName(page.url),
-        title: extracted.title || page.title || pdfFileName(page.url),
-        fileSha256: extracted.fileSha256,
-        pages: extracted.pages,
-        outline: extracted.outline,
-      });
+      // Same bytes mean the same text, so a PDF already in the library is only sent again
+      // when scanned pages have been read since.
+      const existing = await getPdf(apiBase, extracted.fileSha256);
+      const readSome = wanted.length > waiting.length;
+      // Nothing to save yet: the file is a scan, and reading it is the user's choice.
+      if (!existing && wanted.length && !hasEnoughText(pages)) { setUnread(waiting); setStatus(''); return; }
+      const saved = existing && !readSome ? existing : await save({ ...extracted, pages });
+      // A saved file with no text of its own was read before, possibly on another device.
+      setUnread(existing && !hasEnoughText(extracted.pages) && !readSome ? [] : waiting);
       applySaved(saved);
       setStatus('');
     } catch (error) {
@@ -410,6 +463,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
     : (() => { try { return `PDF · ${new URL(page.url).hostname.replace(/^www\./, '')}`; } catch { return 'PDF'; } })();
   const indexStatus = data && data.size_class === 'large' ? data.index_status : null;
   const statusLine = status
+    || (scanning ? `Reading scanned page ${Math.min(scanning.done + 1, scanning.total)} of ${scanning.total}…` : '')
     || (reading ? (reading.total ? `Reading page ${reading.done} of ${reading.total}…` : 'Opening the PDF…') : '')
     || (pageCount ? `${pageCount.toLocaleString()} ${pageCount === 1 ? 'page' : 'pages'}` : '');
 
@@ -469,7 +523,18 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
                 {isUploaded && <button type="button" className="pdf-reader-secondary-action" onClick={() => void openReaderHome(false)}><FileUp size={13}/>Upload PDF again</button>}
               </>}
             >{status}</StartState>}
-            {local && !(summary || summaryDraft) && <StartState busy={summaryBusy} title={<>Get the <mark>point</mark> of this PDF</>} action={
+            {local && unread.length > 0 && <StartState
+              busy={Boolean(scanning)}
+              title={<>This PDF has <mark>scanned</mark> pages</>}
+              action={<button type="button" className="primary-action" onClick={() => void scanPages()} disabled={Boolean(scanning)}>
+                {scanning ? <><span className="button-spinner"/>Reading {scanning.done} of {scanning.total}…</> : <><WandSparkles size={14}/>Read {unread.length} scanned {unread.length === 1 ? 'page' : 'pages'}</>}
+              </button>}
+            >
+              {data ? 'Summaries and chat leave these pages out until they are read.' : 'Noetix needs to read them before it can summarize or answer.'}
+              {local.scanned.length > MAX_SCANNED_PAGES && ` Only the first ${MAX_SCANNED_PAGES} scanned pages of a file are read.`}
+              {' '}Each page counts toward your plan’s scanned pages. Page pictures are sent to our AI provider to be read.
+            </StartState>}
+            {local && !(summary || summaryDraft) && (data || !unread.length) && <StartState busy={summaryBusy} title={<>Get the <mark>point</mark> of this PDF</>} action={
               <button type="button" className="primary-action summary-empty-cta" onClick={() => void runSummary(false)} disabled={summaryBusy || !ready}>
                 {summaryBusy ? <><span className="button-spinner"/>{summaryStage || 'Summarizing…'}</> : <><WandSparkles size={14}/>Summarize PDF</>}
               </button>}>
@@ -483,6 +548,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
           </div>}
 
           {tab === 'Highlights' && <div className="webpage-workspace">
+              {Boolean(local?.scanned.length) && <p className="pdf-highlight-hint">Scanned pages are pictures, so they can’t be highlighted yet.</p>}
               <div className="summary-heading"><h2>Highlights <small>{highlights.length}</small></h2><button type="button" className="export-open-button" disabled={!highlights.length} onClick={() => openExport('highlights')}><Download size={13}/>Export</button></div>
               {pendingHighlight && <p className="pdf-highlight-hint" role="status">Saving your highlight…</p>}
               {highlights.length ? <>
@@ -498,7 +564,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
                   <p>Open in <strong>Noetix Reader</strong> to see your highlights colored directly on the pages.</p>
                   <button type="button" className="pdf-reader-inline-btn" onClick={openReader}><BookOpen size={12}/>Open Reader</button>
                 </div>}
-              </> : <StartState
+              </> : !local?.scanned.length && <StartState
                 title={<>Mark what’s <mark>worth keeping</mark></>}
                 action={!inReader ? <button type="button" className="primary-action" onClick={openReader}><BookOpen size={13}/>Open in Noetix Reader</button> : undefined}
               >{inReader ? <>Select text on the page, press <strong>Highlight</strong> and pick a color.</> : <>Open this PDF in <strong>Noetix Reader</strong> to highlight directly on the page. In Chrome’s viewer, you can still right-click a selection and choose <strong>Noetix → Highlight</strong>.</>}</StartState>}
@@ -511,6 +577,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
                   {!noteComposer && <button type="button" className="note-secondary-action" onClick={startNote} disabled={!data?.id}><Plus size={13}/><span>New note</span></button>}
                 </div>
               </div>
+              {Boolean(local?.scanned.length) && <p className="pdf-highlight-hint">Text on scanned pages can’t be selected yet. You can still write notes.</p>}
               {noteComposer && <NoteComposer
                 editing={Boolean(editingNoteId)}
                 source={noteSource}
@@ -540,7 +607,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
                     <button type="button" className="primary-action" onClick={startNote} disabled={!data?.id}><Plus size={13}/><span>New note</span></button>
                     {!inReader && <button type="button" className="pdf-reader-secondary-action" onClick={openReader}><BookOpen size={13}/><span>Open in Noetix Reader</span></button>}
                   </>}
-                >{inReader ? 'Select text on the page first to attach it, or start with a blank note.' : 'Open this PDF in Noetix Reader to select and attach passages directly, or start with a blank note.'}</StartState>}
+                >{local?.scanned.length ? 'Start with a blank note.' : inReader ? 'Select text on the page first to attach it, or start with a blank note.' : 'Open this PDF in Noetix Reader to select and attach passages directly, or start with a blank note.'}</StartState>}
           </div>}
 
           {tab === 'Chat' && <div className="webpage-workspace webpage-chat webpage-chat-workspace">

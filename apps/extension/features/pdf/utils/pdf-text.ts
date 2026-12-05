@@ -40,6 +40,21 @@ export function isSmallPdf(pages: readonly string[]): boolean {
   return estimateTokens(pages.join('\n\n')) <= PDF_SMALL_TOKENS;
 }
 
+/** A page number or a stamp is all the text a scanned page usually has. */
+const SCANNED_PAGE_MAX_CHARS = 20;
+/** Mirrors the backend: with less text than this in the whole file there is nothing to save. */
+export const MIN_PDF_TEXT_CHARS = 80;
+/** The most scanned pages read from one file. */
+export const MAX_SCANNED_PAGES = 200;
+
+export function isScannedPage(text: string, hasImage: boolean): boolean {
+  return hasImage && text.replace(/\s/g, '').length < SCANNED_PAGE_MAX_CHARS;
+}
+
+export function hasEnoughText(pages: readonly string[]): boolean {
+  return pages.reduce((total, page) => total + page.length, 0) >= MIN_PDF_TEXT_CHARS;
+}
+
 export type RawOutlineNode = { title?: string; page?: number | null; items?: RawOutlineNode[] };
 
 /** Depth-first outline with resolved pages; entries without a page are dropped but their children kept. */

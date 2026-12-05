@@ -34,6 +34,7 @@ PROMISED = {
     "highlights":           {"free": (None, "total"), "starter": (None, "total"), "pro": (None, "total"), "ultimate": (None, "total")},
     "notes":                {"free": (None, "total"), "starter": (None, "total"), "pro": (None, "total"), "ultimate": (None, "total")},
     "exports":              {"free": (None, "month"), "starter": (None, "month"), "pro": (None, "month"), "ultimate": (None, "month")},
+    "ocr_pages": {"free": (0, "month"), "starter": (300, "month"), "pro": (1500, "month"), "ultimate": (5000, "month")},
     "pdf_cloud_storage_mb": {"free": (0, "total"), "starter": (500, "total"), "pro": (5000, "total"), "ultimate": (20000, "total")},
 }
 PLANS = ["free", "starter", "pro", "ultimate"]

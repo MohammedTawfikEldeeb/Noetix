@@ -91,6 +91,12 @@ class PdfCreate(TextInput):
     outline: list[PdfOutlineItem] = Field(default_factory=list, max_length=2_000)
 
 
+class PdfOcrPageRequest(BaseModel):
+    """One scanned page, rendered by the extension to a JPEG and base64 encoded."""
+
+    image: str = Field(min_length=1, max_length=4_000_000)
+
+
 class PdfUploadUrlRequest(BaseModel):
     file_size_bytes: int = Field(ge=1, le=150 * 1024 * 1024)
 

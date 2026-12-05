@@ -110,9 +110,9 @@ class PlanSpec:
     def quota(self, key: str) -> Quota:
         if key in self.limits:
             return self.limits[key]
-        # Premium credits fail closed: a database not yet re-seeded must not give away the
-        # most expensive models for free.
-        return Quota(key, 0 if key == PREMIUM_CREDITS_KEY else None, "month")
+        # Premium credits and scanned-page reading fail closed: a database not yet re-seeded
+        # must not give away what costs money.
+        return Quota(key, 0 if key in (PREMIUM_CREDITS_KEY, "ocr_pages") else None, "month")
 
     def limit(self, key: str) -> int | None:
         """The plain cap for a key, or None when it is unlimited."""
