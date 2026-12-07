@@ -1,3 +1,4 @@
+import { isForThisPanel } from '../../../shared/utils/side-panel';
 import type { PanelTab } from '../types/video.types';
 
 /**
@@ -16,6 +17,7 @@ export type PendingSource = {
   noteMode?: 'ai' | 'manual' | null;
   instruction?: string;
   body?: string;
+  tabId?: number;
 };
 
 const KEY = 'pendingSource';
@@ -23,7 +25,7 @@ const KEY = 'pendingSource';
 export function subscribePendingSources(onSource: (source: PendingSource & { url: string }) => Promise<void> | void): () => void {
   let lastActionId = '';
   const consume = async (source: PendingSource | undefined) => {
-    if (!source?.url) return;
+    if (!source?.url || !isForThisPanel(source.tabId)) return;
     if (source.actionId && source.actionId === lastActionId) return;
     if (source.actionId) lastActionId = source.actionId;
     await onSource(source as PendingSource & { url: string });
@@ -47,5 +49,5 @@ export function subscribePendingSources(onSource: (source: PendingSource & { url
 }
 
 export function normalizePanelAction(action: unknown): PanelTab | undefined {
-  return action === 'Summary' || action === 'Transcript' || action === 'Chat' || action === 'Notes' ? action : undefined;
+  return action === 'Summary' || action === 'Transcript' || action === 'Highlights' || action === 'Chat' || action === 'Notes' ? action : undefined;
 }

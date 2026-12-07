@@ -72,6 +72,8 @@ export function isUserDataPatch(value: unknown): value is UserDataPatch {
       return isNote(value.note);
     case 'removeNote':
       return isNonEmptyString(value.noteId);
+    case 'upsertHighlight':
+      return isHighlight(value.highlight);
     case 'removeHighlight':
       return isNonEmptyString(value.highlightId);
     case 'setMessages':

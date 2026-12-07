@@ -61,8 +61,8 @@ function webData(overrides: Partial<ExportData> = {}): ExportData {
 }
 
 describe('availableKinds', () => {
-  it('returns summary, transcript, notes for youtube', () => {
-    expect(availableKinds('youtube')).toEqual(['summary', 'transcript', 'notes']);
+  it('returns summary, transcript, highlights, notes for youtube', () => {
+    expect(availableKinds('youtube')).toEqual(['summary', 'transcript', 'highlights', 'notes']);
   });
 
   it('returns summary, highlights, notes for webpage', () => {

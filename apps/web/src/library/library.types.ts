@@ -53,7 +53,7 @@ export interface LibraryHighlight {
   id: string;
   selected_text: string;
   color: HighlightColor;
-  anchor_data: { exact: string; prefix?: string; suffix?: string } | null;
+  anchor_data: { exact: string; prefix?: string; suffix?: string; start_seconds?: string; end_seconds?: string } | null;
   created_at: string | null;
 }
 

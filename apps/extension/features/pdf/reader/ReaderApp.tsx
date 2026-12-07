@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { openSidePanel, rememberPanelPage } from '../../../shared/utils/side-panel';
 import { readerSourceParam } from '../../../shared/utils/url';
 import { PdfReader } from './PdfReader';
 import { PdfUploadView } from './PdfUploadView';
@@ -27,17 +28,14 @@ export function ReaderApp() {
 
   const syncPanelTab = useCallback((url: string) => {
     if (tabId.current === undefined) return;
-    void chrome.storage.session.set({
-      noetixActiveWebPage: { tabId: tabId.current, url },
-    }).catch(() => undefined);
+    void rememberPanelPage(tabId.current, url).catch(() => undefined);
   }, []);
 
   const openPanel = useCallback(() => {
     if (tabId.current === undefined) return;
     // sidePanel.open() must run synchronously inside the user gesture.
-    void chrome.sidePanel.open({ tabId: tabId.current }).catch(() => undefined);
-    syncPanelTab(window.location.href);
-  }, [syncPanelTab]);
+    void openSidePanel(tabId.current, window.location.href).catch(() => undefined);
+  }, []);
 
   const openSource = useCallback((nextSrc: string) => {
     const nextUrl = readerUrl(nextSrc);

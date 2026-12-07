@@ -97,6 +97,13 @@ function applyUserDataPatch(current: ContentUserData, patch: UserDataPatch): Con
     }
     case 'removeNote':
       return { ...current, notes: current.notes.filter((note) => note.id !== patch.noteId) };
+    case 'upsertHighlight': {
+      const exists = current.highlights.some((highlight) => highlight.id === patch.highlight.id);
+      return {
+        ...current,
+        highlights: exists ? current.highlights.map((highlight) => highlight.id === patch.highlight.id ? patch.highlight : highlight) : [...current.highlights, patch.highlight],
+      };
+    }
     case 'removeHighlight':
       return { ...current, highlights: current.highlights.filter((highlight) => highlight.id !== patch.highlightId) };
     case 'setMessages':

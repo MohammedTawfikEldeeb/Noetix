@@ -56,6 +56,8 @@ import type {
   LibraryNote,
   SourceType,
 } from './library.types';
+import { ColorFiltered } from './HighlightFilter';
+import { highlightStart, highlightTranscript } from './video-highlights';
 import { MarkdownView, containsArabic } from './markdown';
 import { SummaryBrief } from './SummaryBrief';
 import type { ReaderAction } from './pdf/WebPdfReader';
@@ -413,7 +415,7 @@ export function ItemDetailView({
 
   const youtubeVideoId = detail.source_type === 'youtube' ? detail.source_id : null;
   const tabs: DetailTab[] = detail.source_type === 'youtube'
-    ? ['Summary', 'Transcript', 'Notes', 'Chat']
+    ? ['Summary', 'Transcript', 'Highlights', 'Notes', 'Chat']
     : ['Summary', 'Highlights', 'Notes', 'Chat'];
 
   const hasExportableContent = buildExportDocuments(detail).length > 0;
@@ -421,6 +423,10 @@ export function ItemDetailView({
   const filteredSegments = transcriptQuery.trim()
     ? segments.filter((seg) => seg.text.toLowerCase().includes(transcriptQuery.trim().toLowerCase()))
     : segments;
+  // Keyed by line, so searching keeps each line's highlights.
+  const highlightedLines = tab === 'Transcript'
+    ? new Map(highlightTranscript(segments, detail.highlights).map((parts, index) => [segments[index], parts]))
+    : null;
 
   const userAvatar = userAvatarUrl
     ? <img src={userAvatarUrl} alt="" referrerPolicy="no-referrer" />
@@ -1178,7 +1184,9 @@ export function ItemDetailView({
               <div className="lib-empty-section">
                 <h3>No <mark>highlights</mark> yet</h3>
                 <p>
-                  {showSplitReader
+                  {youtubeVideoId
+                    ? 'Press Highlight on the YouTube player, or select text in the extension’s Transcript tab.'
+                    : showSplitReader
                     ? 'Select any text on the PDF pages to highlight it in 7 colors.'
                     : 'Highlight passages in the Web PDF Reader or Chrome extension to collect them here.'}
                 </p>
@@ -1188,13 +1196,26 @@ export function ItemDetailView({
                 <div className="lib-section-bar">
                   <h3>Highlights <small>{detail.highlights.length}</small></h3>
                 </div>
-                {detail.highlights.map((item) => (
+                <ColorFiltered highlights={detail.highlights}>
+                  {(shown) => shown.map((item) => {
+                  const start = highlightStart(item);
+                  // A highlight's annotation is the note quoting it from inside its time range.
+                  const annotation = start === null ? undefined : detail.notes.find((note) =>
+                    note.source_text === item.selected_text && note.start_seconds !== null
+                    && note.start_seconds >= start - 0.5 && note.start_seconds <= Number(item.anchor_data?.end_seconds) + 0.5);
+                  return (
                   <article key={item.id} className={`lib-highlight-card ${item.color}`}>
-                    <p dir="auto">
-                      <mark>{item.selected_text}</mark>
-                    </p>
                     <div className="lib-highlight-foot">
-                      <span>{formatShortDate(item.created_at)}</span>
+                      {start !== null && youtubeVideoId ? (
+                        <a
+                          className="lib-ts-pill"
+                          href={`https://www.youtube.com/watch?v=${encodeURIComponent(youtubeVideoId)}&t=${Math.floor(start)}s`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {formatSeconds(start)}
+                        </a>
+                      ) : <span>{formatShortDate(item.created_at)}</span>}
                       <div className="lib-card-actions">
                         <button
                           type="button"
@@ -1217,8 +1238,14 @@ export function ItemDetailView({
                         </button>
                       </div>
                     </div>
+                    <p dir="auto">
+                      <mark>{item.selected_text}</mark>
+                    </p>
+                    {annotation && <p className="lib-highlight-note" dir="auto">{annotation.body}</p>}
                   </article>
-                ))}
+                  );
+                })}
+                </ColorFiltered>
               </div>
             )}
           </div>
@@ -1437,7 +1464,11 @@ export function ItemDetailView({
                     >
                       {formatSeconds(seg.start_seconds)}
                     </a>
-                    <p dir="auto">{seg.text}</p>
+                    <p dir="auto">
+                      {highlightedLines?.get(seg)?.map((part, at) => (part.color
+                        ? <mark key={at} className={`lib-ts-mark ${part.color}`}>{part.text}</mark>
+                        : part.text)) ?? seg.text}
+                    </p>
                   </div>
                 ))}
               </div>

@@ -2,7 +2,7 @@ import { ContentCacheCoordinator } from '../features/content/cache/content-cache
 import { attachExtensionErrorHandlers } from '../shared/observability/sentry';
 import type { PageHighlightsResponse } from '../features/content/cache/content-cache.messages';
 import { exchangeSignInCode, needsWebsiteSession, storePendingAuthSession } from '../features/auth/session/auth-handoff';
-import { HANDOFF_RETURN_TAB_KEY, HANDOFF_RETURN_TTL_MS, type HandoffReturnTab, returnToOriginTab } from '../features/auth/services/web-app';
+import { returnToOriginTab } from '../features/auth/services/web-app';
 import { isHighlightColor, normalizeAnchor } from '../features/highlights/utils/highlight.utils';
 import {
   DEFAULT_PREFERENCES,
@@ -13,9 +13,11 @@ import {
 } from '../features/preferences/services/preferences.storage';
 import type { NotionConnectionInfo } from '../features/preferences/types/preferences.types';
 import { registerPdfHighlightMenu } from '../features/pdf/services/pdf-menu';
+import { videoHighlightHandlers } from '../features/video/services/video-highlights.background';
 import { injectYouTubeScript } from '../features/video/services/youtube-player.client';
 import { createRuntimeRouter } from '../infrastructure/messaging/runtime-messaging';
 import { isRecord } from '../shared/utils/guards';
+import { openSidePanel, panelPageKey, rememberPanelPage } from '../shared/utils/side-panel';
 import { sha256 } from '../shared/utils/text';
 import { canonicalUrl, isPdfUrl, isReaderTab, isWebPage, readerSource, youtubeVideoId } from '../shared/utils/url';
 
@@ -31,16 +33,14 @@ const viewKey = (raw: string) => {
 const isSameView = (a?: string, b?: string) =>
   Boolean(a && b) && ((isReaderTab(a) && isReaderTab(b)) || viewKey(a!) === viewKey(b!));
 
-type OpenedFor = { tabId?: number; url?: string };
-const OPENED_FOR_KEY = 'noetixActiveWebPage';
-
-/** Closes the panel when its tab navigates to a different page, so it only stays open on explicit request. */
-async function closePanelIfNavigated(tabId: number, windowId: number | undefined, newUrl: string) {
-  const { [OPENED_FOR_KEY]: stored } = await chrome.storage.session.get(OPENED_FOR_KEY);
-  const openedFor = stored as OpenedFor | undefined;
-  if (!openedFor || openedFor.tabId !== tabId || isSameView(openedFor.url, newUrl)) return;
-  await chrome.storage.session.remove(OPENED_FOR_KEY);
-  if (windowId !== undefined) await chrome.sidePanel.close({ windowId }).catch(() => undefined);
+/** Closes a tab's panel when that tab navigates to a different page, so it only stays open on explicit request. */
+async function closePanelIfNavigated(tabId: number, newUrl: string) {
+  const key = panelPageKey(tabId);
+  const { [key]: openedFor } = await chrome.storage.session.get(key);
+  if (typeof openedFor !== 'string' || isSameView(openedFor, newUrl)) return;
+  await chrome.storage.session.remove(key);
+  // Disabling closes this tab's panel only; opening it again re-enables it.
+  await chrome.sidePanel.setOptions({ tabId, enabled: false }).catch(() => undefined);
 }
 
 export default defineBackground(() => {
@@ -69,8 +69,11 @@ export default defineBackground(() => {
     return { ok: true, highlights: await contentCache.findPageHighlights(pageId) };
   };
 
-  // Typed `{ type, payload }` requests from extension pages: cache operations.
-  chrome.runtime.onMessage.addListener(createRuntimeRouter(contentCache.handlers()));
+  // No window-wide panel: only the tabs it was opened on show one.
+  void chrome.sidePanel.setOptions({ enabled: false }).catch(() => undefined);
+
+  // Typed `{ type, payload }` requests: cache operations, and highlights from the YouTube overlay.
+  chrome.runtime.onMessage.addListener(createRuntimeRouter({ ...contentCache.handlers(), ...videoHighlightHandlers(contentCache) }));
 
   // Messages from the Noetix website (origin-checked against `externally_connectable`).
   chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
@@ -145,19 +148,19 @@ export default defineBackground(() => {
 
     // The side panel announces itself on mount, however it was opened (toolbar,
     // Chrome's side panel menu, YouTube toolbar, selection action). We remember
-    // the tab so a later navigation closes it.
+    // its tab's page so a later navigation closes it.
     if (message.type === 'NOETIX_PANEL_OPENED') {
-      void chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
-        if (tab?.id !== undefined && tab.url) {
-          return chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: tab.url } satisfies OpenedFor });
-        }
-        return undefined;
-      }).catch(() => undefined);
+      const { tabId } = message;
+      if (typeof tabId === 'number') {
+        void chrome.tabs.get(tabId)
+          .then((tab) => tab.url ? rememberPanelPage(tabId, tab.url) : undefined)
+          .catch(() => undefined);
+      }
       return false;
     }
 
     if (message.type === 'NOETIX_WEBPAGE_NAVIGATED' && sender.tab?.id !== undefined && typeof message.url === 'string') {
-      void closePanelIfNavigated(sender.tab.id, sender.tab.windowId, message.url);
+      void closePanelIfNavigated(sender.tab.id, message.url);
       return false;
     }
 
@@ -178,9 +181,10 @@ export default defineBackground(() => {
         anchorData: normalizeAnchor(message.anchorData) ?? { exact: '', prefix: '', suffix: '' },
         color: isHighlightColor(message.color) ? message.color : null,
         actionId: newActionId(),
+        tabId: sender.tab.id,
       };
       // sidePanel.open() must run synchronously inside the user gesture.
-      const opening = chrome.sidePanel.open({ tabId: sender.tab.id });
+      const opening = openSidePanel(sender.tab.id, sender.tab.url);
       const storing = chrome.storage.session.set({ pendingWebSelection });
       void Promise.all([opening, storing]).then(() => {
         void chrome.runtime.sendMessage({ type: 'NOETIX_WEBPAGE_ACTION', ...pendingWebSelection }).catch(() => undefined);
@@ -205,10 +209,11 @@ export default defineBackground(() => {
       instruction: typeof message.instruction === 'string' ? message.instruction.slice(0, 500) : '',
       body: typeof message.body === 'string' ? message.body.slice(0, 4_000) : '',
       actionId: newActionId(),
+      tabId: sender.tab.id,
     };
     // Call open immediately in this user-gesture response. Awaiting storage first
     // drops Chrome's transient activation and causes sidePanel.open() to reject.
-    const opening = chrome.sidePanel.open({ tabId: sender.tab.id });
+    const opening = openSidePanel(sender.tab.id, sender.tab.url);
     const storing = chrome.storage.session.set({ pendingSource });
     void Promise.all([opening, storing]).then(() => {
       void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_ACTION', pendingSource }).catch(() => undefined);
@@ -219,9 +224,7 @@ export default defineBackground(() => {
     return true;
   });
 
-  registerPdfHighlightMenu((tab) => {
-    void chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: tab.url } satisfies OpenedFor });
-  });
+  registerPdfHighlightMenu();
 
   chrome.runtime.onInstalled.addListener(() => {
     void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
@@ -237,33 +240,34 @@ export default defineBackground(() => {
     if (tab.id === undefined) return;
     let pagePermission: Promise<boolean> | undefined;
     let pageUrl: URL | undefined;
+    let openedFor: string | undefined;
     if (typeof tab.url === 'string') {
       try {
         const url = new URL(tab.url);
         const youtube = url.hostname === 'youtube.com' || url.hostname.endsWith('.youtube.com') || url.hostname === 'youtu.be';
         if (isReaderTab(url.href)) {
-          void chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: url.href } satisfies OpenedFor });
+          openedFor = url.href;
         } else if (url.protocol === 'http:' || url.protocol === 'https:' || (url.protocol === 'file:' && isPdfUrl(url.href))) {
-          void chrome.storage.session.set({ [OPENED_FOR_KEY]: { tabId: tab.id, url: url.href } satisfies OpenedFor });
+          openedFor = url.href;
           if (!youtube && !isNoetixWebApp(url.href)) {
             pageUrl = url;
             // A local PDF is read through file:///*; Chrome's "Allow access to file URLs" switch gates it too.
             pagePermission = chrome.permissions.request({ origins: [url.protocol === 'file:' ? 'file:///*' : `${url.origin}/*`] });
           }
-        } else void chrome.storage.session.remove(OPENED_FOR_KEY);
+        } else void chrome.storage.session.remove(panelPageKey(tab.id));
       } catch { /* Restricted browser pages do not receive page access. */ }
     }
-    void chrome.sidePanel.open({ tabId: tab.id }).catch(() => undefined);
+    void openSidePanel(tab.id, openedFor).catch(() => undefined);
     if (pagePermission && pageUrl) {
       const activatedUrl = pageUrl.href;
       void pagePermission.then(async (granted) => {
         if (!granted) {
-          void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_PERMISSION_DENIED', url: activatedUrl }).catch(() => undefined);
+          void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_PERMISSION_DENIED', url: activatedUrl, tabId: tab.id }).catch(() => undefined);
           return;
         }
         // Chrome's PDF viewer has no page DOM for the agent; the panel reads the file itself.
         if (!isPdfUrl(activatedUrl)) await chrome.scripting.executeScript({ target: { tabId: tab.id! }, files: ['page-agent.js'] });
-        void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_ACTIVATED', url: activatedUrl }).catch(() => undefined);
+        void chrome.runtime.sendMessage({ type: 'NOETIX_PAGE_ACTIVATED', url: activatedUrl, tabId: tab.id }).catch(() => undefined);
       }).catch(() => undefined);
     }
     void chrome.storage.session.get('pendingSource').then(({ pendingSource }) => {
@@ -272,21 +276,8 @@ export default defineBackground(() => {
     });
   });
 
-  chrome.tabs.onActivated.addListener((activeInfo) => {
-    void chrome.storage.session.get([OPENED_FOR_KEY, HANDOFF_RETURN_TAB_KEY]).then(async (stored) => {
-      const openedFor = stored[OPENED_FOR_KEY] as OpenedFor | undefined;
-      if (!openedFor || openedFor.tabId === activeInfo.tabId) return;
-      const handoff = stored[HANDOFF_RETURN_TAB_KEY] as HandoffReturnTab | undefined;
-      const isHandoffTab = Boolean(
-        handoff
-        && handoff.originTabId === openedFor.tabId
-        && Date.now() - handoff.createdAt <= HANDOFF_RETURN_TTL_MS
-        && (handoff.handoffTabId === null || handoff.handoffTabId === activeInfo.tabId),
-      );
-      if (isHandoffTab) return;
-      await chrome.storage.session.remove(OPENED_FOR_KEY);
-      void chrome.sidePanel.close({ windowId: activeInfo.windowId }).catch(() => undefined);
-    });
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    void chrome.storage.session.remove(panelPageKey(tabId)).catch(() => undefined);
   });
 
   const injectPageAgentIfAllowed = async (tabId: number, rawUrl: string) => {
@@ -301,7 +292,7 @@ export default defineBackground(() => {
 
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     // Any navigation (including to browser pages and YouTube SPA navigation) closes the panel.
-    if (changeInfo.url) void closePanelIfNavigated(tabId, tab.windowId, changeInfo.url);
+    if (changeInfo.url) void closePanelIfNavigated(tabId, changeInfo.url);
 
     const tabUrl = tab.url || changeInfo.url;
     if (!tabUrl || !isWebPage(tabUrl) || isPdfUrl(tabUrl)) return;

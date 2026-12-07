@@ -80,6 +80,7 @@ export type UserDataPatch =
   | { op: 'replace'; contentId?: string | null; notes?: Note[]; highlights?: Highlight[]; conversations?: ConversationSummary[] }
   | { op: 'upsertNote'; note: Note }
   | { op: 'removeNote'; noteId: string }
+  | { op: 'upsertHighlight'; highlight: Highlight }
   | { op: 'removeHighlight'; highlightId: string }
   | { op: 'setMessages'; conversationId: string; messages: ChatMessageItem[] }
   | { op: 'appendMessages'; conversationId: string; messages: ChatMessageItem[]; title?: string | null };

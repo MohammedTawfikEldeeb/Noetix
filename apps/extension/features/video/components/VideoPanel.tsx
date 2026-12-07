@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Sparkles, Search, Download, FileText, FileUp, ListVideo, MessageCircle, StickyNote, RotateCw, Play, ChevronDown, WandSparkles, Settings2, Send, Check, Plus } from 'lucide-react';
+import { Sparkles, Search, Download, FileText, FileUp, ListVideo, MessageCircle, StickyNote, Highlighter, RotateCw, Play, ChevronDown, WandSparkles, Settings2, Send, Check, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { UploadPdfButton } from '../../../shared/components/UploadPdfButton';
@@ -36,6 +36,13 @@ import { readCurrentVideoTime, seekVideo } from '../services/youtube-player.clie
 import type { PanelTab } from '../types/video.types';
 import { SourceHeader } from '../../../shared/components/SourceHeader';
 import { NoCaptionsState } from './NoCaptionsState';
+import { VideoHighlights } from './VideoHighlights';
+import { useTranscriptHighlighter } from './useTranscriptHighlighter';
+import type { Highlight, HighlightColor } from '../../highlights/types/highlight.types';
+import type { HighlightSaveRequest } from '../../highlights/ui/transcript-highlighter';
+import { readHighlightColor, rememberHighlightColor } from '../services/highlight-color.storage';
+import { VIDEO_HIGHLIGHTS_CHANGED } from '../services/video-highlight.messages';
+import { removeVideoHighlight, saveVideoHighlight } from '../services/video-highlights.api';
 import { NoteCard } from '../../notes/components/NoteCard';
 import { StartState } from '../../../shared/components/StartState';
 import { errorMessage } from '../../../shared/utils/guards';
@@ -56,6 +63,7 @@ const NO_TRANSCRIPT_MESSAGE = 'Transcript unavailable: this video has no transcr
 const NO_CAPTIONS_APOLOGY = {
   Summary: 'This video has no transcript, so Noetix can’t summarize it. Try another video and we’ll take it from there.',
   Transcript: 'This video has no transcript, so Noetix has nothing to show you here.',
+  Highlights: 'This video has no transcript, so there is nothing to highlight.',
   Notes: 'This video has no transcript, so Noetix can’t take notes on it.',
   Chat: 'This video has no transcript, so Noetix can’t answer questions about it.',
 };
@@ -63,7 +71,7 @@ const NO_CAPTIONS_APOLOGY = {
 type SavedVideo = { summary: string | null; summaryLanguage: string; transcript: Segment[] };
 
 /**
- * YouTube workspace (Summary, Transcript, Notes, Chat). Hands off to
+ * YouTube workspace (Summary, Transcript, Highlights, Notes, Chat). Hands off to
  * `WebPagePanel` for ordinary webpages.
  *
  * This component owns UI state and orchestration only; data access lives in
@@ -84,6 +92,8 @@ export function VideoPanel({ session }: { session: Session }) {
   const [chatPrompt, setChatPrompt] = useState('');
   const [contentId, setContentId] = useState<string | null>(null);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
+  const highlightColor = useRef<HighlightColor>('yellow');
   const [noteDraft, setNoteDraft] = useState('');
   const [noteDraftSource, setNoteDraftSource] = useState<'ai' | 'manual'>('manual');
   const [noteEditorOpen, setNoteEditorOpen] = useState(true);
@@ -269,6 +279,8 @@ export function VideoPanel({ session }: { session: Session }) {
     setSummaryError('');
     setContentId(null);
     setNotes([]);
+    setHighlights([]);
+    highlighter.close();
     setNoteStartSeconds(pageAction?.action === 'Notes' ? pageAction.timestamp : null);
     setNoteTimePinned(pageAction?.action === 'Notes' && pageAction.timestamp !== null);
     setNoteInstruction(pageAction?.action === 'Notes' ? pageAction.instruction ?? '' : '');
@@ -340,6 +352,7 @@ export function VideoPanel({ session }: { session: Session }) {
           } else if (shown) setSummary((current) => current || shown.text);
           if (userData && !savedShown) {
             setNotes(userData.value.notes);
+            setHighlights(userData.value.highlights);
             const conversation = latestConversation(userData.value);
             setConversationId(conversation?.id ?? null);
             if (conversation) setChatMessages(conversation.messages);
@@ -364,7 +377,7 @@ export function VideoPanel({ session }: { session: Session }) {
   }, [page?.url, page?.type, apiBase, summary, cacheOwner, cacheHydratedKey, outputLanguage, defaultSummaryType]);
 
   useEffect(() => {
-    if ((activeTab === 'Transcript' || activeTab === 'Chat' || activeTab === 'Notes') && page?.type === 'youtube' && !transcriptLoaded && !busy) {
+    if ((activeTab === 'Transcript' || activeTab === 'Highlights' || activeTab === 'Chat' || activeTab === 'Notes') && page?.type === 'youtube' && !transcriptLoaded && !busy) {
       void loadTranscript(page.url, apiBase);
     }
   }, [activeTab, page?.url, page?.type, transcriptLoaded, busy, apiBase]);
@@ -459,6 +472,7 @@ export function VideoPanel({ session }: { session: Session }) {
       setTranscriptLoaded(true);
     }
     setNotes(saved.notes);
+    setHighlights(saved.highlights);
     const conversation = saved.conversations[0];
     if (conversation) setConversationId(conversation.id);
     cacheInBackground(cacheYoutubeContent(userId, videoId, saved, {
@@ -765,6 +779,65 @@ export function VideoPanel({ session }: { session: Session }) {
     } catch (error) { setNoteError(errorMessage(error, 'Could not delete note.')); }
   }
 
+  /** Tells the overlay on the YouTube page that highlights changed here. */
+  async function notifyPlayer(videoId: string) {
+    const tabId = await getActiveTabId();
+    // The page may not have the content script yet; it loads fresh data when it opens anyway.
+    if (tabId !== undefined) await chrome.tabs.sendMessage(tabId, { type: VIDEO_HIGHLIGHTS_CHANGED, videoId }).catch(() => undefined);
+  }
+
+  async function addHighlight(request: HighlightSaveRequest) {
+    const videoId = youtubeVideoId(page?.url);
+    if (!contentId || !videoId) throw new Error('Load this video’s transcript before highlighting.');
+    const saved = await saveVideoHighlight(apiBase, contentId, request);
+    highlightColor.current = saved.highlight.color;
+    void rememberHighlightColor(saved.highlight.color);
+    cacheInBackground(patchContentUserData(session.user.id, videoResourceKey(videoId), [
+      { op: 'upsertHighlight', highlight: saved.highlight },
+      ...(saved.note ? [{ op: 'upsertNote' as const, note: saved.note }] : []),
+      ...(saved.removedNoteId ? [{ op: 'removeNote' as const, noteId: saved.removedNoteId }] : []),
+    ]), 'highlight');
+    void notifyPlayer(videoId);
+    if (youtubeVideoId(currentPageUrl.current) !== videoId) return;
+    setHighlights((current) => [...current.filter((item) => item.id !== saved.highlight.id), saved.highlight]);
+    const replaced = saved.note?.id ?? saved.removedNoteId;
+    if (replaced) setNotes((current) => [...current.filter((note) => note.id !== replaced), ...(saved.note ? [saved.note] : [])]);
+  }
+
+  async function removeHighlight(highlightId: string) {
+    const videoId = youtubeVideoId(page?.url);
+    await removeVideoHighlight(apiBase, highlightId);
+    setHighlights((current) => current.filter((item) => item.id !== highlightId));
+    if (!videoId) return;
+    cacheInBackground(patchContentUserData(session.user.id, videoResourceKey(videoId), [{ op: 'removeHighlight', highlightId }]), 'highlight removal');
+    void notifyPlayer(videoId);
+  }
+
+  const { highlighter, listRef, barSlot } = useTranscriptHighlighter({
+    data: () => ({ segments: transcript, highlights, notes }),
+    lastColor: () => highlightColor.current,
+    save: addHighlight,
+    remove: removeHighlight,
+    onClickRow: (index) => { const segment = transcript[index]; if (segment) void jumpToTimestamp(segment.start_seconds); },
+  });
+
+  useEffect(() => { void readHighlightColor().then((color) => { highlightColor.current = color; }); }, []);
+
+  useEffect(() => { highlighter.paint(); }, [activeTab, transcript, searchTerm, highlights, page?.url]);
+
+  useEffect(() => { if (activeTab !== 'Transcript' && activeTab !== 'Highlights') highlighter.close(); }, [activeTab]);
+
+  // Highlights added from the overlay on the YouTube player.
+  useEffect(() => {
+    const onMessage = (message: { type?: string; videoId?: string }) => {
+      if (message?.type !== VIDEO_HIGHLIGHTS_CHANGED || !message.videoId || youtubeVideoId(currentPageUrl.current) !== message.videoId) return;
+      savedContentRequests.current.clear();
+      void loadSavedContent(message.videoId, apiBase).catch(() => undefined);
+    };
+    chrome.runtime.onMessage.addListener(onMessage);
+    return () => chrome.runtime.onMessage.removeListener(onMessage);
+  }, [apiBase, defaultSummaryType, outputLanguage]);
+
   async function sendChatMessage(body = chatPrompt) {
     const text = body.trim();
     if (!contentId || !text || chatBusy) return;
@@ -850,11 +923,13 @@ export function VideoPanel({ session }: { session: Session }) {
     summary,
     transcript,
     notes,
-    highlights: [],
+    highlights,
     selectionSummaries: [],
   } : null;
 
-  const shownTranscript = transcript.filter((segment) => segment.text.toLowerCase().includes(searchTerm.toLowerCase()));
+  // Rows keep their place in the whole transcript, which is what highlights are built from.
+  const shownTranscript = transcript.map((segment, index) => ({ segment, index }))
+    .filter(({ segment }) => segment.text.toLowerCase().includes(searchTerm.toLowerCase()));
   const currentVideoId = youtubeVideoId(page?.url);
   const thumbnailVariant = currentVideoId ? (thumbnailFallbacks[currentVideoId] ?? 0) : 2;
   const currentVideoThumbnail = currentVideoId && thumbnailVariant < 2
@@ -900,15 +975,16 @@ export function VideoPanel({ session }: { session: Session }) {
       title={page ? displayVideoTitle(page.title) : 'Open a YouTube video'}
       image={{ src: currentVideoThumbnail, onError: () => { if (currentVideoId) setThumbnailFallbacks((current) => { const failedCount = current[currentVideoId] ?? 0; return failedCount < 2 ? { ...current, [currentVideoId]: failedCount + 1 } : current; }); } }}
     />
-    <nav className="tabs webpage-tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => { tab === 'Summary' ? void openSummary() : setActiveTab(tab); }}><Icon size={14}/>{tab}</button>; })}</nav>
+    <nav className="tabs webpage-tabs" aria-label="Video sections">{(['Summary', 'Transcript', 'Highlights', 'Notes', 'Chat'] as PanelTab[]).map((tab) => { const Icon = tab === 'Summary' ? FileText : tab === 'Transcript' ? ListVideo : tab === 'Highlights' ? Highlighter : tab === 'Notes' ? StickyNote : MessageCircle; return <button key={tab} className={activeTab === tab ? 'tab active' : 'tab'} onClick={() => { tab === 'Summary' ? void openSummary() : setActiveTab(tab); }}><Icon size={14}/>{tab}</button>; })}</nav>
     {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
     {activeTab === 'Transcript' && <>
       <div className="transcript-tools"><label className="search-box"><Search size={15}/><input aria-label="Search transcript" placeholder="Search transcript" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)}/>{searchTerm && <button onClick={() => setSearchTerm('')}>×</button>}</label><button type="button" className="export-open-button" disabled={!transcript.length} onClick={() => openExport('transcript')}><Download size={13}/>Export</button><button type="button" className="tool-button" onClick={() => { forceTranscriptRefresh.current = true; setTranscript([]); setTranscriptLoaded(false); }} title="Reload transcript" aria-label="Reload transcript"><RotateCw size={13}/></button></div>
     </>}
     {showStatusCard && <section className="status-card"><span className="status-dot" />{status}</section>}
-    <section className={`content-view webpage-content ${activeTab.toLowerCase()}`}>
+    <section ref={(element) => { listRef.current = activeTab === 'Transcript' ? element : null; }} className={`content-view webpage-content ${activeTab.toLowerCase()}`}>
       {noCaptions && !transcript.length && activeTab === 'Transcript' ? <NoCaptionsState>{NO_CAPTIONS_APOLOGY.Transcript}</NoCaptionsState>
-       : activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map((segment, index) => <article className="segment" key={`${segment.start_seconds}-${index}`}><time><Play size={10} fill="currentColor"/>{new Date(segment.start_seconds * 1000).toISOString().slice(14, 19)}</time><p dir={containsArabic(segment.text) ? 'rtl' : 'ltr'}>{segment.text}</p></article>) : <StartState busy={!transcriptLoaded} title={transcriptLoaded ? <>No <mark>transcript</mark> here</> : <>Reading the <mark>transcript</mark></>}>{transcriptLoaded ? (searchTerm && transcript.length ? 'Nothing matches your search.' : 'This video doesn’t have an accessible transcript.') : 'This takes a few seconds.'}</StartState>
+       : activeTab === 'Transcript' ? shownTranscript.length ? shownTranscript.map(({ segment, index }) => <article className="segment" data-segment-index={index} key={`${segment.start_seconds}-${index}`}><time role="button" tabIndex={0} title="Play from here" onKeyDown={(event) => { if (event.key === 'Enter') void jumpToTimestamp(segment.start_seconds); }}><Play size={10} fill="currentColor"/>{formatTimestamp(segment.start_seconds)}</time><p data-segment-text dir={containsArabic(segment.text) ? 'rtl' : 'ltr'}>{segment.text}</p></article>) : <StartState busy={!transcriptLoaded} title={transcriptLoaded ? <>No <mark>transcript</mark> here</> : <>Reading the <mark>transcript</mark></>}>{transcriptLoaded ? (searchTerm && transcript.length ? 'Nothing matches your search.' : 'This video doesn’t have an accessible transcript.') : 'This takes a few seconds.'}</StartState>
+       : activeTab === 'Highlights' ? <VideoHighlights highlights={highlights} notes={notes} onJump={(seconds) => void jumpToTimestamp(seconds)} onEdit={highlighter.edit} onDelete={(id) => void removeHighlight(id).catch((error: unknown) => setStatus(errorMessage(error, 'Could not remove highlight.')))} onExport={() => openExport('highlights')}/>
        : activeTab === 'Summary' ? <div className="summary-live">
           {!transcript.length ? (summaryPreparing || busy
             ? <StartState busy title={<>Reading the <mark>video</mark></>}>Gathering the transcript before summarizing it.</StartState>
@@ -962,6 +1038,7 @@ export function VideoPanel({ session }: { session: Session }) {
           <form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendChatMessage(); }}><span className="chat-input-icon"><Sparkles size={15}/></span><input aria-label="Ask about this video" dir="auto" placeholder="Ask a question about the video…" value={chatPrompt} onChange={(event)=>setChatPrompt(event.target.value)} disabled={!canUseVideo || chatBusy}/><button aria-label="Send message" disabled={!canUseVideo || !chatPrompt.trim() || chatBusy}><Send size={14}/></button></form>
         </div>}
     </section>
+    <div ref={barSlot} hidden={activeTab !== 'Transcript' && activeTab !== 'Highlights'}/>
     <UpgradeDialog error={transcriptCause}/>
     <UpgradeDialog error={summaryCause}/>
     <UpgradeDialog error={chatCause}/>

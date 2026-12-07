@@ -70,7 +70,7 @@ def test_notes_can_be_created_edited_and_deleted_only_by_their_owner(make_user):
     assert owner.get(f"/content/webpage/{page['page_id']}").json()["notes"] == []
 
 
-def test_highlights_are_saved_on_pages_and_refused_on_videos(make_user, admin_engine):
+def test_highlights_are_saved_on_pages_and_on_videos_with_a_time_range(make_user, admin_engine):
     user = make_user()
     page = _save_page(user)
     created = user.post(f"/content/{page['id']}/highlights", json={"selected_text": "Annual billing saves twenty percent.", "color": "green"})
@@ -87,6 +87,15 @@ def test_highlights_are_saved_on_pages_and_refused_on_videos(make_user, admin_en
             RETURNING id
         """), {"user_id": user.id}).scalar()
     assert user.post(f"/content/{video_id}/highlights", json={"selected_text": "x"}).status_code == 400
+
+    def highlight(text: str, start: str) -> None:
+        anchor = {"exact": text, "prefix": "", "suffix": "", "start_seconds": start, "end_seconds": "130"}
+        saved = user.post(f"/content/{video_id}/highlights", json={"selected_text": text, "anchor_data": anchor})
+        assert saved.status_code == 201, saved.text
+
+    highlight("later", "120")
+    highlight("earlier", "9")
+    assert [row["selected_text"] for row in user.get("/content/youtube/dQw4w9WgXcQ").json()["highlights"]] == ["earlier", "later"]
 
 
 def test_deleting_an_item_removes_its_notes_and_highlights(make_user, admin_engine):

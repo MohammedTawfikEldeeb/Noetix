@@ -906,23 +906,25 @@ a.lib-ts-pill:hover { translate: 0 -1px; background: var(--ink); color: #fff; }
 /* ---- Highlights: each card keeps the colour it was marked with on the page -------------- */
 .lib-highlight-card {
   --mark: #ffe58d;
-  margin-bottom: 11px;
-  padding: 15px 16px 10px;
-  border: 1px solid color-mix(in srgb, var(--mark) 75%, var(--rule));
+  --bar: #fbbf24;
+  margin-bottom: 12px;
+  padding: 10px 14px 13px;
+  border-inline-start: 3px solid var(--bar);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--mark) 12%, var(--sheet));
+  background: color-mix(in srgb, var(--mark) 16%, var(--sheet));
   transition: translate 0.2s ease, box-shadow 0.2s ease;
 }
 .lib-highlight-card:hover { translate: 0 -2px; box-shadow: 0 8px 18px -12px #1c1c1955; }
-.lib-highlight-card.blue { --mark: #9ec5ff; }
-.lib-highlight-card.yellow { --mark: #ffe58d; }
-.lib-highlight-card.green { --mark: #a9e7c0; }
-.lib-highlight-card.pink { --mark: #ffc0d3; }
-.lib-highlight-card.purple { --mark: #d8b4fe; }
-.lib-highlight-card.orange { --mark: #fed7aa; }
-.lib-highlight-card.red { --mark: #fecaca; }
-.lib-highlight-card > p { margin: 0; font: 400 16.5px / 1.9 var(--serif); overflow-wrap: anywhere; }
-.lib-page .lib-highlight-card mark { padding: 2px 3px; border-radius: 3px; background: var(--mark); }
+.lib-highlight-card.blue { --mark: #9ec5ff; --bar: #60a5fa; }
+.lib-highlight-card.yellow { --mark: #ffe58d; --bar: #fbbf24; }
+.lib-highlight-card.green { --mark: #a9e7c0; --bar: #34d399; }
+.lib-highlight-card.pink { --mark: #ffc0d3; --bar: #f472b6; }
+.lib-highlight-card.purple { --mark: #d8b4fe; --bar: #a855f7; }
+.lib-highlight-card.orange { --mark: #fed7aa; --bar: #fb923c; }
+.lib-highlight-card.red { --mark: #fecaca; --bar: #f87171; }
+.lib-highlight-card > p { margin: 0; font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
+.lib-page .lib-highlight-card mark { padding: 0; background: none; color: inherit; }
+.lib-highlight-card .lib-highlight-foot { margin: 0 0 4px; }
 .lib-highlight-foot,
 .lib-note-foot {
   display: flex;
@@ -1529,3 +1531,26 @@ a.lib-ts-pill:hover { translate: 0 -1px; background: var(--ink); color: #fff; }
 .lib-model-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
 .lib-model-text small { font-size: 11px; color: var(--soft); }
 .lib-model-note { margin: 0; padding: 9px 12px; border-top: 1px solid var(--rule); background: #fff7e6; font-size: 12px; color: #6b4e0f; }
+
+/* Video highlights: annotation and the painted transcript. */
+.lib-highlight-card p.lib-highlight-note { margin-top: 8px; font-size: 13px; white-space: pre-wrap; }
+.lib-ts-mark { padding: 0; color: inherit; background: #ffe58d; }
+.lib-ts-mark.blue { background: #9ec5ff; }
+.lib-ts-mark.green { background: #a9e7c0; }
+.lib-ts-mark.pink { background: #ffc0d3; }
+.lib-ts-mark.purple { background: #d8b4fe; }
+.lib-ts-mark.orange { background: #fed7aa; }
+.lib-ts-mark.red { background: #fecaca; }
+
+/* Filter the highlights by color. */
+.lib-highlight-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.lib-highlight-filter button { height: 24px; padding: 0 11px; border: 1px solid #e3e0da; border-radius: 20px; background: transparent; font-size: 11px; font-weight: 600; cursor: pointer; }
+.lib-highlight-filter .dot { width: 20px; height: 20px; padding: 0; border: 2px solid #fff; border-radius: 50%; }
+.lib-highlight-filter button[aria-pressed='true'] { box-shadow: 0 0 0 1.5px var(--ink); }
+.lib-highlight-filter .blue { background: #60a5fa; }
+.lib-highlight-filter .yellow { background: #fbbf24; }
+.lib-highlight-filter .green { background: #34d399; }
+.lib-highlight-filter .pink { background: #f472b6; }
+.lib-highlight-filter .purple { background: #a855f7; }
+.lib-highlight-filter .orange { background: #fb923c; }
+.lib-highlight-filter .red { background: #f87171; }

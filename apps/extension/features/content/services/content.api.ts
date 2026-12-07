@@ -24,6 +24,7 @@ export type YoutubeContent = {
   transcript: { language?: string | null; segments?: Segment[] } | null;
   summary: SavedSummary | null;
   notes: Note[];
+  highlights: Highlight[];
   conversations: ConversationSummary[];
 };
 
@@ -67,7 +68,7 @@ export async function getYoutubeContent(apiBase: string, videoId: string): Promi
   const response = await getSaved(apiBase, `/content/youtube/${encodeURIComponent(videoId)}`);
   if (response.status === 404) return null;
   const content = await readJson<YoutubeContent>(response, 'Could not load this video');
-  return { ...content, notes: content.notes ?? [], conversations: content.conversations ?? [] };
+  return { ...content, notes: content.notes ?? [], highlights: (content.highlights ?? []).map(toHighlight), conversations: content.conversations ?? [] };
 }
 
 const toWebpage = (page: WebpageContent): WebpageContent => ({

@@ -8,8 +8,7 @@ import { toHighlight } from '../utils/highlight.utils';
  * selected text + anchor again updates the color (that is how color changes
  * persist — there is no PATCH endpoint).
  *
- * The backend currently rejects highlights on YouTube content (400), so these
- * are used for webpages and PDFs.
+ * On YouTube content the anchor must carry the passage's time range.
  */
 
 /** POST /content/{content_id}/highlights */

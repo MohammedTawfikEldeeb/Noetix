@@ -10,7 +10,22 @@ export function normalizeAnchor(value: unknown): TextAnchor | null {
   const raw = value as Record<string, unknown>;
   const exact = String(raw.exact ?? '').slice(0, 20_000);
   if (!exact) return null;
-  return { exact, prefix: String(raw.prefix ?? '').slice(0, 100), suffix: String(raw.suffix ?? '').slice(0, 100) };
+  const anchor: TextAnchor = { exact, prefix: String(raw.prefix ?? '').slice(0, 100), suffix: String(raw.suffix ?? '').slice(0, 100) };
+  const range = videoRange(raw);
+  if (range) {
+    anchor.start_seconds = String(range.start);
+    anchor.end_seconds = String(range.end);
+  }
+  return anchor;
+}
+
+/** The time range of a video highlight, or `null` for a page or PDF anchor. */
+export function videoRange(anchor: unknown): { start: number; end: number } | null {
+  const raw = (anchor ?? {}) as Record<string, unknown>;
+  if (raw.start_seconds == null || raw.end_seconds == null) return null;
+  const start = Number(raw.start_seconds);
+  const end = Number(raw.end_seconds);
+  return Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end >= start ? { start, end } : null;
 }
 
 /** Same identity rule as the backend: selected text plus anchor. */

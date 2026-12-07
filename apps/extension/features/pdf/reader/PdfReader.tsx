@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { ExternalLink, FileText, FolderUp, MessageCircle, Minus, PanelRight, Plus, Sparkles, StickyNote, Highlighter } from 'lucide-react';
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { openSidePanel } from '../../../shared/utils/side-panel';
 import { canonicalUrl, isUploadedPdfUrl, pdfFileName, uploadedPdfId, uploadedPdfUrl } from '../../../shared/utils/url';
 import { HIGHLIGHT_COLORS, type HighlightColor, type TextAnchor } from '../../highlights/types/highlight.types';
 import { saveLocalPdf, touchLocalPdf } from '../services/local-pdf.store';
@@ -245,9 +246,7 @@ export function PdfReader({ src, onOpenLibrary, onSwitchSource }: {
   const openPanel = () => {
     if (tabId.current === undefined) return Promise.resolve();
     // sidePanel.open() must run synchronously inside the user gesture.
-    const opening = chrome.sidePanel.open({ tabId: tabId.current });
-    void chrome.storage.session.set({ noetixActiveWebPage: { tabId: tabId.current, url: window.location.href } });
-    return opening;
+    return openSidePanel(tabId.current, window.location.href);
   };
 
   /** Sends a selection action to the side panel, opening it first when it is closed. */
@@ -256,6 +255,7 @@ export function PdfReader({ src, onOpenLibrary, onSwitchSource }: {
     const message = {
       url: src, action, selectedText: selected.text, anchorData: selected.anchor, color,
       actionId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      tabId: tabId.current,
     };
     const opening = openPanel();
     if (action === 'highlight' && color) setPending((rows) => [...rows, { id: message.actionId, selected_text: selected.text, color, anchor_data: selected.anchor }]);

@@ -56,11 +56,11 @@ class HighlightCreate(TextInput):
     @field_validator("anchor_data")
     @classmethod
     def _bounded_anchor(cls, value: dict[str, str] | None) -> dict[str, str] | None:
-        # A text-quote anchor is {exact, prefix, suffix}: exact matches selected_text's cap and
-        # the context is 100 characters each. Bound it so the column cannot be used as storage.
+        # A text-quote anchor is {exact, prefix, suffix}, plus {start_seconds, end_seconds} on a
+        # video: exact matches selected_text's cap and the context is 100 characters each. Bound it so the column cannot be used as storage.
         if value is None:
             return None
-        if len(value) > 8 or any(len(key) > 32 for key in value):
+        if not set(value) <= {"exact", "prefix", "suffix", "start_seconds", "end_seconds"}:
             raise ValueError("anchor_data has unexpected fields.")
         if any(len(item) > 20_000 for item in value.values()) or sum(len(item) for item in value.values()) > 21_000:
             raise ValueError("anchor_data is too large.")

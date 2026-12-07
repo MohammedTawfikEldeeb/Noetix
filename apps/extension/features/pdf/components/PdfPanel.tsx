@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, BookOpen, Check, Download, FileText, FileUp, FolderOpen, Highlighter, MessageCircle, Plus, RefreshCw, Send, Settings2, Sparkles, StickyNote, WandSparkles, Trash2, Quote, X } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
+import { ColorFiltered } from '../../highlights/components/ColorFiltered';
 import { AccountSettings } from '../../auth/components/AccountSettings';
 import { UploadPdfButton } from '../../../shared/components/UploadPdfButton';
 import { ChatMessageRow, ChatThinkingRow } from '../../chat/components/ChatMessage';
@@ -552,14 +553,14 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
               <div className="summary-heading"><h2>Highlights <small>{highlights.length}</small></h2><button type="button" className="export-open-button" disabled={!highlights.length} onClick={() => openExport('highlights')}><Download size={13}/>Export</button></div>
               {pendingHighlight && <p className="pdf-highlight-hint" role="status">Saving your highlight…</p>}
               {highlights.length ? <>
-                {highlights.map((item) => {
+                <ColorFiltered highlights={highlights}>{(shown) => shown.map((item) => {
                   const pageNumber = local ? findPageOfText(local.pages, item.selected_text) : null;
                   return <article className={`webpage-card highlight-card ${item.color}`} key={item.id}>
                     <span className="webpage-highlight-quote" dir={containsArabic(item.selected_text) ? 'rtl' : 'ltr'}><mark>{item.selected_text}</mark></span>
                     {pageNumber !== null && <PageCitation label={`(p. ${pageNumber})`} page={pageNumber}/>}
                     <button title="Remove highlight" aria-label="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button>
                   </article>;
-                })}
+                })}</ColorFiltered>
                 {!inReader && <div className="pdf-reader-inline">
                   <p>Open in <strong>Noetix Reader</strong> to see your highlights colored directly on the pages.</p>
                   <button type="button" className="pdf-reader-inline-btn" onClick={openReader}><BookOpen size={12}/>Open Reader</button>

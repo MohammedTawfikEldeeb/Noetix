@@ -11,6 +11,9 @@ export type TextAnchor = {
   exact: string;
   prefix: string;
   suffix: string;
+  /** Videos only: the passage's time range, as strings like every anchor value. */
+  start_seconds?: string;
+  end_seconds?: string;
 };
 
 export type Highlight = {

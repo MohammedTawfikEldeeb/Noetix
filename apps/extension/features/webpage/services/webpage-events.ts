@@ -1,3 +1,4 @@
+import { isForThisPanel } from '../../../shared/utils/side-panel';
 import { canonicalUrl } from '../../../shared/utils/url';
 import type { HighlightColor, TextAnchor } from '../../highlights/types/highlight.types';
 
@@ -9,6 +10,7 @@ export type WebSelectionAction = {
   anchorData?: TextAnchor;
   color?: HighlightColor;
   actionId?: string;
+  tabId?: number;
 };
 
 const PENDING_KEY = 'pendingWebSelection';
@@ -39,12 +41,12 @@ export function subscribeWebpageEvents(pageUrl: string, handlers: {
     handlers.onSelectionAction(action);
   };
   const takePending = (pending: WebSelectionAction | undefined) => {
-    if (!active || !matchesPage(pending?.url)) return;
+    if (!active || !isForThisPanel(pending?.tabId) || !matchesPage(pending?.url)) return;
     void chrome.storage.session.remove(PENDING_KEY);
     dispatchSelection(pending);
   };
-  const onMessage = (message: WebSelectionAction & { type?: string }) => {
-    if (!active) return;
+  const onMessage = (message: WebSelectionAction & { type?: string }, sender?: chrome.runtime.MessageSender) => {
+    if (!active || !isForThisPanel(message?.tabId ?? sender?.tab?.id)) return;
     if (message?.type === 'NOETIX_WEBPAGE_ACTION') {
       void chrome.storage.session.remove(PENDING_KEY);
       dispatchSelection(message);

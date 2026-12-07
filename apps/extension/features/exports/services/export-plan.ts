@@ -57,7 +57,7 @@ export type ExportPlan = {
 };
 
 export function availableKinds(source: ExportSourceType): ExportKind[] {
-  return source === 'youtube' ? ['summary', 'transcript', 'notes'] : ['summary', 'highlights', 'notes'];
+  return source === 'youtube' ? ['summary', 'transcript', 'highlights', 'notes'] : ['summary', 'highlights', 'notes'];
 }
 
 export function hasContent(data: ExportData, kind: ExportKind): boolean {
@@ -105,7 +105,7 @@ function bodyFor(data: ExportData, kind: ExportKind): string {
         : webpageSummaryBody({ summary: data.summary, selections: data.selectionSummaries });
     case 'transcript': return transcriptMarkdown(data.transcript);
     case 'notes': return notesBody({ source: data.source, url: data.url, notes: data.notes.filter((note) => note.body.trim()) });
-    case 'highlights': return highlightsBody({ highlights: data.highlights });
+    case 'highlights': return highlightsBody({ highlights: data.highlights, url: data.url });
   }
 }
 

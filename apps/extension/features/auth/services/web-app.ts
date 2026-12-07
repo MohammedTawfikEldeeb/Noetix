@@ -11,7 +11,7 @@ export const HANDOFF_RETURN_TTL_MS = 15 * 60_000;
 export type HandoffReturnTab = {
   originTabId: number;
   originWindowId?: number;
-  /** `null` briefly while `chrome.tabs.create` is in flight so `tabs.onActivated` knows not to close the panel. */
+  /** `null` briefly while `chrome.tabs.create` is in flight until the sign-in tab has an id. */
   handoffTabId: number | null;
   createdAt: number;
 };

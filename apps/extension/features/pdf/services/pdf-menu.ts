@@ -1,3 +1,4 @@
+import { openSidePanel } from '../../../shared/utils/side-panel';
 import { canonicalUrl, isPdfUrl } from '../../../shared/utils/url';
 import { HIGHLIGHT_COLORS } from '../../highlights/types/highlight.types';
 import { isHighlightColor } from '../../highlights/utils/highlight.utils';
@@ -17,7 +18,7 @@ const ACTIONS = { summary: 'Summarize', note: 'Note', chat: 'Ask' } as const;
 /** Sent by the PDF panel, so PDFs served without a `.pdf` URL get the menu too. */
 export const PDF_OPEN_MESSAGE = 'NOETIX_PDF_OPEN';
 
-export function registerPdfHighlightMenu(onPick: (tab: chrome.tabs.Tab & { id: number; url: string }) => void): void {
+export function registerPdfHighlightMenu(): void {
   if (!chrome.contextMenus) return;
   const knownPdfUrls = new Set<string>();
   const isPdfTab = (url?: string) => Boolean(url) && (isPdfUrl(url) || knownPdfUrls.has(canonicalUrl(url!)));
@@ -59,11 +60,11 @@ export function registerPdfHighlightMenu(onPick: (tab: chrome.tabs.Tab & { id: n
     if (!action || (action === 'highlight' && !color) || !selectedText || tab?.id === undefined || !tab.url) return;
     const target = tab as chrome.tabs.Tab & { id: number; url: string };
     // sidePanel.open() must run synchronously inside the user gesture.
-    const opening = chrome.sidePanel.open({ tabId: target.id });
-    onPick(target);
+    const opening = openSidePanel(target.id, target.url);
     const pendingWebSelection = {
       url: target.url, action, selectedText, color,
       actionId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      tabId: target.id,
     };
     // Parked in storage for a panel that is still opening, and sent to one already open.
     void Promise.all([opening, chrome.storage.session.set({ pendingWebSelection })])

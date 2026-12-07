@@ -153,6 +153,52 @@ def test_highlights_trim_selected_text_and_deduplicate_without_creating_duplicat
     assert len(stored_highlights) == 1
 
 
+@pytest.mark.parametrize(
+    ("anchor", "expected"),
+    [
+        ({"start_seconds": "12.5", "end_seconds": "20"}, 201),
+        (None, 400),
+        ({"start_seconds": "20", "end_seconds": "12"}, 400),
+        ({"start_seconds": "-1", "end_seconds": "12"}, 400),
+        ({"start_seconds": "nan", "end_seconds": "12"}, 400),
+        ({"start_seconds": "1", "end_seconds": "2", "blob": "x"}, 422),
+    ],
+)
+def test_video_highlights_require_a_valid_time_range(monkeypatch, anchor, expected):
+    content_id = uuid4()
+
+    class FakeDb:
+        async def scalar(self, _statement):
+            return ContentItem(
+                id=content_id, user_id=USER.id, source_type="youtube", source_id="dQw4w9WgXcQ",
+                source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ", title="Video",
+            )
+
+        async def scalars(self, _statement):
+            return SimpleNamespace(all=lambda: [])
+
+        def add(self, row):
+            row.id, row.created_at = uuid4(), NOW
+
+        async def flush(self):
+            return None
+
+        async def refresh(self, _row):
+            return None
+
+    async def allow_rows(_db, _user_id, _key):
+        return None
+
+    monkeypatch.setattr(highlight_routes, "enforce_rows", allow_rows)
+    app.dependency_overrides[get_current_user] = lambda: USER
+    app.dependency_overrides[get_authenticated_db] = lambda: FakeDb()
+
+    response = TestClient(app).post(
+        f"/api/v1/content/{content_id}/highlights", json={"selected_text": "key phrase", "anchor_data": anchor},
+    )
+    assert response.status_code == expected, response.text
+
+
 # --- Notes CRUD & webpage-note-draft routes after split -------------------------------------
 
 

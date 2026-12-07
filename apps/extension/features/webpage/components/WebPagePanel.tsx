@@ -10,6 +10,7 @@ import * as chatApi from '../../chat/services/chat.api';
 import type { ChatMessageItem } from '../../chat/types/chat.types';
 import { cacheInBackground, patchContentUserData, readContentCache } from '../../content/cache/content-cache.client';
 import { getWebpage, saveAndLoadWebpage, type WebpageContent } from '../../content/services/content.api';
+import { ColorFiltered } from '../../highlights/components/ColorFiltered';
 import * as highlightsApi from '../../highlights/services/highlights.api';
 import type { Highlight, TextAnchor } from '../../highlights/types/highlight.types';
 import { isSameHighlightTarget } from '../../highlights/utils/highlight.utils';
@@ -613,7 +614,7 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
         {!summaryBusy && Boolean(summary || selectionSummaries.some((item) => item.text)) && <AskAnything language={outputLanguage} sample={summary || selectionSummaries.map((item) => item.text).join(' ')} onOpen={() => setTab('Chat')}/>}
         <div ref={summaryBottomRef} />
       </div>}
-      {tab === 'Highlights' && <div className="webpage-workspace"><div className="summary-heading"><h2>Highlights <small>{highlights.length}</small></h2><button type="button" className="export-open-button" disabled={!highlights.length} onClick={() => openExport('highlights')}><Download size={13}/>Export</button></div>{highlights.length ? highlights.map((item, index) => <article className={`webpage-card highlight-card ${item.color}`} style={{ '--i': Math.min(index, 6) } as CSSProperties} key={item.id}><span className="webpage-highlight-quote" dir={containsArabic(item.selected_text) ? 'rtl' : 'ltr'}><mark>{item.selected_text}</mark></span><button title="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button></article>) : <StartState title={<>Mark what’s <mark>worth keeping</mark></>}>Select a passage on the page, press <strong>Highlight</strong> and pick a color.</StartState>}</div>}
+      {tab === 'Highlights' && <div className="webpage-workspace"><div className="summary-heading"><h2>Highlights <small>{highlights.length}</small></h2><button type="button" className="export-open-button" disabled={!highlights.length} onClick={() => openExport('highlights')}><Download size={13}/>Export</button></div>{highlights.length ? <ColorFiltered highlights={highlights}>{(shown) => shown.map((item, index) => <article className={`webpage-card highlight-card ${item.color}`} style={{ '--i': Math.min(index, 6) } as CSSProperties} key={item.id}><span className="webpage-highlight-quote" dir={containsArabic(item.selected_text) ? 'rtl' : 'ltr'}><mark>{item.selected_text}</mark></span><button title="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button></article>)}</ColorFiltered> : <StartState title={<>Mark what’s <mark>worth keeping</mark></>}>Select a passage on the page, press <strong>Highlight</strong> and pick a color.</StartState>}</div>}
       {tab === 'Notes' && (
         <div className="webpage-workspace webpage-notes-workspace">
           <div className="summary-heading">

@@ -1,5 +1,6 @@
 import { formatTimestamp } from '../../../shared/utils/text';
 import type { Highlight, HighlightColor } from '../../highlights/types/highlight.types';
+import { videoRange } from '../../highlights/utils/highlight.utils';
 import type { Note } from '../../notes/types/note.types';
 import type { Segment } from '../../transcripts/types/transcript.types';
 
@@ -112,12 +113,18 @@ const COLOR_LABEL: Record<HighlightColor, string> = {
 };
 const COLOR_ORDER: HighlightColor[] = ['yellow', 'green', 'blue', 'pink', 'purple', 'orange', 'red'];
 
-/** Highlights grouped by color, each as a quoted passage. */
-export function highlightsBody(input: { highlights: readonly Highlight[] }): string {
+/** Highlights grouped by color, each as a quoted passage; video ones link to their moment. */
+export function highlightsBody(input: { highlights: readonly Highlight[]; url?: string }): string {
+  const passage = (item: Highlight) => {
+    const start = videoRange(item.anchor_data)?.start;
+    const quoted = quote(item.selected_text.trim());
+    return start === undefined || !input.url ? quoted : `${quoted}\n\n[${formatTimestamp(start)}](${withTime(input.url, start)})`;
+  };
   return COLOR_ORDER
-    .map((color) => ({ color, items: input.highlights.filter((item) => item.color === color) }))
+    .map((color) => ({ color, items: input.highlights.filter((item) => item.color === color)
+      .sort((a, b) => (videoRange(a.anchor_data)?.start ?? 0) - (videoRange(b.anchor_data)?.start ?? 0)) }))
     .filter((group) => group.items.length)
-    .map((group) => `## ${COLOR_LABEL[group.color]}\n\n${group.items.map((item) => quote(item.selected_text.trim())).join('\n\n')}`)
+    .map((group) => `## ${COLOR_LABEL[group.color]}\n\n${group.items.map(passage).join('\n\n')}`)
     .join('\n\n');
 }
 

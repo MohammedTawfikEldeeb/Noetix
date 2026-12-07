@@ -208,6 +208,22 @@ def selection_summaries_to_show(rows: list[Summary], language: str | None) -> li
     return sorted(chosen.values(), key=lambda row: row.created_at, reverse=True)
 
 
+async def _saved_highlights(session: AsyncSession, user_id: UUID, content_id: UUID) -> list[Highlight]:
+    """Oldest first, with only the newest row kept for each highlighted passage."""
+    rows = list((await session.scalars(select(Highlight).where(Highlight.user_id == user_id, Highlight.content_id == content_id).order_by(desc(Highlight.created_at)))).all())
+    unique: dict[str, Highlight] = {}
+    for row in rows:
+        unique.setdefault(json.dumps([row.selected_text, row.anchor_data], sort_keys=True, ensure_ascii=False), row)
+    return list(reversed(unique.values()))
+
+
+def _video_start(highlight: Highlight) -> float:
+    try:
+        return float((highlight.anchor_data or {}).get("start_seconds", 0))
+    except ValueError:
+        return 0.0
+
+
 async def _document_payload(
     session: AsyncSession, user: AuthenticatedUser, content: ContentItem, *, text_hash: str, extra: dict[str, object],
 ) -> dict[str, object]:
@@ -220,16 +236,7 @@ async def _document_payload(
         Summary.summary_type == summary_type,
     ).order_by(Summary.created_at.desc()).limit(100))).all())
     notes = list((await session.scalars(select(Note).where(Note.user_id == user.id, Note.content_id == content.id).order_by(Note.created_at))).all())
-    highlights = list((await session.scalars(select(Highlight).where(Highlight.user_id == user.id, Highlight.content_id == content.id).order_by(desc(Highlight.created_at)))).all())
-    unique_highlights: list[Highlight] = []
-    seen_highlights: set[str] = set()
-    for highlight in highlights:
-        identity = json.dumps([highlight.selected_text, highlight.anchor_data], sort_keys=True, ensure_ascii=False)
-        if identity in seen_highlights:
-            continue
-        seen_highlights.add(identity)
-        unique_highlights.append(highlight)
-    highlights = list(reversed(unique_highlights))
+    highlights = await _saved_highlights(session, user.id, content.id)
     conversations = list((await session.scalars(select(Conversation).where(Conversation.user_id == user.id, Conversation.content_id == content.id).order_by(desc(Conversation.updated_at)))).all())
     page_summary = preferred_summary([row for row in summary_rows if row.scope == "page"], language, text_hash)
     selection_summaries = selection_summaries_to_show([row for row in summary_rows if row.scope == "selection"], language)
@@ -502,6 +509,7 @@ async def get_youtube_content(
     conversations = list((await db.scalars(
         select(Conversation).where(Conversation.user_id == user.id, Conversation.content_id == item.id).order_by(desc(Conversation.updated_at))
     )).all())
+    highlights = sorted(await _saved_highlights(db, user.id, item.id), key=_video_start)
     return {
         "id": str(item.id), "video_id": item.source_id, "url": item.source_url, "title": item.title,
         "author": item.author, "processing_status": item.processing_status,
@@ -511,6 +519,6 @@ async def get_youtube_content(
         } if transcript else None,
         "summary": {"id": str(latest_summary.id), "type": latest_summary.summary_type, "text": latest_summary.summary_text, "output_language": latest_summary.output_language} if latest_summary else None,
         "notes": [note_payload(note) for note in notes],
-        "highlights": [],
+        "highlights": [highlight_payload(row) for row in highlights],
         "conversations": [{"id": str(row.id), "title": row.title, "updated_at": row.updated_at.isoformat()} for row in conversations],
     }

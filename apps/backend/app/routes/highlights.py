@@ -1,3 +1,4 @@
+from math import isfinite
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -23,6 +24,15 @@ def highlight_payload(row: Highlight) -> dict[str, object]:
     }
 
 
+def _has_time_range(anchor: dict[str, str] | None) -> bool:
+    try:
+        start = float((anchor or {})["start_seconds"])
+        end = float((anchor or {})["end_seconds"])
+    except (KeyError, ValueError):
+        return False
+    return isfinite(start) and isfinite(end) and 0 <= start <= end
+
+
 @router.post("/{content_id}/highlights", status_code=status.HTTP_201_CREATED)
 async def create_highlight(
     content_id: UUID,
@@ -33,8 +43,10 @@ async def create_highlight(
     content_item = await db.scalar(select(ContentItem).where(ContentItem.id == content_id, ContentItem.user_id == user.id))
     if content_item is None:
         raise HTTPException(status_code=404, detail="Content is not in your library.")
-    if content_item.source_type not in ("webpage", "pdf"):
-        raise HTTPException(status_code=400, detail="Highlights are only supported for web pages and PDFs.")
+    if content_item.source_type not in ("webpage", "pdf", "youtube"):
+        raise HTTPException(status_code=400, detail="Highlights are not supported for this content.")
+    if content_item.source_type == "youtube" and not _has_time_range(request.anchor_data):
+        raise HTTPException(status_code=400, detail="Video highlights need a time range.")
     selected_text = request.selected_text
     if hasattr(db, "execute"):
         await db.execute(

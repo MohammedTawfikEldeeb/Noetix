@@ -76,6 +76,6 @@ export async function cacheYoutubeContent(
   }
   await Promise.all([
     patchContentArtifacts(userId, key, patches),
-    patchContentUserData(userId, key, [{ op: 'replace', contentId: saved.id, notes: saved.notes, conversations: saved.conversations }]),
+    patchContentUserData(userId, key, [{ op: 'replace', contentId: saved.id, notes: saved.notes, highlights: saved.highlights, conversations: saved.conversations }]),
   ]);
 }

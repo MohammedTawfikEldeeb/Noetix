@@ -1,4 +1,7 @@
 import brandMark from '../../../../assets/n_icon_withoutbackground.png';
+import { VIDEO_HIGHLIGHTS_CHANGED } from '../../features/video/services/video-highlight.messages';
+import { youtubeVideoId } from '../../shared/utils/url';
+import { openHighlightOverlay } from './highlight-overlay';
 
 export default defineContentScript({
   // All of YouTube, not just /watch: YouTube changes pages without loading them again, so a
@@ -9,6 +12,7 @@ export default defineContentScript({
     const actions = [
       { id: 'Summary', label: 'Summary', icon: '<path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-2-5.8L4 11l6-2.2L12 3Z"/><path d="m19 14 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14Z"/>' },
       { id: 'Transcript', label: 'Transcript', icon: '<path d="M6 5h12M6 9h12M6 13h8M6 17h6"/><path d="M4 2h16a2 2 0 0 1 2 2v16l-4-3H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/>' },
+      { id: 'Highlight', label: 'Highlight', icon: '<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>' },
       { id: 'Chat', label: 'Chat', icon: '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5 8 8 0 0 1-3.6-.9L4 20l1.6-4.3a7.5 7.5 0 1 1 14.4-4.2Z"/>' },
       { id: 'Notes', label: 'Create note', icon: '<path d="M7 3h8l5 5v12a1 1 0 0 1-1 1H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M15 3v5h5M9 13h6M9 17h6"/>' },
     ];
@@ -16,10 +20,31 @@ export default defineContentScript({
     let hoverCollapseTimer = 0;
 
     let toolbarHost: HTMLElement | null = null;
+    let overlay: ReturnType<typeof openHighlightOverlay> | null = null;
+
+    const openHighlighter = (player: HTMLElement) => {
+      const videoId = youtubeVideoId(location.href);
+      if (!videoId || overlay) return;
+      // A copy left behind by an update can't reach the extension any more.
+      player.querySelectorAll(':scope > [data-noetix-highlighter]').forEach((stale) => stale.remove());
+      if (toolbarHost) toolbarHost.style.display = 'none';
+      overlay = openHighlightOverlay({
+        player,
+        videoId,
+        video: () => getMainVideo(player),
+        openPanel: () => { void chrome.runtime.sendMessage({ type: 'NOETIX_OPEN_PAGE_ACTION', action: 'Transcript' }); },
+        onClose: () => {
+          overlay = null;
+          if (toolbarHost) toolbarHost.style.display = '';
+        },
+      });
+    };
 
     const attachToolbar = () => {
       // A copy left behind by an update or reload can't reach the extension any more.
       if (ctx.isInvalid) return;
+      // The transcript on screen belongs to one video.
+      if (overlay && overlay.videoId !== youtubeVideoId(location.href)) overlay.close();
       // Buttons belong to watch pages only; the player element can outlive the page it was on.
       if (location.pathname !== '/watch') {
         document.querySelectorAll('[data-noetix-toolbar]').forEach((existing) => existing.remove());
@@ -160,6 +185,12 @@ export default defineContentScript({
       shadow.addEventListener('click', (event) => {
         const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-action]');
         const action = button?.dataset.action;
+        if (action === 'Highlight') {
+          noteFlow.hidden = true;
+          collapse();
+          openHighlighter(player);
+          return;
+        }
         if (!action || !['Summary', 'Transcript', 'Chat', 'Notes'].includes(action)) return;
         const video = getMainVideo(player);
         if (action === 'Notes') {
@@ -210,6 +241,12 @@ export default defineContentScript({
       ?? root.querySelector<HTMLVideoElement>('video');
 
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message?.type === VIDEO_HIGHLIGHTS_CHANGED) {
+        // Changed in the side panel.
+        if (overlay && overlay.videoId === message.videoId) void overlay.reload();
+        sendResponse({ ok: true });
+        return;
+      }
       if (message?.type === 'NOETIX_GET_VIDEO_TIME') {
         const player = getMainVideo();
         sendResponse({ currentTime: Number.isFinite(player?.currentTime) ? player?.currentTime : null });

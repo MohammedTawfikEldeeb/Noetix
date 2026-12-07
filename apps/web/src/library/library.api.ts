@@ -11,6 +11,7 @@ import type {
   NotionExportResponse,
   SourceType,
 } from './library.types';
+import { highlightStart } from './video-highlights';
 
 async function apiJson<T>(token: string, path: string, init: RequestInit = {}, fallback = 'Request failed'): Promise<T> {
   const response = await fetch(`${getApiBase()}${path}`, {
@@ -426,7 +427,14 @@ export function buildExportDocuments(detail: LibraryItemDetail): ExportDocument[
   }
 
   if (detail.highlights.length > 0) {
-    const body = detail.highlights.map((item) => `> ${item.selected_text.trim()}`).join('\n\n');
+    const body = detail.highlights
+      .map((item) => {
+        const quoted = `> ${item.selected_text.trim()}`;
+        const start = highlightStart(item);
+        if (start === null) return quoted;
+        return `${quoted}\n\n[${formatSeconds(start)}](https://www.youtube.com/watch?v=${encodeURIComponent(detail.source_id)}&t=${Math.floor(start)}s)`;
+      })
+      .join('\n\n');
     docs.push({ kind: 'highlights', markdown: body });
   }
 
