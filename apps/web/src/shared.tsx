@@ -5,6 +5,10 @@ import { localePath, t } from './i18n';
 
 export const storeUrl = import.meta.env.VITE_CHROME_WEB_STORE_URL as string | undefined;
 
+/** Public support phone. The Central Bank of Egypt requires it on the site for payment activation. */
+export const SUPPORT_PHONE = (import.meta.env.VITE_SUPPORT_PHONE as string | undefined) || '+20 109 406 4673';
+export const SUPPORT_PHONE_HREF = `tel:${SUPPORT_PHONE.replace(/[^\d+]/g, '')}`;
+
 export function Brand({ compact = false }: { compact?: boolean }) {
   return <a className={`brand${compact ? ' brand-compact' : ''}`} href={localePath('/')} aria-label={t('Noetix home')}><img src={compact ? appIcon : wordmark} alt="Noetix"/></a>;
 }
@@ -34,7 +38,7 @@ export function SiteFooter() {
   return <footer className="site-footer"><div className="wrap footer-content">
     <div className="footer-brand"><Brand/><span>{t('Understand More. Remember Better.')}</span></div>
     <nav className="footer-links" aria-label={t('Footer')}>
-      <a href={localePath('/#how-it-works')}>{t('How it works')}</a>{FEATURES.map((feature) => <a key={feature.id} href={localePath(feature.path)}>{t(feature.name)}</a>)}<a href={localePath('/pricing')}>{t('Pricing')}</a><a href="/terms">{t('Terms')}</a><a href="/privacy">{t('Privacy')}</a><a href="/refund">{t('Refund policy')}</a><a href="/contact">{t('Contact')}</a>
+      <a href={localePath('/#how-it-works')}>{t('How it works')}</a>{FEATURES.map((feature) => <a key={feature.id} href={localePath(feature.path)}>{t(feature.name)}</a>)}<a href={localePath('/pricing')}>{t('Pricing')}</a><a href="/terms">{t('Terms')}</a><a href="/privacy">{t('Privacy')}</a><a href="/refund">{t('Refund policy')}</a><a href="/contact">{t('Contact')}</a><a href={SUPPORT_PHONE_HREF} dir="ltr">{SUPPORT_PHONE}</a>
     </nav>
     <nav className="footer-social" aria-label={t('Social media')}>
       {SOCIAL_LINKS.map((s) => <a key={s.name} href={s.href} target="_blank" rel="noopener noreferrer" aria-label={t('Noetix on {name}', { name: s.name })} title={s.name}>
