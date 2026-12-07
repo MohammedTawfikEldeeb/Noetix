@@ -1,8 +1,7 @@
-import { Mail, Clock, ShieldCheck, Phone } from 'lucide-react';
-import { SUPPORT_PHONE, SUPPORT_PHONE_HREF } from './shared';
+import { Mail, MapPin, Clock, ShieldCheck } from 'lucide-react';
 
 const SUPPORT_EMAIL = (import.meta.env.VITE_SUPPORT_EMAIL as string | undefined) || 'support@noetixhub.com';
-const phoneLink = <a href={SUPPORT_PHONE_HREF} dir="ltr">{SUPPORT_PHONE}</a>;
+const SUPPORT_PHONE = (import.meta.env.VITE_SUPPORT_PHONE as string | undefined) || '';
 
 function LegalShell({ kicker, title, updated, children }: { kicker: string; title: string; updated: string; children: React.ReactNode }) {
   return (
@@ -249,8 +248,8 @@ export function RefundPage() {
       <section>
         <h2>4. How to Request a Refund</h2>
         <p>
-          Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> (or call {phoneLink}) with your account email
-          and payment reference within 7 days of the transaction. Approved refunds are processed back to the original payment method within{' '}
+          Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> with your account email and payment reference
+          within 7 days of the transaction. Approved refunds are processed back to the original payment method within{' '}
           <strong>5 to 10 business days</strong>, depending on your bank or wallet provider.
         </p>
       </section>
@@ -272,10 +271,11 @@ export function ContactPage() {
           <small>For billing, technical support, and privacy inquiries.</small>
         </div>
         <div className="contact-card">
-          <span className="contact-icon"><Phone size={18} /></span>
-          <h3>Phone</h3>
-          <p>{phoneLink}</p>
-          <small>Cairo, Egypt. Calls and WhatsApp, Sunday through Thursday.</small>
+          <span className="contact-icon"><MapPin size={18} /></span>
+          <h3>Location</h3>
+          <p>Cairo, Egypt</p>
+          {SUPPORT_PHONE && <small>Phone: {SUPPORT_PHONE}</small>}
+          {!SUPPORT_PHONE && <small>Operating online worldwide &amp; in Egypt.</small>}
         </div>
         <div className="contact-card">
           <span className="contact-icon"><Clock size={18} /></span>
