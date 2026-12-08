@@ -231,7 +231,6 @@ export function RefundPage() {
         <ul>
           <li><strong>Recurring monthly subscriptions:</strong> You can cancel at any time from your billing page. Cancellation stops future renewals while keeping your paid access active until the end of the current billing period.</li>
           <li><strong>Cloud PDF files:</strong> files you already saved stay available after you cancel or your plan ends. You cannot add more beyond your plan’s allowance.</li>
-          <li><strong>30-day passes (non-renewing):</strong> These plans do not auto-renew and expire automatically at the end of the 30-day period.</li>
         </ul>
       </section>
       <section>

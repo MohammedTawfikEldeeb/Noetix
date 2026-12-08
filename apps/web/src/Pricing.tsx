@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { ArrowRight, Check, Crown, Loader2, Minus, RefreshCw, Rocket, Sparkles, Zap } from 'lucide-react';
 import { getApiBase } from './api-base';
 import type { CheckoutState } from './checkout';
-import { priceParts, priceText, useCurrency, type Currency } from './currency';
 import { formatNumber, t } from './i18n';
 import { planText } from './i18n/plan-text';
 import './pricing.css';
@@ -37,7 +36,6 @@ export interface PlanCardData {
   description: string | null;
   badge: string | null;
   price_usd_monthly: number | null;
-  price_egp_monthly: number | null;
   quotas: PlanQuota[];
   features: PlanFeature[];
   default_model: { id: string; display_name: string } | null;
@@ -48,23 +46,19 @@ export interface PlanCardData {
   };
 }
 
-export type EgpMode = 'local_pass' | 'card_subscription';
-type PlansState = { plans: PlanCardData[] | null; failed: boolean; egpMode: EgpMode };
-const PlansCtx = createContext<PlansState>({ plans: null, failed: false, egpMode: 'local_pass' });
+type PlansState = { plans: PlanCardData[] | null; failed: boolean };
+const PlansCtx = createContext<PlansState>({ plans: null, failed: false });
 
 export function PlansProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<PlansState>({ plans: null, failed: false, egpMode: 'local_pass' });
+  const [state, setState] = useState<PlansState>({ plans: null, failed: false });
   useEffect(() => {
     let active = true;
     fetch(`${getApiBase()}/plans`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
-      .then((body: { plans?: PlanCardData[]; egp_mode?: string }) => {
-        if (active) {
-          const egpMode: EgpMode = body.egp_mode === 'card_subscription' ? 'card_subscription' : 'local_pass';
-          setState({ plans: Array.isArray(body.plans) ? body.plans : [], failed: !Array.isArray(body.plans), egpMode });
-        }
+      .then((body: { plans?: PlanCardData[] }) => {
+        if (active) setState({ plans: Array.isArray(body.plans) ? body.plans : [], failed: !Array.isArray(body.plans) });
       })
-      .catch(() => { if (active) setState({ plans: null, failed: true, egpMode: 'local_pass' }); });
+      .catch(() => { if (active) setState({ plans: null, failed: true }); });
     return () => { active = false; };
   }, []);
   return <PlansCtx.Provider value={state}>{children}</PlansCtx.Provider>;
@@ -118,8 +112,7 @@ function PlanSkeleton() {
 export interface PlanChange { url: string | null }
 
 /**
- * The plan cards. Paid plans start a hosted checkout in the visitor's regional currency
- * (EGP via Paymob 30-day passes in Egypt, USD via Whop monthly subscriptions elsewhere).
+ * The plan cards. Paid plans start a hosted checkout, priced in US dollars.
  * `change` is set for someone already on an auto-renewing paid plan. They can renew early or
  * upgrade through a new checkout; a cheaper plan goes through their subscription page instead,
  * so the time already paid for is not thrown away.
@@ -130,15 +123,12 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
   billingHref?: (planId: string) => string;
   chosenPlanId?: string | null;
 }) {
-  const { plans, failed, egpMode } = usePlans();
-  const currency = useCurrency();
+  const { plans, failed } = usePlans();
   if (failed) return <p className="plan-error" role="alert">{t('We couldn’t load the plans just now. Please refresh in a moment.')}</p>;
   if (!plans) return <PlanSkeleton />;
   const currentIndex = plans.findIndex((plan) => plan.id === currentPlanId);
   const fairUse = plans.find((plan) => plan.fair_use_daily_ai_actions)?.fair_use_daily_ai_actions ?? null;
   const currentPrice = currentIndex >= 0 ? price(plans[currentIndex]!) : 0;
-  const isEgp = currency === 'EGP';
-  const isLocalPass = isEgp && egpMode === 'local_pass';
   const showRenewFootnote = !billingHref && (Boolean(change) || Boolean(currentPlanId && currentPlanId !== 'free' && currentPlanId !== 'trial'));
   const checkoutButton = (plan: PlanCardData, tone: string, label: ReactNode) => {
     const pending = checkout?.pendingPlanId === plan.id;
@@ -159,7 +149,6 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
           const free = price(plan) === 0;
           const current = currentPlanId === plan.id;
           const featured = plan.badge === 'Most popular';
-          const shown = priceParts(plan, currency);
           const tone = featured ? 'is-primary' : 'is-outline';
           const verb = currentIndex >= 0 && index < currentIndex ? 'Switch to {name}' : 'Upgrade to {name}';
           let cta;
@@ -199,8 +188,8 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
               </div>
               <p className="plan-tagline">{plan.description && t(plan.description)}</p>
               <div className="plan-price">
-                <span className="plan-currency">{shown.symbol}</span><strong>{free ? '0' : shown.amount}</strong>
-                <span className="plan-period">{free ? t('forever') : isLocalPass ? t('/ 30 days') : t('/ month')}</span>
+                <span className="plan-currency">$</span><strong>{price(plan)}</strong>
+                <span className="plan-period">{free ? t('forever') : t('/ month')}</span>
               </div>
               {cta}
               <ul className="plan-features">
@@ -211,38 +200,22 @@ export function PlanGrid({ currentPlanId, signedIn, storeUrl, checkout, change, 
         })}
       </div>
       {checkout?.error && <p className="plan-error" role="alert">{checkout.error}</p>}
-      {showRenewNote(showRenewFootnote, Boolean(change), isLocalPass)}
+      {showRenewFootnote && (
+        <p className="plan-footnote">
+          {t('Ran out early? Renew now or upgrade: a new billing period starts today with every allowance reset, and your current subscription is cancelled automatically, so you are never charged twice. Days left on the current period are not carried over.')}
+        </p>
+      )}
       <p className="plan-footnote">
         {t(CREDITS_NOTE)}{' '}
-        {isLocalPass ? t('Monthly allowances run with your 30-day period; daily ones reset at midnight UTC.') : t('Monthly allowances run with your billing period and reset when it renews; daily ones reset at midnight UTC.')}
+        {t('Monthly allowances run with your billing period and reset when it renews; daily ones reset at midnight UTC.')}
         {fairUse ? <> {t('On every plan, summaries, chat messages and AI note drafts together also have a fair-use ceiling of {n} a day.', { n: formatNumber(fairUse) })}</> : null}
-        {' '}{isLocalPass
-          ? t('Prices are in Egyptian pounds (EGP). Pay with Visa, Mastercard, Meeza, or mobile wallets (Vodafone Cash, Orange Cash, Etisalat Cash, WE Pay). Plans last 30 days with no auto-renewal.')
-          : isEgp
-            ? t('Pay with a Visa or Mastercard enabled for online payments, Apple Pay or Google Pay.')
-            : t('Prices are in US dollars (USD). Pay with Visa, Mastercard, Apple Pay or Google Pay.')}
+        {' '}{t('Prices are in US dollars (USD). Pay with Visa, Mastercard, Apple Pay or Google Pay.')}
       </p>
     </>
   );
 }
 
-function showRenewNote(show: boolean, hasAutoRenewChange: boolean, isEgp: boolean) {
-  if (!show) return null;
-  if (isEgp && !hasAutoRenewChange) {
-    return (
-      <p className="plan-footnote">
-        {t('Ran out early? Renew now or upgrade: a new 30-day period starts today with every allowance reset. Days left on the current period are not carried over.')}
-      </p>
-    );
-  }
-  return (
-    <p className="plan-footnote">
-      {t('Ran out early? Renew now or upgrade: a new billing period starts today with every allowance reset, and your current subscription is cancelled automatically, so you are never charged twice. Days left on the current period are not carried over.')}
-    </p>
-  );
-}
-
-interface Row { key: string; label: string; hint?: string; cell: (plan: PlanCardData, currency: Currency) => ReactNode }
+interface Row { key: string; label: string; hint?: string; cell: (plan: PlanCardData) => ReactNode }
 
 const yesNo = (on: boolean) => (on ? <Check size={15} className="cmp-yes" /> : <Minus size={14} className="cmp-none" />);
 
@@ -253,7 +226,7 @@ const yesNo = (on: boolean) => (on ? <Check size={15} className="cmp-yes" /> : <
  * Each cell carries its own period ("3 / day", "60 / month"), because a plan may meter the
  * same feature over a different window than the plan beside it.
  */
-function comparisonRows(plans: PlanCardData[], isLocalPass: boolean): Row[] {
+function comparisonRows(plans: PlanCardData[]): Row[] {
   const first = plans[0];
   if (!first) return [];
   const quotaRows: Row[] = first.quotas.map((template) => ({
@@ -283,7 +256,7 @@ function comparisonRows(plans: PlanCardData[], isLocalPass: boolean): Row[] {
     },
   }));
   return [
-    { key: 'price', label: t('Price'), cell: (p, currency) => (price(p) === 0 ? t('Free') : <><bdi dir="ltr">{priceText(p, currency)}</bdi> <span className="cmp-period">{isLocalPass ? t('/ 30 days') : t('/ month')}</span></>) },
+    { key: 'price', label: t('Price'), cell: (p) => (price(p) === 0 ? t('Free') : <><bdi dir="ltr">${price(p)}</bdi> <span className="cmp-period">{t('/ month')}</span></>) },
     ...quotaRows,
     ...tierRows,
     ...featureRows,
@@ -292,10 +265,9 @@ function comparisonRows(plans: PlanCardData[], isLocalPass: boolean): Row[] {
 }
 
 export function PlanComparison() {
-  const { plans, egpMode } = usePlans();
-  const currency = useCurrency();
+  const { plans } = usePlans();
   if (!plans?.length) return null;
-  const rows = comparisonRows(plans, currency === 'EGP' && egpMode === 'local_pass');
+  const rows = comparisonRows(plans);
   return (
     <div className="comparison-wrap">
       <table className="comparison-table plan-compare">
@@ -309,7 +281,7 @@ export function PlanComparison() {
           {rows.map((row) => (
             <tr key={row.key}>
               <th scope="row">{row.label}{row.hint && <small>{row.hint}</small>}</th>
-              {plans.map((plan) => <td key={plan.id} className={plan.badge === 'Most popular' ? 'is-featured' : ''}>{row.cell(plan, currency)}</td>)}
+              {plans.map((plan) => <td key={plan.id} className={plan.badge === 'Most popular' ? 'is-featured' : ''}>{row.cell(plan)}</td>)}
             </tr>
           ))}
         </tbody>

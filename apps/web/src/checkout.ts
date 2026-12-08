@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { trackEvent } from './analytics';
 import { getApiBase } from './api-base';
-import type { Currency } from './currency';
 
 export interface CheckoutState {
   start: (planId: string) => void;
@@ -13,7 +12,7 @@ export interface CheckoutState {
 const FALLBACK = 'We couldn’t start checkout. Please try again in a moment.';
 
 /** Asks the backend for a hosted checkout and sends the browser there. The page never sees keys. */
-export function useCheckout(session: Session | null, currency: Currency): CheckoutState {
+export function useCheckout(session: Session | null): CheckoutState {
   const [pendingPlanId, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const token = session?.access_token;
@@ -35,11 +34,11 @@ export function useCheckout(session: Session | null, currency: Currency): Checko
         const response = await fetch(`${getApiBase()}/billing/checkout`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ plan_id: planId, currency }),
+          body: JSON.stringify({ plan_id: planId }),
         });
         const body = (await response.json().catch(() => null)) as { checkout_url?: unknown; error?: { message?: string } } | null;
         if (response.ok && typeof body?.checkout_url === 'string') {
-          trackEvent('checkout_started', { plan_id: planId, currency });
+          trackEvent('checkout_started', { plan_id: planId });
           window.location.assign(body.checkout_url); // stay "pending" while the browser leaves
           return;
         }
@@ -48,7 +47,7 @@ export function useCheckout(session: Session | null, currency: Currency): Checko
       setError(message);
       setPending(null);
     })();
-  }, [token, pendingPlanId, currency]);
+  }, [token, pendingPlanId]);
 
   return { start, pendingPlanId, error };
 }

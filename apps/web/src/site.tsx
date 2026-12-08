@@ -14,11 +14,10 @@ import { FeaturePage } from './landing/FeaturePage';
 import { FEATURES } from './landing/features';
 import { useReveal } from './landing/motion';
 import { getApiBase } from './api-base';
-import { PlanComparison, PlanGrid, PlansProvider, usePlans } from './Pricing';
+import { PlanComparison, PlanGrid, PlansProvider } from './Pricing';
 import { ContactPage, PrivacyPage, RefundPage, TermsPage } from './LegalPages';
 import { useCheckout } from './checkout';
 import { CancelSubscription } from './CancelSubscription';
-import { priceText, useCurrency } from './currency';
 import { watchForRemoteSignOut } from './session-watch';
 import { recordSignIn } from './record-sign-in';
 import { TrialHandoffCard, TrialWelcome } from './TrialWelcome';
@@ -328,8 +327,7 @@ const renewsOnPaidPlan = (billing: BillingOverview | null) =>
   );
 
 function Plans({ session, billing, assumeFree = false, chosenPlanId }: { session: Session | null; billing: BillingOverview | null; assumeFree?: boolean; chosenPlanId?: string | null }) {
-  const currency = useCurrency();
-  const checkout = useCheckout(session, currency);
+  const checkout = useCheckout(session);
   const manageUrl = billing?.subscription?.manage_url ?? null;
   return (
     <PlanGrid
@@ -509,27 +507,7 @@ function BillingPage({ session, search }: { session: Session | null; search: str
 
 function PricingPage({ session, currentPath }: { session: Session | null; currentPath?: string }) {
   const root = useRef<HTMLElement | null>(null);
-  const currency = useCurrency();
-  const { plans, egpMode } = usePlans();
   useReveal(root);
-  const isEgp = currency === 'EGP';
-  const isLocalPass = isEgp && egpMode === 'local_pass';
-  const paidPricesEgp = (plans ?? [])
-    .filter((plan) => (plan.price_usd_monthly ?? 0) > 0 && plan.price_egp_monthly != null)
-    .map((plan) => t('{name} is {price}', { name: plan.name, price: priceText(plan, 'EGP') }));
-  const priced = (list: string[]) => list.join(t(', '));
-  const costAnswer = isLocalPass
-    ? (paidPricesEgp.length
-      ? t('{prices} for 30 days. Free is free forever. All payments are in Egyptian pounds (EGP).', { prices: priced(paidPricesEgp) })
-      : t('Paid plans are priced in Egyptian pounds (EGP) for 30 days of access. Free is free forever.'))
-    : isEgp
-      ? (paidPricesEgp.length
-        ? t('{prices} per month. Free is free forever.', { prices: priced(paidPricesEgp) })
-        : t('Paid plans are billed monthly. Free is free forever.'))
-      : t('Starter is $5 a month, Pro is $15 and Ultimate is $26. Free is free forever. All payments are in US dollars (USD).');
-  const subscribeAnswer = isLocalPass
-    ? t('Yes. Sign in, choose a plan and pay on a secure checkout page with Visa, Mastercard, Meeza, or a mobile wallet (Vodafone Cash, Orange Cash, Etisalat Cash, WE Pay). Your plan activates within moments for 30 days with no auto-renewal.')
-    : t('Yes. Sign in, choose a plan and pay on a secure checkout page with a Visa or Mastercard, Apple Pay or Google Pay. Your plan activates within moments, and you can cancel any time.');
   return <><Navigation session={session} currentPath={currentPath || '/pricing'}/><main className="pricing-route" ref={root}>
     <div className="pricing-deco" aria-hidden="true"><div className="lp-blobs"><i/><i/></div><div className="lp-grid-bg"/></div>
     <section className="wrap pricing-route-heading lp-rise"><div className="section-kicker"><i/> {t('PRICING PLANS')}</div><h1>{t('Predictable pricing for curious minds')}</h1><p>{t('Start with a free 7-day Pro trial, with limited usage and no card, then pick the plan that fits how much you learn. Plans count what you actually do — summaries, chat messages, transcripts. Higher plans add more of each and include premium credits for the advanced and deep models.')}</p></section>
@@ -540,7 +518,7 @@ function PricingPage({ session, currentPath }: { session: Session | null; curren
       <div className="mk-obs integration-obs mk-demo" aria-hidden="true" dir="ltr"><div className="mk-tree"><b>Noetix</b><div>▾ Web Pages</div><div className="in">▾ {t('How AI agents remember')}</div><div className="in2 sel">Combined note</div><div>▸ YouTube</div></div>
         <div className="mk-note-doc"><h5>{t('How AI agents remember long conversations')}</h5><dl className="mk-props"><dt>title</dt><dd>{t('How AI agents remember…')}</dd><dt>tags</dt><dd><i>webpage</i><i>noetix</i></dd><dt>content_type</dt><dd>all</dd><dt>source_url</dt><dd className="lnk">learn.example.com/how-agents-remember</dd></dl>
           <h6>Summary</h6><p>{t('Agents shrink a growing conversation so it fits the model’s token limit…')}</p><h6>Highlights</h6><p>{t('“Most tools compact the history once it reaches about 75% of the limit.”')}</p><h6>Notes</h6><p>{t('Compaction starts near 75% of the window.')}</p></div></div></section>
-    <section className="wrap pricing-faq" data-reveal><div className="section-kicker">{t('QUESTIONS')}</div><h2>{t('Pricing, plans, and your content')}</h2><div className="faq-list"><details><summary>{t('How much do the paid plans cost?')}<ChevronDown/></summary><p>{costAnswer}</p></details><details><summary>{t('Can I subscribe today?')}<ChevronDown/></summary><p>{subscribeAnswer}</p></details><details><summary>{t('Is there a free trial?')}<ChevronDown/></summary><p>{t('Yes. Every new account gets a 7-day Pro trial with no card. It has its own limits, smaller than the paid Pro plan: in total 20 premium credits for the advanced models, 50 summaries, 50 chat messages, 20 AI note drafts and 50 video transcripts, with unlimited highlights, notes and exports. When the 7 days end you move to the Free plan, and nothing is charged unless you choose a plan.')}</p></details><details><summary>{t('How are the limits counted?')}<ChevronDown/></summary><p>{t('On the standard models, each plan gives you a number of summaries, chat messages, transcripts and note drafts, and you spend one of each when you use it. The advanced and deep models spend premium credits instead. Monthly allowances reset with your billing period; weekly and daily ones reset on a rolling basis.')}</p></details><details><summary>{t('What are the advanced and deep models?')}<ChevronDown/></summary><p>{t('Everyday work runs on the standard models and counts against your summaries or chat messages. The advanced and deep models cost far more to run, so they share one monthly pool of premium credits, and each use spends the model’s price in credits: from 1 for the lighter advanced models, 5 for Claude Sonnet 5.5, 7 for GPT-5.4, 10 for Claude Opus 5.5 and 20 for Claude Fable 5.2 or GPT-6.2 Astra. Deep models need the Ultimate plan. A very long source or conversation counts as one more use for every extra 30,000 tokens. The model menu shows each model’s cost.')}</p></details><details><summary>{t('Do PDFs count differently?')}<ChevronDown/></summary><p>{t('PDF summaries share the same allowance as page and video summaries. The Free plan reads PDFs of up to 50 pages; paid plans read up to 2,000 pages, with deep Q&A on long documents.')}</p></details><details><summary>{t('How do exports work?')}<ChevronDown/></summary><p>{t('Download Markdown or TXT, export to a connected Notion workspace, or create an Obsidian-compatible Markdown file.')}</p></details><details><summary>{t('Does Noetix store my YouTube history?')}<ChevronDown/></summary><p>{t('No. Noetix processes only the page, video or PDF you choose and does not scan your browsing history.')}</p></details></div></section>
+    <section className="wrap pricing-faq" data-reveal><div className="section-kicker">{t('QUESTIONS')}</div><h2>{t('Pricing, plans, and your content')}</h2><div className="faq-list"><details><summary>{t('How much do the paid plans cost?')}<ChevronDown/></summary><p>{t('Starter is $5 a month, Pro is $15 and Ultimate is $26. Free is free forever. All payments are in US dollars (USD).')}</p></details><details><summary>{t('Can I subscribe today?')}<ChevronDown/></summary><p>{t('Yes. Sign in, choose a plan and pay on a secure checkout page with a Visa or Mastercard, Apple Pay or Google Pay. Your plan activates within moments, and you can cancel any time.')}</p></details><details><summary>{t('Is there a free trial?')}<ChevronDown/></summary><p>{t('Yes. Every new account gets a 7-day Pro trial with no card. It has its own limits, smaller than the paid Pro plan: in total 20 premium credits for the advanced models, 50 summaries, 50 chat messages, 20 AI note drafts and 50 video transcripts, with unlimited highlights, notes and exports. When the 7 days end you move to the Free plan, and nothing is charged unless you choose a plan.')}</p></details><details><summary>{t('How are the limits counted?')}<ChevronDown/></summary><p>{t('On the standard models, each plan gives you a number of summaries, chat messages, transcripts and note drafts, and you spend one of each when you use it. The advanced and deep models spend premium credits instead. Monthly allowances reset with your billing period; weekly and daily ones reset on a rolling basis.')}</p></details><details><summary>{t('What are the advanced and deep models?')}<ChevronDown/></summary><p>{t('Everyday work runs on the standard models and counts against your summaries or chat messages. The advanced and deep models cost far more to run, so they share one monthly pool of premium credits, and each use spends the model’s price in credits: from 1 for the lighter advanced models, 5 for Claude Sonnet 5.5, 7 for GPT-5.4, 10 for Claude Opus 5.5 and 20 for Claude Fable 5.2 or GPT-6.2 Astra. Deep models need the Ultimate plan. A very long source or conversation counts as one more use for every extra 30,000 tokens. The model menu shows each model’s cost.')}</p></details><details><summary>{t('Do PDFs count differently?')}<ChevronDown/></summary><p>{t('PDF summaries share the same allowance as page and video summaries. The Free plan reads PDFs of up to 50 pages; paid plans read up to 2,000 pages, with deep Q&A on long documents.')}</p></details><details><summary>{t('How do exports work?')}<ChevronDown/></summary><p>{t('Download Markdown or TXT, export to a connected Notion workspace, or create an Obsidian-compatible Markdown file.')}</p></details><details><summary>{t('Does Noetix store my YouTube history?')}<ChevronDown/></summary><p>{t('No. Noetix processes only the page, video or PDF you choose and does not scan your browsing history.')}</p></details></div></section>
     <section className="wrap"><div className="lp-cta" data-reveal><div className="lp-blobs" aria-hidden="true"><i/><i/></div><span className="section-kicker">{t('GET STARTED')}</span><h2>{t('Keep the ideas that matter.')}</h2><p>{t('Start free, then upgrade when you need more summaries and the stronger models.')}</p><div className="hero-actions"><a className="button button-primary hero-btn-primary" href={storeUrl || (session ? '/account/billing' : '/login')} onClick={storeUrl ? () => trackEvent('cta_install_clicked', { location: 'pricing_cta' }) : undefined}><span>{t('Get started free')}</span><ArrowRight size={15}/></a><a className="button button-light hero-btn-secondary" href={localePath('/#how-it-works')}><span>{t('See how it works')}</span></a></div></div></section>
   </main><SiteFooter/></>;
 }
