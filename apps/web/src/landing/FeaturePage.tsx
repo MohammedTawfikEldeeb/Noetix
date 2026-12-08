@@ -43,7 +43,7 @@ export function FeaturePage({ feature }: { feature: FeatureContent }) {
 
     <section className="lp-section lp-alt"><div className="wrap">
       <header className="lp-head" data-reveal><h2>{t(feature.detailsTitle)}</h2></header>
-      <div className="lp-bento">{feature.details.map((detail, n) => <Tile key={detail.title} i={n} icon={ICONS[feature.id]} title={t(detail.title)}>{t(detail.text)}</Tile>)}</div>
+      <div className={`lp-bento${feature.details.length === 4 ? ' lp-bento-4' : ''}`}>{feature.details.map((detail, n) => <Tile key={detail.title} i={n} icon={ICONS[feature.id]} title={t(detail.title)}>{t(detail.text)}</Tile>)}</div>
     </div></section>
 
     <section className="lp-section wrap"><div className="lp-faq">

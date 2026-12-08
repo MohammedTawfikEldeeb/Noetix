@@ -342,6 +342,7 @@
 .mk-search input{flex:1;border:0;outline:0;background:transparent;padding:10px 0;font:inherit;font-size:12.5px;min-width:0}
 .mk-select{background:var(--subtle-2);border-radius:8px;padding:5px 10px;font-size:11px;color:var(--muted)}
 .mk-seg{display:grid;gap:7px;text-align:start;background:var(--white);border:1px solid var(--line);border-radius:12px;padding:11px;cursor:pointer;width:100%}
+.mk-hl{border-inline-start:3px solid #e8b100;background:#fffaea}.mk-hl p{margin:0}
 .mk-seg p{margin:0;font-size:12px;line-height:1.55;color:#3d3e39}.mk-seg.now{border-color:#9cb8f3;background:#f6f9ff}
 
 .mk-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:6px 11px;font-size:11px;color:var(--ink);cursor:pointer}

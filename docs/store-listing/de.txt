@@ -5,6 +5,7 @@ Noetix ist ein KI-Werkzeug zum Zusammenfassen und Notieren für YouTube, PDFs un
 YOUTUBE-ZUSAMMENFASSUNG UND TRANSKRIPT
 • Fasse ein Video anhand seines Transkripts zusammen: kurzer Überblick, ausführliche Analyse oder Durchgang nach Zeitstempeln.
 • Durchsuche das Transkript und klicke auf eine Zeit, um zu dieser Stelle zu springen.
+• Markiere das Transkript in sieben Farben, direkt am Video oder in der Seitenleiste.
 • Stelle Fragen und erhalte Antworten mit Zeitstempeln, die du prüfen kannst.
 • Speichere Notizen auf die Sekunde genau, selbst geschrieben oder mit KI entworfen.
 
@@ -35,7 +36,7 @@ Der kostenlose Tarif enthält 5 Zusammenfassungen, 5 Chatnachrichten und 5 KI-No
 GUT ZU WISSEN
 • Die Oberfläche von Noetix ist auf Englisch.
 • Videozusammenfassungen benötigen ein verfügbares Transkript. Manche Videos, auch einige sehr lange, funktionieren möglicherweise nicht.
-• PDFs benötigen auswählbaren Text. Gescannte Seiten können noch nicht gelesen werden. Der kostenlose Tarif liest PDFs mit bis zu 50 Seiten.
+• Gescannte Seiten werden in den kostenpflichtigen Tarifen und im Pro-Test gelesen. Der kostenlose Tarif liest PDFs mit bis zu 50 Seiten.
 • Wenn du Noetix auf einer Seite oder einem PDF öffnest, wird der Text in deinem Konto gespeichert, und der für deine Anfrage nötige Text wird an unsere KI-Anbieter gesendet.
 • KI-Antworten können falsch sein. Prüfe Wichtiges anhand der Quelle.
 

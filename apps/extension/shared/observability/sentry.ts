@@ -46,8 +46,31 @@ export function initExtensionSentry(surface: ExtensionSurface): Scope | null {
   return scope;
 }
 
+/**
+ * Firefox lists error reports as optional "technical and interaction data", which the user can
+ * decline at install and change later in the add-on's permissions. Chrome has no such choice.
+ */
+let reportingAllowed: Promise<boolean> | null = null;
+function errorReportingAllowed(): Promise<boolean> {
+  if (!import.meta.env.FIREFOX) return Promise.resolve(true);
+  reportingAllowed ??= chrome.permissions
+    .contains({ data_collection: ['technicalAndInteraction'] } as chrome.permissions.Permissions)
+    .catch(() => false);
+  return reportingAllowed;
+}
+if (import.meta.env.FIREFOX) {
+  const forget = () => { reportingAllowed = null; };
+  chrome.permissions?.onAdded?.addListener(forget);
+  chrome.permissions?.onRemoved?.addListener(forget);
+}
+
 /** Capture an exception through the isolated extension scope without throwing. */
 export function captureExtensionError(error: unknown, context?: Record<string, unknown>): void {
+  if (!scope) return;
+  void errorReportingAllowed().then((allowed) => { if (allowed) sendToSentry(error, context); });
+}
+
+function sendToSentry(error: unknown, context?: Record<string, unknown>): void {
   if (!scope) return;
   try {
     if (context) {

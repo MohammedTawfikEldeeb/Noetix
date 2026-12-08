@@ -39,6 +39,8 @@ async function closePanelIfNavigated(tabId: number, newUrl: string) {
   const { [key]: openedFor } = await chrome.storage.session.get(key);
   if (typeof openedFor !== 'string' || isSameView(openedFor, newUrl)) return;
   await chrome.storage.session.remove(key);
+  // Firefox has one sidebar per window, which follows the tab in front instead of closing.
+  if (import.meta.env.FIREFOX) return;
   // Disabling closes this tab's panel only; opening it again re-enables it.
   await chrome.sidePanel.setOptions({ tabId, enabled: false }).catch(() => undefined);
 }
@@ -69,16 +71,24 @@ export default defineBackground(() => {
     return { ok: true, highlights: await contentCache.findPageHighlights(pageId) };
   };
 
-  // No window-wide panel: only the tabs it was opened on show one.
-  void chrome.sidePanel.setOptions({ enabled: false }).catch(() => undefined);
+  // No window-wide panel: only the tabs it was opened on show one (Chrome; Firefox has no side panel API).
+  if (!import.meta.env.FIREFOX) void chrome.sidePanel.setOptions({ enabled: false }).catch(() => undefined);
 
   // Typed `{ type, payload }` requests: cache operations, and highlights from the YouTube overlay.
   chrome.runtime.onMessage.addListener(createRuntimeRouter({ ...contentCache.handlers(), ...videoHighlightHandlers(contentCache) }));
 
-  // Messages from the Noetix website (origin-checked against `externally_connectable`).
-  chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
+  /**
+   * Messages from the Noetix website. Chrome delivers them through `externally_connectable`;
+   * Firefox has no such channel, so its website-bridge content script relays them.
+   */
+  const handleWebsiteMessage = (
+    message: unknown,
+    senderUrl: string | undefined,
+    senderTabId: number | undefined,
+    sendResponse: (response: unknown) => void,
+  ): boolean => {
     let senderOrigin = '';
-    try { senderOrigin = new URL(sender.url || '').origin; } catch { /* Unparseable sender URLs are rejected below. */ }
+    try { senderOrigin = new URL(senderUrl || '').origin; } catch { /* Unparseable sender URLs are rejected below. */ }
     if (!allowedOrigins.has(senderOrigin) || !isRecord(message)) return false;
 
     if (message.type === 'NOETIX_PREFERENCES_UPDATED') {
@@ -100,7 +110,7 @@ export default defineBackground(() => {
       void writeNotionSnapshot(userId, message.notion as unknown as NotionConnectionInfo).then(() => {
         void chrome.runtime.sendMessage({ type: 'NOETIX_NOTION_STATUS_CHANGED', userId, notion: message.notion }).catch(() => undefined);
         sendResponse({ ok: true });
-        if (shouldReturn) void returnToOriginTab(sender.tab?.id);
+        if (shouldReturn) void returnToOriginTab(senderTabId);
       }).catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }));
       return true;
     }
@@ -126,12 +136,21 @@ export default defineBackground(() => {
         }))
         .then(() => {
           sendResponse({ ok: true });
-          if (shouldReturn) void returnToOriginTab(sender.tab?.id);
+          if (shouldReturn) void returnToOriginTab(senderTabId);
         })
         .catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }));
       return true;
     }
     return false;
+  };
+
+  chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) =>
+    handleWebsiteMessage(message, sender.url, sender.tab?.id, sendResponse));
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    // Only the top frame of a website tab, through Noetix's own bridge content script.
+    if (!import.meta.env.FIREFOX || !isRecord(message) || message.type !== 'NOETIX_WEBSITE_MESSAGE' || sender.frameId !== 0) return false;
+    return handleWebsiteMessage(message.message, sender.url, sender.tab?.id, sendResponse);
   });
 
   // Messages from content scripts (page agent, YouTube toolbar).
@@ -227,7 +246,7 @@ export default defineBackground(() => {
   registerPdfHighlightMenu();
 
   chrome.runtime.onInstalled.addListener(() => {
-    void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
+    if (!import.meta.env.FIREFOX) void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
     // Migrates legacy caches and removes orphaned cache keys once per install/update.
     void contentCache.maintenance().catch((error: unknown) => console.warn('[Noetix] Cache maintenance failed:', error));
     // YouTube tabs that are already open get a working toolbar without being reloaded.

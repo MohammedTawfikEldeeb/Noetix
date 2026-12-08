@@ -224,7 +224,7 @@ export function HomePage({ session }: { session: Session | null }) {
       <header className="lp-head center" data-reveal>
         <span className="lp-platform"><YouTubeIcon size={19}/><b>YouTube</b><i aria-hidden="true"/><em>youtube.com/watch</em></span>
         <h2>{t('Find the part of the video')} <span className="lp-u">{t('that matters.')}</span></h2>
-        <p>{t('Open any video and a small Noetix button sits on the player. One click gives you the summary, a searchable transcript, chat with citations, or a note captured at the exact second.')}</p>
+        <p>{t('Open any video and a small Noetix button sits on the player. One click gives you the summary, a searchable transcript you can highlight, chat with citations, or a note captured at the exact second.')}</p>
       </header>
       <div className="lp-stage" data-reveal><div className="lp-stage-label"><YouTubeIcon size={12}/>{t('Live demo · hover the button on the video')}</div><YouTubeDemo/></div>
       <div className="lp-bento lp-bento-4">

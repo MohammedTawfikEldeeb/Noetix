@@ -39,4 +39,24 @@ describe('extension messaging', () => {
     setUp('Chrome/140.0', []);
     await expect(sendToExtension({})).rejects.toThrow('Could not establish connection.');
   });
+
+  it('goes through the Firefox bridge when the extension marked the page', async () => {
+    const listeners = new Set<(event: unknown) => void>();
+    const fakeWindow = {
+      location: { origin: 'https://noetixhub.com' },
+      setTimeout, clearTimeout,
+      addEventListener: (_: string, listener: (event: unknown) => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: (event: unknown) => void) => listeners.delete(listener),
+      // Plays the bridge content script: answers each request with the extension's reply.
+      postMessage: (data: { source: string; id: string; message: unknown }) => {
+        if (data.source !== 'noetix-web') return;
+        const reply = { source: 'noetix-extension', id: data.id, reply: { ok: true, echoed: data.message } };
+        queueMicrotask(() => listeners.forEach((listener) => listener({ source: fakeWindow, origin: 'https://noetixhub.com', data: reply })));
+      },
+    };
+    vi.stubGlobal('window', fakeWindow);
+    vi.stubGlobal('document', { documentElement: { dataset: { noetixBridge: '1' } } });
+    await expect(sendToExtension({ type: 'NOETIX_AUTH_STATUS' })).resolves.toEqual({ ok: true, echoed: { type: 'NOETIX_AUTH_STATUS' } });
+    expect(listeners.size).toBe(0);
+  });
 });

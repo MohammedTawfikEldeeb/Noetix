@@ -205,7 +205,7 @@ export function ItemDetailView({
 
   const [exportOpen, setExportOpen] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
-  const [exportFeedback, setExportFeedback] = useState<{ kind: 'success' | 'error'; message: string; url?: string } | null>(null);
+  const [exportFeedback, setExportFeedback] = useState<{ kind: 'success' | 'error'; message: string; url?: string; linkLabel?: string } | null>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -635,7 +635,7 @@ export function ItemDetailView({
     setExportOpen(false);
     try {
       const path = await exportToObsidian(token, detail);
-      setExportFeedback({ kind: 'success', message: `Opening “${path}” in Obsidian. Allow your browser to open the app if asked.` });
+      setExportFeedback({ kind: 'success', message: `Opening “${path}” in Obsidian. Allow your browser to open the app if asked. Nothing opened? Your note is copied: install Obsidian and export again, or paste it anywhere.`, url: 'https://obsidian.md/download', linkLabel: 'Get Obsidian' });
       onUsageChanged?.();
     } catch (cause) {
       if (isBillingError(cause)) {
@@ -990,7 +990,7 @@ export function ItemDetailView({
           <span>{exportFeedback.message}</span>
           {exportFeedback.url && (
             <a href={exportFeedback.url} target="_blank" rel="noreferrer">
-              Open in Notion <ExternalLink size={12} />
+              {exportFeedback.linkLabel ?? 'Open in Notion'} <ExternalLink size={12} />
             </a>
           )}
           {exportFeedback.kind === 'error' && exportFeedback.message.toLowerCase().includes('notion') && (

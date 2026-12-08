@@ -24,6 +24,7 @@ Noetix is an AI summarizer and note taker for YouTube, PDFs and web pages. Get a
 YOUTUBE SUMMARY AND TRANSCRIPT
 • Summarize a video from its transcript, as a quick overview, a deep dive or a timestamp walkthrough.
 • Search the transcript and click a time to jump to that moment.
+• Highlight the transcript in seven colors, from the video or the side panel.
 • Ask questions and get answers with timestamps you can check.
 • Save notes at the exact second, written by you or drafted with AI.
 
@@ -53,7 +54,7 @@ The free plan includes 5 summaries, 5 chat messages and 5 AI note drafts a week,
 
 GOOD TO KNOW
 • Video summaries need a video with an available transcript. Some videos, including some very long ones, may not work.
-• PDFs need selectable text. Scanned pages can't be read yet. The free plan reads PDFs of up to 50 pages.
+• Scanned pages are read on paid plans and the Pro trial. The free plan reads PDFs of up to 50 pages.
 • When you open Noetix on a page or PDF, its text is saved to your account and the text needed for your request is sent to our AI providers.
 • AI answers can be wrong. Check anything important against the source.
 

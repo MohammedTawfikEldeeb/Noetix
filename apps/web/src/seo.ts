@@ -35,7 +35,7 @@ export const PUBLIC_PAGES: PublicPage[] = [
   {
     path: '/youtube-summarizer',
     title: 'YouTube Video Summarizer for Chrome with Transcript — Noetix',
-    description: 'Summarize YouTube videos with AI, search the transcript, ask questions with timestamped answers, and save notes at the exact second. Free plan available.',
+    description: 'Summarize YouTube videos with AI, highlight the transcript, ask questions with timestamped answers, and save notes at the exact second. Free plan available.',
   },
   {
     path: '/pdf-summarizer',

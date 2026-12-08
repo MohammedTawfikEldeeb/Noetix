@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import {
+  Highlighter,
   ArrowUpRight, BookOpen, Captions, Check, ChevronUp, Download, Ellipsis, FileText, ListPlus, Lock,
   Maximize, MessageCircle, Pencil, PictureInPicture2, Play, RectangleHorizontal, Search, Send,
   Settings, Share2, SkipForward, SlidersHorizontal, Sparkles, ThumbsDown, ThumbsUp, Trash2,
@@ -145,6 +146,7 @@ export function YouTubeDemo() {
   const [query, setQuery] = useState('');
   const [notes, setNotes] = useState<Note[]>([{ id: 1, time: '02:15', text: t('Main idea: self-attention compares every token with every other token. Useful detail: this is why context length is costly.') }]);
   const [answers, setAnswers] = useState<number[]>([]);
+  const [marked, setMarked] = useState<number[]>([135]);
 
   const shown = useMemo(() => SEGMENTS.filter((s) => t(s.text).toLowerCase().includes(query.trim().toLowerCase())), [query]);
   const jump = (s: number) => setTime(s);
@@ -168,7 +170,7 @@ export function YouTubeDemo() {
         </div>
         <button type="button" className="mk-launcher" aria-label="Show Noetix actions" onClick={() => setMenu(true)} onMouseEnter={() => setMenu(true)}><img src={appIcon} alt=""/></button>
         {menu && <div className="mk-vmenu"><div className="mk-vmenu-head"><img src={appIcon} alt=""/><b>NOETIX</b><button type="button" aria-label="Collapse" onClick={() => setMenu(false)}>›</button></div>
-          {[{ id: 'summary', l: 'Summary', i: <Sparkles size={15}/> }, { id: 'transcript', l: 'Transcript', i: <FileText size={15}/> }, { id: 'chat', l: 'Chat', i: <MessageCircle size={15}/> }, { id: 'note', l: 'Create note', i: <Pencil size={15}/> }].map((a) => <button key={a.id} type="button" onClick={() => act(a.id)}>{a.i}{a.l}</button>)}</div>}
+          {[{ id: 'summary', l: 'Summary', i: <Sparkles size={15}/> }, { id: 'transcript', l: 'Transcript', i: <FileText size={15}/> }, { id: 'highlights', l: 'Highlight', i: <Highlighter size={15}/> }, { id: 'chat', l: 'Chat', i: <MessageCircle size={15}/> }, { id: 'note', l: 'Create note', i: <Pencil size={15}/> }].map((a) => <button key={a.id} type="button" onClick={() => act(a.id)}>{a.i}{a.l}</button>)}</div>}
         {noteOpen && <div className="mk-noteflow"><div className="mk-row between"><b>Create note <small>· {fmt(time)}</small></b><button type="button" className="mk-x" onClick={() => setNoteOpen(false)} aria-label="Close"><X size={13}/></button></div>
           <div className="mk-modes"><button type="button" aria-pressed={noteMode === 'ai'} onClick={() => setNoteMode('ai')}>Draft with AI</button><button type="button" aria-pressed={noteMode === 'manual'} onClick={() => setNoteMode('manual')}>Write manually</button></div>
           <label>{noteMode === 'ai' ? 'Optional AI instruction' : 'Your note'}<span className="mk-textarea">{noteMode === 'ai' ? 'What should the note focus on?' : 'Write a note about this moment…'}</span></label>
@@ -195,7 +197,7 @@ export function YouTubeDemo() {
       <div className="mk-hint"><span className="mk-pulse"/> {t('Hover the Noetix button on the video, then try Create note')}</div>
     </div>
 
-    <Panel tab={tab} onTab={setTab} tabs={[{ id: 'summary', label: 'Summary' }, { id: 'transcript', label: 'Transcript' }, { id: 'notes', label: 'Notes' }, { id: 'chat', label: 'Chat' }]}>
+    <Panel tab={tab} onTab={setTab} tabs={[{ id: 'summary', label: 'Summary' }, { id: 'transcript', label: 'Transcript' }, { id: 'highlights', label: 'Highlights' }, { id: 'notes', label: 'Notes' }, { id: 'chat', label: 'Chat' }]}>
       {tab === 'summary' && <SummaryBlock badge="Video brief" minutes={4}
         overview={t('The talk explains how attention lets a model weigh every token against every other token, how transformer blocks stack, and why inference tricks like a KV cache matter.')}
         takeaways={[t('Attention builds context – each token is compared with all others.'), t('Blocks add memory – feed-forward layers act like associative memory.'), t('Caching speeds inference – a KV cache avoids recomputing history.'), t('Trade-offs are real – latency, memory and quality pull against each other.')]}/>}
@@ -204,6 +206,11 @@ export function YouTubeDemo() {
         <div className="mk-row between"><span className="mk-select">All chapters ⌄</span><span className="mk-faint">{shown.length} of {SEGMENTS.length} sections</span></div>
         {shown.length === 0 && <Empty icon={<Search size={20}/>} text="No section matches your search."/>}
         {shown.map((s) => <button type="button" key={s.t} className={`mk-seg${time >= s.t && time < s.t + 400 ? ' now' : ''}`} onClick={() => jump(s.t)}><span className="mk-time"><Play size={9} fill="currentColor"/> {s.label}</span><p>{t(s.text)}</p></button>)}</div>}
+      {tab === 'highlights' && <div className="mk-stack"><h4 className="mk-mark">Highlights {marked.length}</h4>
+        {SEGMENTS.map((s) => marked.includes(s.t)
+          ? <div key={s.t} className="mk-note mk-hl"><button type="button" className="mk-time" onClick={() => jump(s.t)}><Play size={9} fill="currentColor"/> {s.label}</button><p>{t(s.text)}</p></div>
+          : null)}
+        {SEGMENTS.filter((s) => !marked.includes(s.t)).slice(0, 2).map((s) => <button type="button" key={s.t} className="mk-seg" onClick={() => setMarked((all) => [...all, s.t])}><span className="mk-faint"><Highlighter size={11}/> Add highlight</span><p>{t(s.text)}</p></button>)}</div>}
       {tab === 'notes' && <div className="mk-stack"><h4 className="mk-mark">Notes {notes.length}</h4>
         {notes.map((n) => <div key={n.id} className="mk-note"><div className="mk-row between"><button type="button" className="mk-time" onClick={() => n.time && jump(Number(n.time.split(':')[0]) * 60 + Number(n.time.split(':')[1]))}><Play size={9} fill="currentColor"/> {n.time}</button><span className="mk-saved-tag"><Check size={11}/> Saved</span></div><p>{n.text}</p><div className="mk-row between"><button className="mk-ghost" type="button"><Pencil size={12}/> Edit</button><Trash2 size={13} className="mk-faint"/></div></div>)}</div>}
       {tab === 'chat' && <div className="mk-stack"><span className="mk-eyebrow">QUESTIONS FROM THIS VIDEO</span>

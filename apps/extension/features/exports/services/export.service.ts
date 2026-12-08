@@ -5,7 +5,7 @@ import type { ExportKind, ExportScope } from './markdown-export';
 
 /** Export side effects: Notion via the backend; Obsidian, Markdown and TXT locally. */
 
-export type ExportResult = { message: string; url?: string };
+export type ExportResult = { message: string; url?: string; linkLabel?: string };
 
 /**
  * Work that must start synchronously inside the click handler, before any
@@ -148,7 +148,12 @@ export async function runExport(plan: ExportPlan, context: { apiBase: string; co
       await trackObsidianExport(context.apiBase, { contentId: context.contentId, scope: plan.scope });
       const document = plan.documents[0]!;
       await openInObsidian(document.content, document.path);
-      return { message: `Opening “${document.path}” in Obsidian. Allow Chrome to open the app if prompted.` };
+      // A browser cannot tell whether Obsidian is installed, so the way out is always offered.
+      return {
+        message: `Opening “${document.path}” in Obsidian. Allow your browser to open the app if asked. Nothing opened? Your note is copied: install Obsidian and export again, or paste it anywhere.`,
+        url: 'https://obsidian.md/download',
+        linkLabel: 'Get Obsidian',
+      };
     }
     case 'notion': {
       if (!context.contentId) throw new Error('Load this content before exporting it to Notion.');

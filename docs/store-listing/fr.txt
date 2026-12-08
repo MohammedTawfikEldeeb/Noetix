@@ -5,6 +5,7 @@ Noetix est un outil d'IA pour résumer et prendre des notes sur YouTube, les PDF
 RÉSUMÉ ET TRANSCRIPTION YOUTUBE
 • Résumez une vidéo à partir de sa transcription : aperçu rapide, analyse détaillée ou parcours horodaté.
 • Cherchez dans la transcription et cliquez sur un horodatage pour aller à ce moment.
+• Surlignez la transcription en sept couleurs, depuis la vidéo ou le panneau latéral.
 • Posez des questions et recevez des réponses avec des horodatages à vérifier.
 • Enregistrez des notes à la seconde près, écrites par vous ou rédigées avec l'IA.
 
@@ -35,7 +36,7 @@ Le forfait gratuit comprend 5 résumés, 5 messages de chat et 5 brouillons de n
 BON À SAVOIR
 • L'interface de Noetix est en anglais.
 • Les résumés de vidéos nécessitent une transcription disponible. Certaines vidéos, dont certaines très longues, peuvent ne pas fonctionner.
-• Les PDF doivent contenir du texte sélectionnable. Les pages numérisées ne peuvent pas encore être lues. Le forfait gratuit lit les PDF jusqu'à 50 pages.
+• Les pages numérisées sont lues avec les forfaits payants et l'essai Pro. Le forfait gratuit lit les PDF jusqu'à 50 pages.
 • Lorsque vous ouvrez Noetix sur une page ou un PDF, son texte est enregistré dans votre compte et le texte nécessaire à votre demande est envoyé à nos fournisseurs d'IA.
 • Les réponses de l'IA peuvent être fausses. Vérifiez les points importants dans la source.
 

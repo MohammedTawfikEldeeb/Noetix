@@ -496,7 +496,7 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
         </aside>
       )}
 
-      {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">Open page</a>}</div>}
+      {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">{exportNotice.linkLabel ?? 'Open page'}</a>}</div>}
 
       {access === 'needed' && <section className="content-view webpage-content"><StartState title={<>Let Noetix <mark>read</mark> this PDF</>} action={<button type="button" className="primary-action" onClick={() => void grantAccess()}><Check size={13}/>Allow access</button>}>
         Noetix reads the PDF’s text to summarize it and answer questions about it.

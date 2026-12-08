@@ -1,0 +1,45 @@
+🎁 Try Pro free for 7 days, no card needed. Trial limits apply (see PLANS below).
+
+Noetix is an AI summarizer and note taker for YouTube, PDFs and web pages. Get a YouTube summary from the video's transcript, chat with a PDF, highlight articles, and export your notes to Notion or Obsidian. It works in Chrome's side panel, next to what you are watching or reading.
+
+YOUTUBE SUMMARY AND TRANSCRIPT
+• Summarize a video from its transcript, as a quick overview, a deep dive or a timestamp walkthrough.
+• Search the transcript and click a time to jump to that moment.
+• Highlight the transcript in seven colors, from the video or the side panel.
+• Ask questions and get answers with timestamps you can check.
+• Save notes at the exact second, written by you or drafted with AI.
+
+CHAT WITH A PDF
+• Open a PDF from the web or upload one from your computer.
+• Get a summary, then ask questions. Answers cite pages you can click.
+• Highlight passages in Noetix Reader.
+
+WEB PAGE SUMMARIZER AND HIGHLIGHTER
+• Summarize a whole article, or just the passage you select.
+• Highlight text in seven colors and add notes.
+• Ask about the page without leaving it.
+
+KEEP AND EXPORT YOUR NOTES
+• Find your summaries, highlights and notes again in your library at noetixhub.com.
+• Export to Notion, Obsidian, Markdown or plain text.
+• Choose the language Noetix writes in, including Arabic.
+
+HOW IT WORKS
+1. Sign in with Google. A Noetix account is required.
+2. Open a YouTube video, a web page or a PDF and open Noetix.
+3. Summarize, ask, highlight or take a note. Your work is saved to your account.
+
+PLANS
+Every new account starts with a free 7-day Pro trial, no card needed. The trial has set limits: 50 summaries, 50 chat messages, 20 AI note drafts, 50 video transcripts and 20 premium credits for advanced models. When it ends you move to the free plan, with no charge.
+The free plan includes 5 summaries, 5 chat messages and 5 AI note drafts a week, and 20 video transcripts a month. Paid plans, billed on noetixhub.com, raise these limits, add more AI models and cloud storage for PDF files. Advanced models are only on some paid plans.
+
+GOOD TO KNOW
+• Video summaries need a video with an available transcript. Some videos, including some very long ones, may not work.
+• Scanned pages are read on paid plans and the Pro trial. The free plan reads PDFs of up to 50 pages.
+• When you open Noetix on a page or PDF, its text is saved to your account and the text needed for your request is sent to our AI providers.
+• AI answers can be wrong. Check anything important against the source.
+
+Noetix is not affiliated with YouTube, Notion or Obsidian.
+
+Privacy Policy: https://noetixhub.com/privacy
+Support: support@noetixhub.com

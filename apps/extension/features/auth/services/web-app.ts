@@ -32,7 +32,7 @@ async function openHandoffTab(url: string): Promise<void> {
   const createdTab = await chrome.tabs.create({ url });
   if (createdTab.id !== undefined) {
     // Keep the login/Notion tab full-width while leaving the side panel open on the origin tab.
-    void chrome.sidePanel?.setOptions?.({ tabId: createdTab.id, enabled: false }).catch(() => undefined);
+    if (!import.meta.env.FIREFOX) void chrome.sidePanel?.setOptions?.({ tabId: createdTab.id, enabled: false }).catch(() => undefined);
     if (originTab?.id !== undefined) {
       const record: HandoffReturnTab = {
         originTabId: originTab.id,

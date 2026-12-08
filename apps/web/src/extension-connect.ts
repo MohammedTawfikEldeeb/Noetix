@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { getApiBase } from './api-base';
-import { canMessageExtension, extensionIds, sendToExtension } from './extension-messaging';
+import { canMessageExtension, extensionIds, hasExtensionBridge, sendToExtension } from './extension-messaging';
 
 type Reply = { ok?: boolean; needsSession?: boolean; error?: string } | undefined;
 
@@ -38,8 +38,10 @@ export function connectExtension(session: Session, options: ConnectExtensionOpti
 
 async function connectOnce(session: Session, options: ConnectExtensionOptions): Promise<void> {
   const params = new URLSearchParams(window.location.search);
-  if (!extensionIds().length) throw new Error('The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID in apps/web/.env.development (or .env.production) and restart the website.');
-  if (!window.chrome?.runtime?.sendMessage) throw new Error('This page cannot message Chrome extensions. Open Noetix in Chrome or Edge and retry.');
+  if (!hasExtensionBridge()) {
+    if (!extensionIds().length) throw new Error('The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID in apps/web/.env.development (or .env.production) and restart the website.');
+    if (!window.chrome?.runtime?.sendMessage) throw new Error('This page cannot reach the Noetix extension. Install it in Chrome, Edge or Firefox, then reload this page.');
+  }
   const tokenHash = await requestSignInCode(session);
   let reply: Reply;
   try {

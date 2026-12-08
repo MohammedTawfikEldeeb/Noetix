@@ -66,3 +66,13 @@ def test_notion_is_only_checked_when_it_is_configured():
     problems = production_config_problems(_settings(NOTION_CLIENT_ID="id", NOTION_REDIRECT_URI="http://localhost:8000/cb"))
     assert "NOTION_TOKEN_ENCRYPTION_KEY is not set" in problems
     assert any(problem.startswith("NOTION_REDIRECT_URI must be a public https URL") for problem in problems)
+
+
+def test_cors_allows_chrome_and_firefox_extensions_but_not_lookalikes():
+    import re
+
+    pattern = re.compile(_settings().cors_origins)
+    assert pattern.match("chrome-extension://abcdefghijklmnopabcdefghijklmnop")
+    assert pattern.match("moz-extension://0f8e1c2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b")
+    assert not pattern.match("moz-extension://0f8e1c2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b.evil.com")
+    assert not pattern.match("moz-extension://not-a-uuid")

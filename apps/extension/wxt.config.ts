@@ -38,6 +38,10 @@ function webOrigins(env: Record<string, string>, mode: string): string[] {
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
+  // Firefox (addons.mozilla.org) needs the source code of the bundled build. `.env.production` holds
+  // only public values (URLs, the Supabase publishable key, the Sentry DSN), all of them in the bundle too,
+  // and a reviewer needs it to rebuild the same files. See SOURCE_CODE_REVIEW.md.
+  zip: { includeSources: ['**/*', '.env.production'] },
   hooks: {
     // The data files pdf.js loads at run time in the Noetix PDF reader.
     'build:publicAssets': (_wxt, assets) => {
@@ -46,6 +50,14 @@ export default defineConfig({
         for (const file of readdirSync(root + folder)) {
           assets.push({ absoluteSrc: `${root}${folder}/${file}`, relativeDest: `pdfjs/${folder}/${file}` });
         }
+      }
+    },
+    // The Firefox website bridge runs on the website origins of this build mode (localhost in development).
+    'build:manifestGenerated': (wxt, manifest) => {
+      if (wxt.config.browser !== 'firefox') return;
+      const matches = webOrigins(buildEnv(wxt.config.mode), wxt.config.mode).map((origin) => `${origin}/*`);
+      for (const script of manifest.content_scripts ?? []) {
+        if (script.js?.some((file) => file.includes('website-bridge'))) script.matches = matches;
       }
     },
     // A store package must talk to the real services; a local-API zip would ship broken.
@@ -62,8 +74,9 @@ export default defineConfig({
       }
     },
   },
-  manifest: ({ mode }) => {
+  manifest: ({ mode, browser }) => {
     const env = buildEnv(mode);
+    const firefox = browser === 'firefox';
     return {
       // Store name and summary per language live in public/_locales. Each folder there also adds
       // that language to the store dashboard, for the texts in docs/store-listing.
@@ -73,21 +86,41 @@ export default defineConfig({
       description: '__MSG_extDescription__',
       version: '0.1.10',
       homepage_url: 'https://noetixhub.com',
-      permissions: ['sidePanel', 'activeTab', 'storage', 'scripting', 'contextMenus'],
-      externally_connectable: { matches: webOrigins(env, mode).map((origin) => `${origin}/*`) },
+      // Firefox opens the panel as its sidebar (sidebar_action, added by WXT): no sidePanel API.
+      permissions: [...(firefox ? [] : ['sidePanel']), 'activeTab', 'storage', 'scripting', 'contextMenus'],
+      // Firefox has no externally_connectable: the website-bridge content script carries those messages.
+      ...(firefox ? {} : { externally_connectable: { matches: webOrigins(env, mode).map((origin) => `${origin}/*`) } }),
       // YouTube is already covered by the content script's install warning. Naming it here also
       // lets Noetix add that script to tabs opened before an install or update.
       host_permissions: ['https://www.youtube.com/*'],
-      // api.noetixhub.com and Supabase both allow CORS from chrome-extension:// origins,
-      // so neither needs host_permissions (which would show extra domains in the install prompt).
+      // api.noetixhub.com and Supabase both allow CORS from chrome-extension:// and moz-extension://
+      // origins, so neither needs host_permissions (which would show extra domains in the install prompt).
       // Never ask for access to them before calling them either.
       // file:///* lets Noetix read a PDF opened from this computer (Chrome also asks the user to
-      // turn on "Allow access to file URLs" for the extension).
-      optional_host_permissions: ['http://*/*', 'https://*/*', 'file:///*'],
+      // turn on "Allow access to file URLs" for the extension). Firefox gives extensions no file access.
+      optional_host_permissions: ['http://*/*', 'https://*/*', ...(firefox ? [] : ['file:///*'])],
       // Requested on the first Markdown/TXT export, to save into Downloads/Noetix/… folders.
       optional_permissions: ['downloads'],
       action: { default_title: 'Open Noetix' },
-      side_panel: { default_path: 'sidepanel.html' },
+      ...(firefox
+        ? {
+            browser_specific_settings: {
+              gecko: {
+                // Permanent once on addons.mozilla.org: never change it.
+                id: 'noetix@noetixhub.com',
+                // 140 (the current ESR) is the first with data_collection_permissions.
+                strict_min_version: '140.0',
+                // What the install prompt lists. Noetix needs an account and sends the pages the user
+                // chooses to process to its servers. Error reports to Sentry are the user's choice
+                // (shared/observability/sentry.ts checks it); Firefox only allows that one as optional.
+                data_collection_permissions: {
+                  required: ['personallyIdentifyingInfo', 'authenticationInfo', 'websiteContent', 'browsingActivity'],
+                  optional: ['technicalAndInteraction'],
+                },
+              },
+            },
+          }
+        : { side_panel: { default_path: 'sidepanel.html' } }),
     };
   },
 });

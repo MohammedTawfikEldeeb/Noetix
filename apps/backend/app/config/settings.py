@@ -7,7 +7,8 @@ from urllib.parse import urlsplit
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_EXTENSION_ORIGIN = r"chrome-extension://[a-p]{32}"
+# Chrome/Edge IDs, and Firefox's per-install moz-extension UUIDs.
+_EXTENSION_ORIGIN = r"chrome-extension://[a-p]{32}|moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _DEV_ORIGINS = r"http://localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?"
 _PROD_ORIGINS = r"https://(www\.)?noetixhub\.com"
 
