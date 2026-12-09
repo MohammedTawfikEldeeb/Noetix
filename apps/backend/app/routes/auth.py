@@ -23,6 +23,7 @@ from app.services.billing.trial import remember_trial
 from app.services.email import send_email, welcome_email
 from app.services.payments.base import PaymentError
 from app.services.payments.registry import get_provider
+from app.schemas.decks import DeckLength, Theme
 from app.services.r2_storage import delete_object as delete_r2_object, is_r2_configured, pdf_storage_key
 
 logger = logging.getLogger("noetix.auth")
@@ -40,6 +41,9 @@ class OutputLanguagePreference(BaseModel):
     webpage_summary_type: Literal["quick", "detailed"] | None = None
     auto_open_youtube: bool | None = None
     default_tab: Literal["summary", "transcript", "notes", "chat"] | None = None
+    # The slide style is unset until the first deck: the style picker shows while it is null.
+    slide_theme: Theme | None = None
+    slide_length: DeckLength | None = None
 
 
 DEFAULT_PREFERENCES: dict[str, object] = {
@@ -48,6 +52,8 @@ DEFAULT_PREFERENCES: dict[str, object] = {
     "webpage_summary_type": "detailed",
     "auto_open_youtube": True,
     "default_tab": "summary",
+    "slide_theme": None,
+    "slide_length": "standard",
 }
 
 
@@ -63,6 +69,8 @@ def _preferences_payload(preference: UserPreference | None) -> dict[str, object]
         "webpage_summary_type": preference.webpage_summary_type,
         "auto_open_youtube": preference.auto_open_youtube,
         "default_tab": preference.default_tab,
+        "slide_theme": preference.slide_theme,
+        "slide_length": preference.slide_length,
     }
     return {key: default if stored[key] is None else stored[key] for key, default in DEFAULT_PREFERENCES.items()}
 
@@ -116,6 +124,10 @@ async def update_preferences(
         preference.auto_open_youtube = request.auto_open_youtube
     if request.default_tab is not None:
         preference.default_tab = request.default_tab
+    if request.slide_theme is not None:
+        preference.slide_theme = request.slide_theme
+    if request.slide_length is not None:
+        preference.slide_length = request.slide_length
     await db.flush()
     return _preferences_payload(preference)
 

@@ -471,3 +471,13 @@ async def test_authorising_takes_the_credits_the_chosen_model_costs(db, monkeypa
     expected = {"adv": 5, "deep": 20, None: amount}[requested]
     assert db.quotas.amounts == [expected] and call.unit_cost == expected
     assert db.quotas.consumed == ["premium_credits" if requested else "chat_messages"]
+
+
+@pytest.mark.asyncio
+async def test_output_that_could_not_be_used_is_refunded_once_even_though_text_was_produced(db):
+    metered = llm(FakeProvider(["not a deck"], usage=TokenUsage(10, 2)))
+    assert await metered.complete(MESSAGES) == "not a deck"
+    await metered.refund_unusable()
+    await metered.refund_unusable()
+    await metered.release()
+    assert db.quotas.refunded == ["premium_credits"]

@@ -140,6 +140,10 @@ class LLMClient(Protocol):
     @property
     def context_window(self) -> int | None: ...
 
+    def switch_model(self) -> bool:
+        """Moves to the next fallback model, if the route set any. False when there is none."""
+        ...
+
     def multi_pass(self) -> AbstractAsyncContextManager[None]:
         """Groups several calls (e.g., a map-reduce summary) into one billed action."""
         ...

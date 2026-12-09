@@ -8,7 +8,7 @@ from sqlalchemy import desc, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
-from app.db.models import ContentItem, Conversation, Highlight, Note, Summary, UserPreference
+from app.db.models import ContentItem, Conversation, Highlight, Note, SlideDeck, Summary, UserPreference
 from app.db.session import get_system_session, get_user_session
 from app.routes.highlights import highlight_payload
 from app.routes.notes import note_payload
@@ -57,6 +57,7 @@ async def list_library(
     offset: int = 0,
     source_type: Literal["youtube", "webpage", "pdf"] | None = None,
     q: str | None = None,
+    has_slides: bool = False,
     user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_authenticated_db),
 ) -> dict[str, object]:
@@ -65,6 +66,8 @@ async def list_library(
     filters = [ContentItem.user_id == user.id]
     if source_type is not None:
         filters.append(ContentItem.source_type == source_type)
+    if has_slides:
+        filters.append(select(SlideDeck.id).where(SlideDeck.user_id == user.id, SlideDeck.content_id == ContentItem.id).exists())
     query = (q or "").strip()
     if query:
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -81,6 +84,7 @@ async def list_library(
     notes_counts: dict[UUID, int] = {}
     highlights_counts: dict[UUID, int] = {}
     conversations_counts: dict[UUID, int] = {}
+    decks_counts: dict[UUID, int] = {}
     if items and hasattr(db, "execute"):
         content_ids = [item.id for item in items]
         summary_ids = set((await db.scalars(
@@ -109,6 +113,13 @@ async def list_library(
                 .group_by(Conversation.content_id)
             )).all()
         }
+        decks_counts = {
+            cid: int(count) for cid, count in (await db.execute(
+                select(SlideDeck.content_id, func.count(SlideDeck.id))
+                .where(SlideDeck.user_id == user.id, SlideDeck.content_id.in_(content_ids))
+                .group_by(SlideDeck.content_id)
+            )).all()
+        }
 
     return {
         "items": [{
@@ -127,6 +138,7 @@ async def list_library(
             "notes_count": notes_counts.get(item.id, 0),
             "highlights_count": highlights_counts.get(item.id, 0),
             "conversations_count": conversations_counts.get(item.id, 0),
+            "decks_count": decks_counts.get(item.id, 0),
         } for item in items],
         "total": total,
         "has_more": page_offset + len(items) < total,

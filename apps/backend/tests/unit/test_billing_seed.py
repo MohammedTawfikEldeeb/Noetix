@@ -187,7 +187,7 @@ def worst_case_cogs_egp(catalog: dict, plan: dict) -> float:
     limits = plan["limits"]
     fair_use_monthly = catalog["settings"]["fair_use_daily_ai_actions"] * 30
     monthly_sum, any_unlimited = 0.0, False
-    for key in ("basic_summaries", "chat_messages", "note_drafts"):
+    for key in ("basic_summaries", "chat_messages", "note_drafts", "slide_decks"):
         monthly = monthly_cap(limits, key)
         if monthly is None:
             any_unlimited = True
@@ -328,7 +328,7 @@ def test_a_trial_costs_at_most_a_few_dozen_pounds_even_when_drained():
     models = reachable(catalog, trial)
     dearest_basic = max(summary_cost_egp(m) for m in models if m["tier"] == "basic")
     dearest_credit = max(summary_cost_egp(m) / credits_of(catalog, m) for m in models if m["tier"] != "basic")
-    capped = sum(trial["limits"][key]["limit"] for key in ("basic_summaries", "chat_messages", "note_drafts"))
+    capped = sum(trial["limits"][key]["limit"] for key in ("basic_summaries", "chat_messages", "note_drafts", "slide_decks"))
     basic = min(capped, catalog["settings"]["fair_use_daily_ai_actions"] * 7) * dearest_basic
     premium = trial["limits"]["premium_credits"]["limit"] * dearest_credit
     assert premium <= 20 * catalog["settings"]["egp_per_credit"]

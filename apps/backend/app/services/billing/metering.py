@@ -16,7 +16,7 @@ all gives its unit back once, so a provider outage never costs the user an actio
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -53,6 +53,9 @@ ROUTE_QUOTAS: dict[str, str | None] = {
     "chat": "chat_messages",
     "pdf_chat": "chat_messages",
     "questions": None,
+    "slide_deck": "slide_decks",
+    # Rewriting one slide of a deck is free at the basic tier (capped per deck instead).
+    "slide_rewrite": None,
 }
 
 # Above the basic tier the model, not the route, decides: one pool of credits for both tiers.
@@ -138,6 +141,12 @@ class UnmeteredLLM:
     async def release(self) -> None:
         return None
 
+    async def refund_unusable(self) -> None:
+        return None
+
+    def switch_model(self) -> bool:
+        return False
+
 
 @dataclass
 class MeteredLLM:
@@ -160,6 +169,16 @@ class MeteredLLM:
     extra_units: int = field(default=0, init=False)
     # What one use takes from `quota_key`: the model's premium credits, otherwise 1.
     unit_cost: int = 1
+    # Models to move to, in order, when the current one fails or writes something unusable.
+    # Only set for routes that pin their models (slide decks); the unit already taken covers them.
+    fallbacks: list[tuple[ModelSpec, int]] = field(default_factory=list)
+
+    def switch_model(self) -> bool:
+        """Moves to the next fallback model for the calls that follow. False when none is left."""
+        if not self.fallbacks:
+            return False
+        self.model, self.max_output_tokens = self.fallbacks.pop(0)
+        return True
 
     @property
     def model_id(self) -> str:
@@ -220,6 +239,15 @@ class MeteredLLM:
         """Give the unit back if nothing has been produced yet, e.g. the request was rejected
         after authorisation or ended before reaching the model. Safe to call more than once
         and after a call already refunded: at most one refund ever happens."""
+        await self._refund_if_unused()
+
+    async def refund_unusable(self) -> None:
+        """Give the unit back even though the model wrote something, because what it wrote could
+        not be used (a slide deck with too few valid slides). At most one refund ever happens."""
+        if self._quota_refunded:
+            return
+        self._produced_any = False
+        self._defer_refund = False
         await self._refund_if_unused()
 
     def usage_snapshot(self) -> dict[str, object]:
@@ -402,9 +430,14 @@ async def authorize_ai_call(
     user_id: uuid.UUID,
     route: str,
     requested_model: str | None = None,
+    pinned_models: Sequence[str] | None = None,
 ) -> MeteredLLM | UnmeteredLLM:
     """Resolve the model for this request and spend its unit of quota, or refuse before any
     response starts.
+
+    `pinned_models` is for routes that choose their own models (slide decks): the first one
+    that is active runs, the rest are fallbacks for `MeteredLLM.switch_model`, and the user's
+    own model choice is ignored. Only basic-tier models count, so the quota stays the same.
 
     `requested_model` is checked against the user's plan (400 unknown, 403 not in plan);
     without one the plan default is used.
@@ -416,7 +449,16 @@ async def authorize_ai_call(
             return UnmeteredLLM()
         charged_at = _now()
         quotas = await quotas_for(session, user_id, charged_at)
-        model = resolve_model(catalog, quotas.plan_id, requested=requested_model)
+        fallbacks: list[tuple[ModelSpec, int]] = []
+        pinned = [
+            catalog.models[name] for name in (pinned_models or ())
+            if name in catalog.models and catalog.models[name].is_active and catalog.models[name].tier == "basic"
+        ]
+        if pinned:
+            model = pinned[0]
+            fallbacks = [(spec, catalog.max_output_for(spec)) for spec in pinned[1:]]
+        else:
+            model = resolve_model(catalog, quotas.plan_id, requested=requested_model)
         key = quota_key_for(route, model.tier)
         unit_cost = catalog.credits_for(model) if key == PREMIUM_CREDITS_KEY else 1
         fair_use_spent = False
@@ -428,4 +470,5 @@ async def authorize_ai_call(
     return MeteredLLM(
         model, quotas.plan_id, route, user_id, catalog.max_output_for(model),
         quota_key=key, fair_use_spent=fair_use_spent, charged_at=charged_at, unit_cost=unit_cost,
+        fallbacks=fallbacks,
     )

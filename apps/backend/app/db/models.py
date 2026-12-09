@@ -27,6 +27,7 @@ from sqlalchemy import (
     text,
 )
 from pgvector.sqlalchemy import Vector
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -37,6 +38,10 @@ EMBEDDING_DIMENSIONS = 1024
 # Supabase Auth owns this table. The lightweight metadata entry resolves the FK
 # without asking Alembic to create or alter anything in the protected auth schema.
 Table("users", Base.metadata, Column("id", Uuid(as_uuid=True), primary_key=True), schema="auth", info={"managed_by_supabase": True})
+
+
+# The slide themes of packages/slides (app/schemas/decks.py lists them for the API).
+SLIDE_THEMES_SQL = "('aurora', 'editorial', 'bold', 'swiss', 'sunset', 'notebook', 'forest', 'ocean', 'terminal', 'royal')"
 
 
 class TimestampMixin:
@@ -66,6 +71,8 @@ class UserPreference(TimestampMixin, Base):
         CheckConstraint("video_summary_type IN ('quick', 'detailed', 'transcript')", name="ck_user_preferences_video_summary_type"),
         CheckConstraint("webpage_summary_type IN ('quick', 'detailed')", name="ck_user_preferences_webpage_summary_type"),
         CheckConstraint("default_tab IN ('summary', 'transcript', 'notes', 'chat')", name="ck_user_preferences_default_tab"),
+        CheckConstraint(f"slide_theme IS NULL OR slide_theme IN {SLIDE_THEMES_SQL}", name="ck_user_preferences_slide_theme"),
+        CheckConstraint("slide_length IN ('short', 'standard', 'detailed')", name="ck_user_preferences_slide_length"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
@@ -74,6 +81,9 @@ class UserPreference(TimestampMixin, Base):
     language: Mapped[str | None] = mapped_column(String(35))
     auto_open_youtube: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     default_tab: Mapped[str] = mapped_column(String(24), nullable=False, server_default=text("'summary'"))
+    # NULL until the user picks a slide theme: the first "Make slides" shows the style picker.
+    slide_theme: Mapped[str | None] = mapped_column(String(32))
+    slide_length: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'standard'"))
 
     profile: Mapped[Profile] = relationship(back_populates="preferences")
 
@@ -294,6 +304,58 @@ class Note(TimestampMixin, Base):
     start_seconds: Mapped[float | None] = mapped_column()
     source_text: Mapped[str | None] = mapped_column(Text)
     instruction: Mapped[str | None] = mapped_column(Text)
+
+
+class SlideDeck(TimestampMixin, Base):
+    """A slide deck made from a library item. `slides` is the list of slides in the shared
+    schema (packages/slides, app/schemas/decks.py); `revision` rises with every saved change."""
+
+    __tablename__ = "slide_decks"
+    __table_args__ = (
+        CheckConstraint("revision > 0", name="ck_slide_decks_revision_positive"),
+        CheckConstraint("rewrites_used >= 0", name="ck_slide_decks_rewrites_nonnegative"),
+        CheckConstraint("dir IN ('ltr', 'rtl')", name="ck_slide_decks_dir"),
+        CheckConstraint(f"theme IN {SLIDE_THEMES_SQL}", name="ck_slide_decks_theme"),
+        CheckConstraint("jsonb_typeof(slides) = 'array'", name="ck_slide_decks_slides_array"),
+        ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_slide_decks_content_owner"),
+        UniqueConstraint("id", "user_id", name="uq_slide_decks_id_user"),
+        Index("ix_slide_decks_user_content_updated", "user_id", "content_id", "updated_at"),
+        Index("ix_slide_decks_user_updated", "user_id", "updated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    content_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    language: Mapped[str] = mapped_column(String(35), nullable=False)
+    dir: Mapped[str] = mapped_column(String(3), nullable=False)
+    theme: Mapped[str] = mapped_column(String(32), nullable=False)
+    schema_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+    slides: Mapped[list] = mapped_column(JSONB, nullable=False)
+    labels: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+    model: Mapped[str | None] = mapped_column(String(128))
+    rewrites_used: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+
+
+class SlideDeckRevision(Base):
+    """A snapshot of a deck, kept so a change can be undone later (the last 20 per deck)."""
+
+    __tablename__ = "slide_deck_revisions"
+    __table_args__ = (
+        CheckConstraint("reason IN ('generated', 'edit', 'rewrite', 'restore')", name="ck_slide_deck_revisions_reason"),
+        ForeignKeyConstraint(["deck_id", "user_id"], ["slide_decks.id", "slide_decks.user_id"], ondelete="CASCADE", name="fk_slide_deck_revisions_deck_owner"),
+        Index("ix_slide_deck_revisions_user", "user_id"),
+    )
+
+    deck_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    theme: Mapped[str] = mapped_column(String(32), nullable=False)
+    slides: Mapped[list] = mapped_column(JSONB, nullable=False)
+    reason: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class Highlight(TimestampMixin, Base):

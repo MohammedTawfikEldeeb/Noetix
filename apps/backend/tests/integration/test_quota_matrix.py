@@ -30,6 +30,7 @@ PROMISED = {
     "premium_credits":      {"free": (0, "month"), "starter": (0, "month"), "pro": (300, "month"), "ultimate": (1000, "month")},
     "chat_messages":        {"free": (5, "week"), "starter": (200, "month"), "pro": (500, "month"), "ultimate": (4000, "month")},
     "note_drafts":          {"free": (5, "week"), "starter": (200, "month"), "pro": (500, "month"), "ultimate": (4000, "month")},
+    "slide_decks":          {"free": (1, "week"), "starter": (20, "month"), "pro": (100, "month"), "ultimate": (300, "month")},
     "transcripts":          {"free": (20, "month"), "starter": (500, "month"), "pro": (1500, "month"), "ultimate": (4000, "month")},
     "highlights":           {"free": (None, "total"), "starter": (None, "total"), "pro": (None, "total"), "ultimate": (None, "total")},
     "notes":                {"free": (None, "total"), "starter": (None, "total"), "pro": (None, "total"), "ultimate": (None, "total")},
@@ -38,7 +39,7 @@ PROMISED = {
     "pdf_cloud_storage_mb": {"free": (0, "total"), "starter": (500, "total"), "pro": (5000, "total"), "ultimate": (20000, "total")},
 }
 PLANS = ["free", "starter", "pro", "ultimate"]
-COUNTED = ["basic_summaries", "premium_credits", "chat_messages", "note_drafts", "transcripts", "exports"]
+COUNTED = ["basic_summaries", "premium_credits", "chat_messages", "note_drafts", "slide_decks", "transcripts", "exports"]
 FEATURES = {
     "free": {"web_pdf_reader": True, "export_markdown": True, "long_pdfs": False, "priority_support": False},
     "starter": {"web_pdf_reader": True, "export_markdown": True, "long_pdfs": True, "priority_support": False},

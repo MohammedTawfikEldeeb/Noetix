@@ -28,6 +28,7 @@ QUOTA_COPY: dict[str, dict[str, str]] = {
     "premium_credits": {"label": "Premium credits (Advanced & Deep models)", "noun": "premium credits", "tier": "premium"},
     "chat_messages": {"label": "AI chat messages", "noun": "AI chat messages"},
     "note_drafts": {"label": "AI note drafts", "noun": "AI note drafts"},
+    "slide_decks": {"label": "AI slide decks", "noun": "AI slide decks"},
     "ocr_pages": {"label": "Scanned PDF pages", "noun": "scanned PDF pages"},
     "transcripts": {"label": "YouTube transcripts", "noun": "YouTube transcripts"},
     "highlights": {"label": "Saved highlights", "noun": "saved highlights"},
