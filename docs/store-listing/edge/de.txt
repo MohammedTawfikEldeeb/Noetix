@@ -1,53 +1,58 @@
-🎁 Teste Pro 7 Tage kostenlos, ohne Karte. Es gelten Testlimits (siehe Tarife weiter unten).
+🎁 100 kostenlose Credits bei der Anmeldung. Keine Karte nötig.
 
-Noetix ist ein KI-Werkzeug zum Zusammenfassen und Notieren für YouTube, PDFs und Webseiten. Erhalte eine YouTube-Zusammenfassung aus dem Transkript des Videos, chatte mit einem PDF, markiere Artikel und exportiere deine Notizen nach Notion oder Obsidian. Es arbeitet in der Seitenleiste von Edge, neben dem, was du gerade ansiehst oder liest.
+Noetix macht aus YouTube-Videos, PDFs und Webseiten Lernstoff: eine klare Zusammenfassung, Antworten auf deine Fragen, ein Quiz, Karteikarten und Folien. Es öffnet sich im Seitenbereich von Edge, direkt neben dem, was du gerade ansiehst oder liest.
 
-YOUTUBE-ZUSAMMENFASSUNG UND TRANSKRIPT
-• Fasse ein Video anhand seines Transkripts zusammen: kurzer Überblick, ausführliche Analyse oder Durchgang nach Zeitstempeln.
-• Durchsuche das Transkript und klicke auf eine Zeit, um zu dieser Stelle zu springen.
-• Markiere das Transkript in sieben Farben, direkt am Video oder in der Seitenleiste.
-• Stelle Fragen und erhalte Antworten mit Zeitstempeln, die du prüfen kannst.
-• Speichere Notizen auf die Sekunde genau, selbst geschrieben oder mit KI entworfen.
+ZUSAMMENFASSUNGEN ZUM ANKLICKEN
+• Fasse ein Video anhand seines Transkripts, einen Artikel oder ein PDF zusammen.
+• Punkte tragen einen Zeitstempel oder eine Seitenzahl. Ein Klick springt genau dorthin.
+• Überblick, klare Abschnitte und Kernpunkte, in der Sprache deiner Wahl.
 
-MIT EINEM PDF CHATTEN
-• Öffne ein PDF aus dem Web oder lade eines von deinem Computer hoch.
-• Erhalte eine Zusammenfassung und stelle dann Fragen. Antworten nennen anklickbare Seiten.
-• Markiere Textstellen im Noetix Reader.
+FRAG ALLES
+• Chatte mit dem Video, der Seite oder dem PDF. Antworten zeigen auf die Sekunde oder Seite, aus der sie stammen.
+• Markiere Text, um danach zu fragen oder eine Notiz daraus zu machen.
 
-WEBSEITEN ZUSAMMENFASSEN UND MARKIEREN
-• Fasse einen ganzen Artikel oder nur die ausgewählte Stelle zusammen.
-• Markiere Text in sieben Farben und füge Notizen hinzu.
-• Stelle Fragen zur Seite, ohne sie zu verlassen.
+QUIZZE
+• 5, 10 oder 15 Fragen, leicht, mittel oder schwer.
+• Jede Antwort wird geprüft und erklärt, mit einem Link zur passenden Stelle.
+• Dein bestes Ergebnis bleibt gespeichert. Wiederhole ein Quiz jederzeit.
 
-FOLIEN AUS ALLEM ERSTELLEN
-• Mach aus einem YouTube-Video, einer Webseite oder einem PDF mit einem Klick eine Präsentation, über den Button im Player oder das Seitenfenster.
-• 10 Stile zur Auswahl. Lange Quellen werden in Teilen gelesen, daher klappen auch große Videos und PDFs.
-• Bearbeite jedes Wort in deiner Bibliothek auf noetixhub.com und präsentiere im Vollbild.
-• Export als PDF oder PowerPoint. Zeitstempel-Links bleiben klickbar.
-• Der kostenlose Tarif enthält 1 Präsentation pro Woche.
+KARTEIKARTEN
+• Ein Kartenset aus jeder Quelle in Sekunden.
+• Bewerte jede Karte (Nochmal, Schwer, Gut, Leicht) und Noetix entscheidet, wann du sie wiedersiehst.
+• Bearbeite Karten oder füge eigene hinzu.
 
-NOTIZEN BEHALTEN UND EXPORTIEREN
-• Finde deine Zusammenfassungen, Markierungen und Notizen in deiner Bibliothek auf noetixhub.com wieder.
-• Exportiere nach Notion, Obsidian, Markdown oder als reinen Text.
-• Wähle die Sprache, in der Noetix schreibt, auch Deutsch.
+FOLIEN
+• Mach aus einem Video, einer Seite oder einem PDF eine Präsentation, in 10 Designs.
+• Bearbeite jede Zeile auf noetixhub.com, präsentiere im Vollbild und lade PowerPoint oder PDF herunter.
+
+NOTIZEN UND MARKIERUNGEN
+• Markiere das Transkript oder jede Webseite und speichere Notizen auf die Sekunde genau.
+• Lass eine Notiz von der KI entwerfen und formuliere sie dann mit eigenen Worten.
+
+BIBLIOTHEK UND EXPORT
+• Alles wird in deiner Bibliothek auf noetixhub.com gespeichert.
+• Export nach Notion, Obsidian, Word, PDF oder Markdown.
+
+10 SPRACHEN
+Noetix arbeitet und schreibt auf Deutsch, Englisch, Arabisch, Spanisch, Französisch, Portugiesisch, Hindi, Japanisch, Koreanisch und Chinesisch. Arabisch läuft von rechts nach links.
 
 SO FUNKTIONIERT ES
 1. Melde dich mit Google an. Ein Noetix-Konto ist erforderlich.
-2. Öffne ein YouTube-Video, eine Webseite oder ein PDF und öffne Noetix.
-3. Fasse zusammen, frage, markiere oder notiere. Deine Arbeit wird in deinem Konto gespeichert.
+2. Öffne ein YouTube-Video, eine Webseite oder ein PDF und dann Noetix.
+3. Fasse zusammen, frag nach, teste dich oder erstelle Karteikarten und Folien.
 
-TARIFE
-Jedes neue Konto startet mit einer kostenlosen 7-tägigen Pro-Testphase, ohne Karte. Die Testphase hat feste Limits: 50 Zusammenfassungen, 50 Chatnachrichten, 20 KI-Notizentwürfe, 50 Videotranskripte und 20 Premium-Credits für fortgeschrittene Modelle. Danach wechselst du ohne Kosten zum kostenlosen Tarif.
-Der kostenlose Tarif enthält 5 Zusammenfassungen, 5 Chatnachrichten und 5 KI-Notizentwürfe pro Woche sowie 20 Videotranskripte pro Monat. Kostenpflichtige Tarife, die auf noetixhub.com abgerechnet werden, erhöhen diese Grenzen und bieten mehr KI-Modelle und Cloud-Speicher für PDF-Dateien. Fortgeschrittene Modelle gibt es nur in einigen kostenpflichtigen Tarifen.
+CREDITS UND TARIFE
+• Neue Konten erhalten 100 kostenlose Credits, 30 Tage gültig. Keine Karte nötig.
+• Der kostenlose Tarif bringt jeden Monat 20 Credits dazu.
+• Eine Zusammenfassung, Chat-Antwort oder KI-Notiz kostet 1 Credit, ein Quiz oder Kartenset 2, eine Präsentation 3 und eine gescannte PDF-Seite 1. Lange Quellen und fortgeschrittene KI-Modelle kosten mehr. Noetix zeigt den Preis, bevor du startest.
+• Bezahltarife und Credit-Pakete gibt es auf noetixhub.com.
 
 GUT ZU WISSEN
-• Die Oberfläche von Noetix ist auf Englisch.
-• Videozusammenfassungen benötigen ein verfügbares Transkript. Manche Videos, auch einige sehr lange, funktionieren möglicherweise nicht.
-• Gescannte Seiten werden in den kostenpflichtigen Tarifen und im Pro-Test gelesen. Der kostenlose Tarif liest PDFs mit bis zu 50 Seiten.
-• Wenn du Noetix auf einer Seite oder einem PDF öffnest, wird der Text in deinem Konto gespeichert, und der für deine Anfrage nötige Text wird an unsere KI-Anbieter gesendet.
-• KI-Antworten können falsch sein. Prüfe Wichtiges anhand der Quelle.
+• Video-Zusammenfassungen brauchen ein Video mit verfügbarem Transkript.
+• Wenn du Noetix auf einer Seite oder einem PDF nutzt, wird der Text in deinem Konto gespeichert, und der für deine Anfrage nötige Text geht an unsere KI-Anbieter.
+• KI-Antworten können falsch sein. Prüfe Wichtiges an der Quelle.
 
-Noetix steht in keiner Verbindung zu YouTube, Notion oder Obsidian.
+Noetix steht in keiner Verbindung zu YouTube, Google, Notion oder Obsidian.
 
-Datenschutzerklärung: https://noetixhub.com/privacy
+Datenschutz: https://noetixhub.com/privacy
 Support: support@noetixhub.com

@@ -1,53 +1,58 @@
-🎁 Prueba Pro gratis durante 7 días, sin tarjeta. La prueba tiene límites (ver PLANES más abajo).
+🎁 100 créditos gratis al registrarte. Sin tarjeta.
 
-Noetix es una herramienta de IA para resumir y tomar notas de YouTube, PDF y páginas web. Obtén el resumen de un vídeo de YouTube a partir de su transcripción, chatea con un PDF, subraya artículos y exporta tus notas a Notion u Obsidian. Funciona en el panel lateral de Edge, junto a lo que estás viendo o leyendo.
+Noetix convierte videos de YouTube, PDF y páginas web en material de estudio: un resumen claro, respuestas a tus preguntas, un quiz, tarjetas de estudio y diapositivas. Se abre en el panel lateral de Edge, justo al lado de lo que ves o lees.
 
-RESUMEN Y TRANSCRIPCIÓN DE YOUTUBE
-• Resume un vídeo a partir de su transcripción: vista rápida, análisis detallado o recorrido por marcas de tiempo.
-• Busca en la transcripción y haz clic en un tiempo para ir a ese momento.
-• Resalta la transcripción en siete colores, desde el vídeo o el panel lateral.
-• Haz preguntas y recibe respuestas con marcas de tiempo que puedes comprobar.
-• Guarda notas en el segundo exacto, escritas por ti o redactadas con IA.
+RESÚMENES QUE PUEDES RECORRER CON UN CLIC
+• Resume un video a partir de su transcripción, un artículo o un PDF.
+• Los puntos llevan una marca de tiempo o un número de página. Haz clic para ir a ese momento.
+• Una visión general, secciones claras y puntos clave, en el idioma que elijas.
 
-CHATEA CON UN PDF
-• Abre un PDF de la web o súbelo desde tu ordenador.
-• Obtén un resumen y haz preguntas. Las respuestas citan páginas en las que puedes hacer clic.
-• Subraya pasajes en Noetix Reader.
+PREGUNTA LO QUE QUIERAS
+• Chatea con el video, la página o el PDF. Las respuestas señalan el segundo o la página de donde salen.
+• Selecciona texto para preguntar sobre él o convertirlo en una nota.
 
-RESUME Y SUBRAYA PÁGINAS WEB
-• Resume un artículo completo o solo el pasaje que selecciones.
-• Subraya texto en siete colores y añade notas.
-• Pregunta sobre la página sin salir de ella.
+QUIZZES
+• 5, 10 o 15 preguntas, fáciles, medias o difíciles.
+• Cada respuesta se corrige y se explica, con un enlace al lugar donde se dijo.
+• Se guarda tu mejor puntuación. Repite un quiz cuando quieras.
 
-CREA PRESENTACIONES DE CUALQUIER COSA
-• Convierte un vídeo de YouTube, una página web o un PDF en una presentación con un clic, desde el botón del reproductor o el panel lateral.
-• Elige entre 10 estilos. Las fuentes largas se leen por partes, así que también funcionan vídeos y PDF grandes.
-• Edita cada palabra en tu biblioteca de noetixhub.com y preséntala a pantalla completa.
-• Exporta a PDF o PowerPoint. Los enlaces con marca de tiempo siguen siendo clicables.
-• El plan gratuito incluye 1 presentación por semana.
+TARJETAS DE ESTUDIO
+• Un set de tarjetas de cualquier fuente en segundos.
+• Califica cada tarjeta (Otra vez, Difícil, Bien, Fácil) y Noetix decide cuándo vuelves a verla.
+• Edita tarjetas o añade las tuyas.
 
-GUARDA Y EXPORTA TUS NOTAS
-• Encuentra tus resúmenes, subrayados y notas en tu biblioteca en noetixhub.com.
-• Exporta a Notion, Obsidian, Markdown o texto sin formato.
-• Elige el idioma en el que escribe Noetix, incluido el español.
+DIAPOSITIVAS
+• Convierte un video, una página o un PDF en una presentación, con 10 temas.
+• Edita cualquier línea en noetixhub.com, presenta a pantalla completa y descarga PowerPoint o PDF.
+
+NOTAS Y RESALTADOS
+• Resalta la transcripción o cualquier página web y guarda notas en el segundo exacto.
+• Deja que la IA redacte una nota y luego edítala con tus palabras.
+
+BIBLIOTECA Y EXPORTACIÓN
+• Todo se guarda en tu biblioteca de noetixhub.com.
+• Exporta a Notion, Obsidian, Word, PDF o Markdown.
+
+10 IDIOMAS
+Noetix funciona y escribe en español, inglés, árabe, francés, alemán, portugués, hindi, japonés, coreano y chino. El árabe se lee de derecha a izquierda.
 
 CÓMO FUNCIONA
 1. Inicia sesión con Google. Se necesita una cuenta de Noetix.
-2. Abre un vídeo de YouTube, una página web o un PDF y abre Noetix.
-3. Resume, pregunta, subraya o toma una nota. Tu trabajo se guarda en tu cuenta.
+2. Abre un video de YouTube, una página web o un PDF y luego abre Noetix.
+3. Resume, pregunta, ponte a prueba o crea tarjetas y diapositivas.
 
-PLANES
-Cada cuenta nueva empieza con una prueba gratuita de Pro de 7 días, sin tarjeta. La prueba tiene límites: 50 resúmenes, 50 mensajes de chat, 20 borradores de notas con IA, 50 transcripciones de video y 20 créditos premium para modelos avanzados. Al terminar pasas al plan gratuito, sin ningún cargo.
-El plan gratuito incluye 5 resúmenes, 5 mensajes de chat y 5 borradores de notas con IA a la semana, y 20 transcripciones de vídeo al mes. Los planes de pago, que se contratan en noetixhub.com, amplían estos límites y añaden más modelos de IA y almacenamiento en la nube para archivos PDF. Los modelos avanzados solo están en algunos planes de pago.
+CRÉDITOS Y PLANES
+• Las cuentas nuevas reciben 100 créditos gratis, válidos 30 días. Sin tarjeta.
+• El plan gratuito suma 20 créditos cada mes.
+• Un resumen, una respuesta del chat o una nota con IA cuesta 1 crédito, un quiz o un set de tarjetas 2, una presentación 3 y una página de PDF escaneada 1. Las fuentes largas y los modelos de IA avanzados cuestan más. Noetix muestra el precio antes de empezar.
+• Los planes de pago y los paquetes de créditos están en noetixhub.com.
 
-CONVIENE SABER
-• La interfaz de Noetix está en inglés.
-• Los resúmenes de vídeo necesitan una transcripción disponible. Algunos vídeos, incluidos algunos muy largos, pueden no funcionar.
-• Las páginas escaneadas se leen en los planes de pago y en la prueba Pro. El plan gratuito lee PDF de hasta 50 páginas.
-• Cuando abres Noetix en una página o un PDF, su texto se guarda en tu cuenta y el texto necesario para tu solicitud se envía a nuestros proveedores de IA.
-• Las respuestas de la IA pueden ser incorrectas. Comprueba lo importante en la fuente.
+BUENO SABER
+• Los resúmenes de video necesitan un video con transcripción disponible.
+• Cuando usas Noetix en una página o un PDF, su texto se guarda en tu cuenta y el texto necesario para tu petición se envía a nuestros proveedores de IA.
+• La IA puede equivocarse. Comprueba lo importante en la fuente.
 
-Noetix no está afiliada a YouTube, Notion ni Obsidian.
+Noetix no está afiliado a YouTube, Google, Notion ni Obsidian.
 
 Política de privacidad: https://noetixhub.com/privacy
 Soporte: support@noetixhub.com

@@ -1,8 +1,8 @@
-# صفحة Noetix على Chrome Web Store
+# صفحة Noetix على Chrome Web Store (الإصدار 0.1.12)
 
 النصوص الإنجليزية اللي تحت جاهزة للنسخ. خانات الداشبورد ممكن تتغير أساميها شوية.
 
-الزيب: `apps/extension/.output/noetixextension-0.1.4-chrome.zip`
+الزيب: `apps/extension/.output/noetixextension-0.1.12-chrome.zip` (بيتعمل بـ `npm run zip` من `apps/extension`)
 
 ---
 
@@ -11,96 +11,91 @@
 
 ## 2. Store listing
 
-**Summary** بيتقرا من الزيب لوحده:
-> Summarize YouTube videos, web pages and PDFs, ask questions, take notes, highlight, make slides, then export them.
+**الاسم و Summary** بيتقروا من الزيب لوحدهم (`apps/extension/public/_locales/*/messages.json`):
+> Noetix - AI Summaries, Quizzes, Flashcards & Slides for YouTube, PDF, Web
+>
+> Summarize YouTube videos, PDFs and web pages, ask questions, then turn them into quizzes, flashcards and slides. Export your notes.
 
-**Description:**
+**Description** (English، نفس `docs/store-listing/en.txt`):
 
 ```text
-🎁 Try Pro free for 7 days, no card needed. Trial limits apply (see PLANS below).
+🎁 100 free credits when you sign up. No card needed.
 
-Noetix is an AI summarizer and note taker for YouTube, PDFs and web pages. Get a YouTube summary from the video's transcript, chat with a PDF, highlight articles, and export your notes to Notion or Obsidian. It works in Chrome's side panel, next to what you are watching or reading.
+Noetix turns YouTube videos, PDFs and web pages into things you can study: a clear summary, answers to your questions, a quiz, flashcards and a slide deck. It opens in Chrome's side panel, right next to what you are watching or reading.
 
-YOUTUBE SUMMARY AND TRANSCRIPT
-• Summarize a video from its transcript, as a quick overview, a deep dive or a timestamp walkthrough.
-• Search the transcript and click a time to jump to that moment.
-• Highlight the transcript in seven colors, from the video or the side panel.
-• Ask questions and get answers with timestamps you can check.
-• Save notes at the exact second, written by you or drafted with AI.
+SUMMARIES YOU CAN CLICK THROUGH
+• Summarize a video from its transcript, an article, or a PDF.
+• Points carry a timestamp or a page number. Click one to jump to that moment.
+• An overview, clear sections and key points, in the language you choose.
 
-CHAT WITH A PDF
-• Open a PDF from the web or upload one from your computer.
-• Get a summary, then ask questions. Answers cite pages you can click.
-• Highlight passages in Noetix Reader.
+ASK ANYTHING
+• Chat with the video, page or PDF. Answers point to the second or page they came from.
+• Select text to ask about it or turn it into a note.
 
-WEB PAGE SUMMARIZER AND HIGHLIGHTER
-• Summarize a whole article, or just the passage you select.
-• Highlight text in seven colors and add notes.
-• Ask about the page without leaving it.
+QUIZZES
+• 5, 10 or 15 questions, easy, medium or hard.
+• Every answer is checked and explained, with a link to where it was said.
+• Your best score is kept. Retake a quiz any time.
 
-MAKE SLIDES FROM ANYTHING
-• Turn a YouTube video, web page or PDF into a slide deck in one click, from the player button or the side panel.
-• Choose from 10 styles. Long sources are read in parts, so big videos and PDFs work too.
-• Edit every word in your library at noetixhub.com, then present it full screen.
-• Export to PDF or PowerPoint. Timestamp links stay clickable.
-• The free plan includes 1 deck a week.
+FLASHCARDS
+• A flashcard set from any source in seconds.
+• Rate each card (Again, Hard, Good, Easy) and Noetix decides when you see it next.
+• Edit cards or add your own.
 
-KEEP AND EXPORT YOUR NOTES
-• Find your summaries, highlights and notes again in your library at noetixhub.com.
-• Export to Notion, Obsidian, Markdown or plain text.
-• Choose the language Noetix writes in, including Arabic.
+SLIDES
+• Turn a video, page or PDF into a slide deck, in 10 themes.
+• Edit any line on noetixhub.com, present full screen, and download PowerPoint or PDF.
+
+NOTES AND HIGHLIGHTS
+• Highlight the transcript or any web page, and save notes at the exact second.
+• Draft a note with AI, then edit it in your own words.
+
+LIBRARY AND EXPORT
+• Everything is saved to your library on noetixhub.com.
+• Export to Notion, Obsidian, Word, PDF or Markdown.
+
+10 LANGUAGES
+Noetix works and writes in English, Arabic, Spanish, French, German, Portuguese, Hindi, Japanese, Korean and Chinese. Arabic reads right to left.
 
 HOW IT WORKS
 1. Sign in with Google. A Noetix account is required.
-2. Open a YouTube video, a web page or a PDF and open Noetix.
-3. Summarize, ask, highlight or take a note. Your work is saved to your account.
+2. Open a YouTube video, a web page or a PDF, then open Noetix.
+3. Summarize, ask, quiz yourself, or make flashcards and slides.
 
-PLANS
-Every new account starts with a free 7-day Pro trial, no card needed. The trial has set limits: 50 summaries, 50 chat messages, 20 AI note drafts, 50 video transcripts and 20 premium credits for advanced models. When it ends you move to the free plan, with no charge.
-The free plan includes 5 summaries, 5 chat messages and 5 AI note drafts a week, and 20 video transcripts a month. Paid plans, billed on noetixhub.com, raise these limits, add more AI models and cloud storage for PDF files. Advanced models are only on some paid plans.
+CREDITS AND PLANS
+• New accounts get 100 free credits, valid for 30 days. No card needed.
+• The free plan adds 20 credits every month.
+• A summary, chat answer or AI note costs 1 credit, a quiz or flashcard set 2, a slide deck 3, and a scanned PDF page 1. Long sources and advanced AI models cost more. Noetix shows the price before you start.
+• Paid plans and credit packs are on noetixhub.com.
 
 GOOD TO KNOW
-• Video summaries need a video with an available transcript. Some videos, including some very long ones, may not work.
-• Scanned pages are read on paid plans and the Pro trial. The free plan reads PDFs of up to 50 pages.
-• When you open Noetix on a page or PDF, its text is saved to your account and the text needed for your request is sent to our AI providers.
+• Video summaries need a video with an available transcript.
+• When you use Noetix on a page or PDF, its text is saved to your account, and the text needed for your request is sent to our AI providers.
 • AI answers can be wrong. Check anything important against the source.
 
-Noetix is not affiliated with YouTube, Notion or Obsidian.
+Noetix is not affiliated with YouTube, Google, Notion or Obsidian.
 
 Privacy Policy: https://noetixhub.com/privacy
 Support: support@noetixhub.com
 ```
 
 ### الصفحة بباقي اللغات
+في الداشبورد اختار اللغة من فوق، والصق الوصف من `docs/store-listing/<lang>.txt`:
+`ar`, `de`, `es`, `fr`, `hi`, `ja`, `ko`, `pt_BR`, `zh_CN`. الاسم والـ Summary بيتترجموا لوحدهم من الزيب.
+الصور نفسها لكل اللغات.
 
-الوصف المترجم جاهز في `docs/store-listing/`، ملف لكل لغة: `ar` و `es` و `fr` و `de` و `pt_BR` و `hi` و `ja` و `ko` و `zh_CN`. الاسم والـ Summary بكل لغة بيتقروا من الزيب (`apps/extension/public/_locales`).
+**Screenshots** (1280×800، بالترتيب ده، من `assets/store/screenshots/`). امسح الصور القديمة كلها الأول:
+1. `01-youtube-summary.png`: الإكستنشن جنب محاضرة على YouTube، ملخص وشات.
+2. `02-quiz.png`: الاختبار، إجابة مشروحة ونتيجة.
+3. `03-flashcards.png`: البطاقات وجدول المراجعة.
+4. `04-slides.png`: الشرائح بأربع ثيمات.
+5. `05-languages-export.png`: العربي من اليمين للشمال، 10 لغات و5 أماكن تصدير.
 
-1. ارفع نسخة جديدة من الزيب فيها `_locales`، لأن قايمة اللغات مش بتظهر في الداشبورد من غيرها.
-2. في **Store listing** اختار اللغة من القايمة اللي فوق.
-3. الصق محتوى ملف اللغة في **Description** واحفظ، وكرر لكل لغة.
+**Small promo tile** (440×280): `assets/store/small-promo-440x280.png`
+**Marquee promo tile** (1400×560): `assets/store/marquee-1400x560.png`
 
-الصور العامة بتظهر لكل اللغات، فمش لازم صور مترجمة. لو الوصف الإنجليزي اتغير، غيّر الترجمات معاه عشان الستور بينبه لو اللغات مختلفة عن بعض.
-
-| الخانة | القيمة |
-|---|---|
-| Category | **Productivity** (لو متقسمة: **Tools** أو **Education**) |
-| Language | **English** |
-| Store icon | `apps/extension/public/icon/128.png` |
-| Small promo tile | `assets/store/small-promo-440x280.png` |
-| Marquee promo tile | `assets/store/marquee-1400x560.png` |
-| Homepage URL | `https://noetixhub.com` |
-| Support URL | `https://noetixhub.com/contact` |
-
-**Screenshots** (الحد 5، بالترتيب ده، من `assets/store/designs/`):
-1. `05-youtube.png`
-2. `01-summary.png`
-3. `02-highlight.png`
-4. `09-pdf-chat.png`
-5. `11-export.png`
-
-⚠️ متستخدمش `10-library.png`: مكتوب فيها دومين `noetix.app` اللي مش بتاعك.
-
-الصور دي تصميمات بمحتوى تجريبي. قارنها بالإكستنشن الحقيقية قبل الرفع، ولازم تكون معبّرة عنها. وبعضها ظاهر فيه `Claude Sonnet 5.5`، وده موديل في الخطط المدفوعة، والوصف بيقول ده.
+الصور معمولة من مكونات الموقع الحقيقية ببيانات تجريبية: `apps/web-v2/shots.html` و `apps/web-v2/src/shots/`.
+تتعمل تاني وانت مشغل `npm run dev` في `apps/web-v2`، افتح `http://localhost:5174/shots.html?shot=1` (لحد 5، أو `?promo=small` / `?promo=marquee`).
 
 ## 3. Privacy practices
 
@@ -116,7 +111,6 @@ Noetix helps users understand and remember the content they choose to open (YouT
 | `sidePanel` | `The whole Noetix interface runs in Chrome's side panel next to the content the user is viewing.` |
 | `activeTab` | `When the user clicks the Noetix toolbar button, the extension reads the current tab's address and title to open the matching workspace for that page, video or PDF.` |
 | `storage` | `Stores the user's sign-in session, settings and a local cache of their summaries, notes and highlights so the panel loads quickly.` |
-| `clipboardWrite` | `Copies summaries, answers and notes when the user asks, and copies the note that is handed to Obsidian on export.` |
 | `scripting` | `Injects the extension's bundled script into pages the user has granted access to, in order to read the page text, show the selection toolbar and restore the user's highlights.` |
 | `contextMenus` | `Adds right-click actions (highlight, summarize, note, ask) for text selected in Chrome's PDF viewer, which does not allow an on-page toolbar.` |
 | `downloads` | `Optional, requested at the first file export, to save Markdown or text files into Noetix folders in Downloads.` |
@@ -142,22 +136,21 @@ https://noetixhub.com/privacy
 ```
 
 ## 4. Test instructions
-الدخول بجوجل بس، فالمراجع محتاج حساب. اعمل **حساب Google جديد مخصص للمراجعة**، من غير 2FA، وجرّب تدخل بيه من متصفح نضيف قبل ما تبعته. حط الإيميل والباسورد في خانات الداشبورد **بنفسك**، ومتكتبهمش في الريبو أو في أي شات.
+الدخول بجوجل بس، فالمراجع محتاج حساب. استخدم **حساب Google المخصص للمراجعة** (من غير 2FA). حط الإيميل والباسورد في خانات الداشبورد **بنفسك**، ومتكتبهمش في الريبو أو في أي شات.
 
 ```text
-Noetix requires sign-in with Google. Please use the test account provided in the credentials fields.
+Noetix requires sign-in with Google. Please use the test account provided in the credentials fields. New accounts get 100 free credits, which is enough for every step below. No payment is needed.
 
-1. Open any YouTube video with captions, for example https://www.youtube.com/watch?v=dQw4w9WgXcQ
+1. Open any YouTube video with captions, for example https://www.youtube.com/watch?v=aircAruvnKk
 2. Click the Noetix toolbar icon. In the side panel, click "Sign in with Google". The website opens, signs in, connects the extension and returns you to the video.
-3. The panel loads the transcript and a summary. Try the Transcript, Notes and Chat tabs.
-4. Open any article, click the Noetix toolbar icon and allow access to the site when asked. Try Summary, then select text on the page to highlight it.
-5. Click "Upload PDF" in the panel to open a PDF in the Noetix reader.
-6. Use "Export" to download a Markdown file (the downloads permission is requested then).
-
-The free plan has weekly limits (5 summaries, 5 chat messages, 5 AI note drafts). No payment is needed for review.
+3. The panel shows a summary. Click a timestamp to jump in the video. Try the Chat and Notes tabs.
+4. Open the Quiz tab and click "Make quiz", then answer a few questions. Open the Cards tab and make a flashcard set.
+5. Open the Slides tab to make a slide deck; it opens on noetixhub.com.
+6. Open any article, click the Noetix toolbar icon and allow access to the site when asked. Try Summary, then select text on the page to highlight it.
+7. Use "Export" to download a Markdown or PDF file (the downloads permission is requested then).
 ```
 
-جرّب الخطوات دي بنفسك من حساب المراجعة قبل الإرسال، وخلّيه **مستهلكش حدوده**.
+جرّب الخطوات دي بنفسك من حساب المراجعة قبل الإرسال، واتأكد إن فيه رصيد كفاية.
 
 ## 5. Distribution
 - Visibility: **Unlisted** الأول.
@@ -166,8 +159,7 @@ The free plan has weekly limits (5 summaries, 5 chat messages, 5 AI note drafts)
 - في آخر خطوة، شيل علامة **Publish automatically** لو حابب تنشر بإيدك بعد الموافقة.
 
 ## 6. قبل ما تدوس Submit
-- [ ] **Settings:** الاسم الظاهر `Noetix`، وإيميل التواصل متأكد، وإعلان الـ Trader.
-- [ ] الزيب `0.1.4` متجرب (ملف التجربة بمفتاح الستور).
+- [ ] الزيب `0.1.12` متجرب (ملف التجربة بمفتاح الستور: `npm run build:store-id`).
+- [ ] الصور الخمسة الجديدة متركبة والقديمة اتمسحت، والـ promo tiles اتغيرت.
+- [ ] الوصف اتحدث في كل اللغات العشرة.
 - [ ] خطوات تعليمات المراجع نجحت من حساب المراجعة.
-- [ ] رصيد SovereignEG و FreeTranscriptAPI كفاية.
-- [ ] الصور مطابقة لشكل الإكستنشن.

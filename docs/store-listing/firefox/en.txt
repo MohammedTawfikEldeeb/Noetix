@@ -1,52 +1,58 @@
-🎁 Try Pro free for 7 days, no card needed. Trial limits apply (see PLANS below).
+🎁 100 free credits when you sign up. No card needed.
 
-Noetix is an AI summarizer and note taker for YouTube, PDFs and web pages. Get a YouTube summary from the video's transcript, chat with a PDF, highlight articles, and export your notes to Notion or Obsidian. It works in Firefox's sidebar, next to what you are watching or reading.
+Noetix turns YouTube videos, PDFs and web pages into things you can study: a clear summary, answers to your questions, a quiz, flashcards and a slide deck. It opens in Firefox's sidebar, right next to what you are watching or reading.
 
-YOUTUBE SUMMARY AND TRANSCRIPT
-• Summarize a video from its transcript, as a quick overview, a deep dive or a timestamp walkthrough.
-• Search the transcript and click a time to jump to that moment.
-• Highlight the transcript in seven colors, from the video or the side panel.
-• Ask questions and get answers with timestamps you can check.
-• Save notes at the exact second, written by you or drafted with AI.
+SUMMARIES YOU CAN CLICK THROUGH
+• Summarize a video from its transcript, an article, or a PDF.
+• Points carry a timestamp or a page number. Click one to jump to that moment.
+• An overview, clear sections and key points, in the language you choose.
 
-CHAT WITH A PDF
-• Open a PDF from the web or upload one from your computer.
-• Get a summary, then ask questions. Answers cite pages you can click.
-• Highlight passages in Noetix Reader.
+ASK ANYTHING
+• Chat with the video, page or PDF. Answers point to the second or page they came from.
+• Select text to ask about it or turn it into a note.
 
-WEB PAGE SUMMARIZER AND HIGHLIGHTER
-• Summarize a whole article, or just the passage you select.
-• Highlight text in seven colors and add notes.
-• Ask about the page without leaving it.
+QUIZZES
+• 5, 10 or 15 questions, easy, medium or hard.
+• Every answer is checked and explained, with a link to where it was said.
+• Your best score is kept. Retake a quiz any time.
 
-MAKE SLIDES FROM ANYTHING
-• Turn a YouTube video, web page or PDF into a slide deck in one click, from the player button or the side panel.
-• Choose from 10 styles. Long sources are read in parts, so big videos and PDFs work too.
-• Edit every word in your library at noetixhub.com, then present it full screen.
-• Export to PDF or PowerPoint. Timestamp links stay clickable.
-• The free plan includes 1 deck a week.
+FLASHCARDS
+• A flashcard set from any source in seconds.
+• Rate each card (Again, Hard, Good, Easy) and Noetix decides when you see it next.
+• Edit cards or add your own.
 
-KEEP AND EXPORT YOUR NOTES
-• Find your summaries, highlights and notes again in your library at noetixhub.com.
-• Export to Notion, Obsidian, Markdown or plain text.
-• Choose the language Noetix writes in, including Arabic.
+SLIDES
+• Turn a video, page or PDF into a slide deck, in 10 themes.
+• Edit any line on noetixhub.com, present full screen, and download PowerPoint or PDF.
+
+NOTES AND HIGHLIGHTS
+• Highlight the transcript or any web page, and save notes at the exact second.
+• Draft a note with AI, then edit it in your own words.
+
+LIBRARY AND EXPORT
+• Everything is saved to your library on noetixhub.com.
+• Export to Notion, Obsidian, Word, PDF or Markdown.
+
+10 LANGUAGES
+Noetix works and writes in English, Arabic, Spanish, French, German, Portuguese, Hindi, Japanese, Korean and Chinese. Arabic reads right to left.
 
 HOW IT WORKS
 1. Sign in with Google. A Noetix account is required.
-2. Open a YouTube video, a web page or a PDF and open Noetix.
-3. Summarize, ask, highlight or take a note. Your work is saved to your account.
+2. Open a YouTube video, a web page or a PDF, then open Noetix.
+3. Summarize, ask, quiz yourself, or make flashcards and slides.
 
-PLANS
-Every new account starts with a free 7-day Pro trial, no card needed. The trial has set limits: 50 summaries, 50 chat messages, 20 AI note drafts, 50 video transcripts and 20 premium credits for advanced models. When it ends you move to the free plan, with no charge.
-The free plan includes 5 summaries, 5 chat messages and 5 AI note drafts a week, and 20 video transcripts a month. Paid plans, billed on noetixhub.com, raise these limits, add more AI models and cloud storage for PDF files. Advanced models are only on some paid plans.
+CREDITS AND PLANS
+• New accounts get 100 free credits, valid for 30 days. No card needed.
+• The free plan adds 20 credits every month.
+• A summary, chat answer or AI note costs 1 credit, a quiz or flashcard set 2, a slide deck 3, and a scanned PDF page 1. Long sources and advanced AI models cost more. Noetix shows the price before you start.
+• Paid plans and credit packs are on noetixhub.com.
 
 GOOD TO KNOW
-• Video summaries need a video with an available transcript. Some videos, including some very long ones, may not work.
-• Scanned pages are read on paid plans and the Pro trial. The free plan reads PDFs of up to 50 pages.
-• When you open Noetix on a page or PDF, its text is saved to your account and the text needed for your request is sent to our AI providers.
+• Video summaries need a video with an available transcript.
+• When you use Noetix on a page or PDF, its text is saved to your account, and the text needed for your request is sent to our AI providers.
 • AI answers can be wrong. Check anything important against the source.
 
-Noetix is not affiliated with YouTube, Notion or Obsidian.
+Noetix is not affiliated with YouTube, Google, Notion or Obsidian.
 
 Privacy Policy: https://noetixhub.com/privacy
 Support: support@noetixhub.com
