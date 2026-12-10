@@ -12,7 +12,7 @@
 ## 2. Store listing
 
 **Summary** بيتقرا من الزيب لوحده:
-> Summarize YouTube videos, web pages and PDFs, ask questions, take notes and highlights, then export them.
+> Summarize YouTube videos, web pages and PDFs, ask questions, take notes, highlight, make slides, then export them.
 
 **Description:**
 
@@ -37,6 +37,13 @@ WEB PAGE SUMMARIZER AND HIGHLIGHTER
 • Summarize a whole article, or just the passage you select.
 • Highlight text in seven colors and add notes.
 • Ask about the page without leaving it.
+
+MAKE SLIDES FROM ANYTHING
+• Turn a YouTube video, web page or PDF into a slide deck in one click, from the player button or the side panel.
+• Choose from 10 styles. Long sources are read in parts, so big videos and PDFs work too.
+• Edit every word in your library at noetixhub.com, then present it full screen.
+• Export to PDF or PowerPoint. Timestamp links stay clickable.
+• The free plan includes 1 deck a week.
 
 KEEP AND EXPORT YOUR NOTES
 • Find your summaries, highlights and notes again in your library at noetixhub.com.

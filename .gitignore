@@ -55,3 +55,9 @@ coverage/
 
 # Promo / demo video work (never committed)
 promo/
+
+# Documents and spreadsheets stay local
+*.pdf
+*.xlsx
+*.xls
+test-pdfs/
