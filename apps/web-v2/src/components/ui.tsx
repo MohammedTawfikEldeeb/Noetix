@@ -1,0 +1,124 @@
+import { t } from '../i18n';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ApiError } from '../lib/api';
+import { Link } from '../lib/router';
+import { EXTENSION_LIVE } from '../lib/supabase';
+import { IconChevronDown, IconCheck, PdfMark, WebMark, YtMark } from './icons';
+
+export type SourceKind = 'youtube' | 'pdf' | 'web';
+const SOURCES: { id: SourceKind; label: string; hint: string; mark: ReactNode }[] = [
+  { id: 'youtube', label: 'YouTube', hint: t('paste a link'), mark: <YtMark size={22} /> },
+  { id: 'pdf', label: 'PDF', hint: t('upload a file'), mark: <PdfMark size={22} /> },
+  { id: 'web', label: t('Web page'), hint: t('via extension'), mark: <WebMark size={20} /> },
+];
+
+/** The "YouTube ▾" button inside the link box, with its menu of source types. */
+export function SourcePicker({ value, onChange, only }: { value: SourceKind; onChange: (s: SourceKind) => void; only?: SourceKind[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  const list = SOURCES.filter((s) => !only || only.includes(s.id));
+  const current = SOURCES.find((s) => s.id === value)!;
+  return (
+    <div ref={ref} style={{ position: 'relative', flex: '0 0 auto' }}>
+      <button type="button" className="source-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {current.mark}{current.label}<IconChevronDown size={14} style={{ color: 'var(--muted-2)' }} />
+      </button>
+      {open && (
+        <div role="menu" aria-label={t("Source type")} className="menu" style={{ left: 0, top: 'calc(100% + 10px)' }}>
+          {list.map((s) => (
+            s.id === 'web' && !EXTENSION_LIVE ? (
+              <button key={s.id} role="menuitem" type="button" disabled aria-disabled="true" className="menu-soon">
+                {s.mark}{s.label}<small>{t('Coming soon')}</small>
+              </button>
+            ) : (
+              <button key={s.id} role="menuitem" type="button" onClick={() => { setOpen(false); onChange(s.id); }} style={{ fontWeight: s.id === value ? 600 : 400 }}>
+                {s.mark}{s.label}
+                {s.id === value ? <IconCheck size={16} style={{ marginInlineStart: 'auto', color: 'var(--blue)' }} /> : <small>{s.hint}</small>}
+              </button>
+            )
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** An error from the API, with an upgrade link when the plan is what stopped it. */
+export function ErrorNote({ error }: { error: unknown }) {
+  if (!error) return null;
+  const message = t(error instanceof Error ? error.message : String(error));
+  if (error instanceof ApiError && error.code === 'not_enough_credits' && error.credits) {
+    const { amount, balance } = error.credits;
+    return (
+      <div className="alert info" role="alert">
+        {balance > 0 ? t('This needs {n} credits and you have {left} left.', { n: amount, left: balance }) : t('You have no credits left.')}{' '}
+        <Link to="/pricing#credits">{t('Get more credits')}</Link>
+      </div>
+    );
+  }
+  if (error instanceof ApiError && error.isBilling) {
+    return <div className="alert info" role="alert">{message} <Link to="/pricing">{t("See plans")}</Link></div>;
+  }
+  if (error instanceof ApiError && error.status === 401) {
+    return <div className="alert" role="alert">{message} <Link to={`/login?next=${encodeURIComponent(window.location.pathname)}`}>{t("Sign in")}</Link></div>;
+  }
+  return <div className="alert" role="alert">{message}</div>;
+}
+
+export function Stage({ text }: { text: string }) {
+  return <div className="stage" role="status"><span className="spinner" />{text}</div>;
+}
+
+/** For features whose backend is not built yet (quizzes, flashcards). */
+export function ComingSoon({ title, text, icon }: { title: string; text: string; icon: ReactNode }) {
+  return (
+    <div className="soon">
+      <span style={{ width: 56, height: 56, borderRadius: 16, background: 'var(--blue-soft)', color: 'var(--blue)', display: 'grid', placeItems: 'center' }}>{icon}</span>
+      <span className="badge">{t("Coming soon")}</span>
+      <h3>{title}</h3>
+      <p>{text}</p>
+    </div>
+  );
+}
+
+let toastTimer: number | undefined;
+let pushToast: ((t: string) => void) | null = null;
+export function toast(text: string) {
+  pushToast?.(text);
+}
+export function Toaster() {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    pushToast = (t) => {
+      setText(t);
+      window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => setText(''), 3200);
+    };
+    return () => { pushToast = null; };
+  }, []);
+  return text ? <div className="toast" role="status">{text}</div> : null;
+}
+
+export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [onClose]);
+  return (
+    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+        <h2>{title}</h2>
+        {children}
+      </div>
+    </div>
+  );
+}

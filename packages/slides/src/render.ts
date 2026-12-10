@@ -129,6 +129,8 @@ function body(slide: Slide, ctx: Ctx): string {
 /** The footer's name tag: Noetix by default, the deck's own text when set, nothing when emptied. */
 function brandHtml(deck: Deck, ctx: Ctx): string {
   const brand = deck.labels.brand;
+  const logo = deck.labels.logo;
+  if (logo) return `<span class="brand"><img class="nx-brand-logo" src="${esc(logo)}" alt="">${brand?.trim() ? t(brand, ctx) : ''}</span>`;
   // The default tag is a link to Noetix: it stays clickable in the web, the PDF and the PowerPoint.
   if (brand === undefined) return `<a class="brand" href="${BRAND_URL}" target="_blank" rel="noopener noreferrer">${LOGO}Noetix</a>`;
   return brand.trim() ? `<span class="brand">${t(brand, ctx)}</span>` : '';
@@ -147,12 +149,15 @@ export function slideHtml(deck: Deck, index: number, options: RenderOptions = {}
   return `<section class="nx-slide l-${slide.layout}${options.animate ? ' anim' : ''}" data-slide="${esc(slide.id)}" style="--p:${(progress * 100).toFixed(3)}%;--pp:${progress.toFixed(4)}">
     <div class="nx-bg"></div><div class="nx-progress"></div>
     ${body(slide, ctx)}
+    ${deck.labels.logo && (slide.layout === 'cover' || slide.layout === 'closing') ? `<div class="nx-logo"><img src="${esc(deck.labels.logo)}" alt=""></div>` : ''}
     <footer class="nx-foot">${brandHtml(deck, ctx)}<span class="src">${t(deck.source, ctx)}</span>${ITEM_CHIPS.has(slide.layout) ? '' : chip(slide.src, ctx)}<span class="num">${pad(index + 1)} / ${pad(total)}</span></footer>
   </section>`;
 }
 
 /** The `.nx-deck` root that carries the theme, direction and language. */
 export function deckOpen(deck: Deck, theme: ThemeId = deck.theme, style = ''): string {
+  // The person's brand color takes the place of the theme's accent.
+  if (deck.labels.accent && /^#[0-9a-fA-F]{6}$/.test(deck.labels.accent)) style = `--accent:${deck.labels.accent};${style}`;
   return `<div class="nx-deck t-${theme}" dir="${deck.dir}" lang="${esc(deck.language)}"${style ? ` style="${style}"` : ''}>`;
 }
 

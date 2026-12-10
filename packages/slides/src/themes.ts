@@ -32,6 +32,9 @@ const BASE = `
 .nx-foot .brand{display:inline-flex;align-items:center;gap:9px;font:700 17px var(--display);color:var(--ink)}
 .nx-foot a.brand{text-decoration:none;cursor:pointer}
 .nx-foot .brand svg{width:24px;height:24px}
+.nx-foot .brand img.nx-brand-logo{height:28px;width:auto;max-width:130px;object-fit:contain;border-radius:4px}
+.nx-logo{position:absolute!important;top:56px;inset-inline-end:100px;z-index:3;display:flex;align-items:center;justify-content:center;padding:12px 16px;border-radius:16px;background:#fff;box-shadow:0 10px 30px -12px rgba(0,0,0,.35)}
+.nx-logo img{display:block;max-height:76px;max-width:240px;width:auto;height:auto;object-fit:contain}
 .nx-foot .src{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nx-foot .num{font:600 15px var(--mono);letter-spacing:.04em;direction:ltr;unicode-bidi:isolate}
 .nx-at{display:inline-flex;align-items:center;gap:8px;padding:7px 14px 7px 12px;border-radius:999px;background:var(--chip-bg);color:var(--chip-ink);border:var(--chip-border);font:600 16px var(--mono);direction:ltr;unicode-bidi:isolate;white-space:nowrap;text-decoration:none}

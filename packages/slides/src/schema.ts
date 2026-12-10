@@ -65,9 +65,18 @@ export type Slide =
   | CoverSlide | SectionSlide | BulletsSlide | StatSlide | QuoteSlide
   | CardsSlide | CodeSlide | CompareSlide | TimelineSlide | ClosingSlide;
 
-/** `brand` is the footer's name tag: absent shows "Noetix" with its logo, "" hides it, other text replaces it. */
-export type DeckLabels = { part: string; vs: string; brand?: string };
+/**
+ * `brand` is the footer's name tag: absent shows "Noetix" with its logo, "" hides it, other text replaces it.
+ * `logo` is the person's own logo (a base64 image data URL), shown on the cover, the closing slide and the
+ * footer. `accent` (#rrggbb) replaces the theme's accent color, so the deck carries their identity.
+ */
+export type DeckLabels = { part: string; vs: string; brand?: string; logo?: string; accent?: string };
 export const BRAND_MAX = 40;
+/** Longest logo data URL a deck keeps (about 150 KB of image). */
+export const LOGO_MAX = 200_000;
+const LOGO_PATTERN = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+export const isLogoData = (value: unknown): value is string => typeof value === 'string' && value.length <= LOGO_MAX && LOGO_PATTERN.test(value);
+export const isAccent = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
 
 export type Deck = {
   v: number;

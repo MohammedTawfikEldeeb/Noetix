@@ -1,6 +1,8 @@
 import {
   COUNTS,
   DEFAULT_THEME,
+  isAccent,
+  isLogoData,
   SCHEMA_VERSION,
   directionFor,
   isIcon,
@@ -128,6 +130,8 @@ export function normalizeDeck(raw: unknown): Deck {
       vs: str(labels.vs) || 'vs',
       // Absent means the default "Noetix" tag; an empty string means the user removed it.
       ...(typeof labels.brand === 'string' ? { brand: labels.brand.trim().slice(0, 40) } : {}),
+      ...(isLogoData(labels.logo) ? { logo: labels.logo } : {}),
+      ...(isAccent(labels.accent) ? { accent: labels.accent.toLowerCase() } : {}),
     },
     slides,
   };

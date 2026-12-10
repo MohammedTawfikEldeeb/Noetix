@@ -27,6 +27,17 @@
       "port": 5173
     },
     {
+      "name": "web-v2",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "apps/web-v2",
+        "run",
+        "dev"
+      ],
+      "port": 5174
+    },
+    {
       "name": "web-dist",
       "runtimeExecutable": "npx",
       "runtimeArgs": [
