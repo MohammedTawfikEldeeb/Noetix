@@ -903,7 +903,17 @@ const dictionary: Record<string, string> = {
   "Back to Noetix": "Noetix로 돌아가기",
   "Checking your Notion connection…": "Notion 연결 상태를 확인하는 중…",
   "Continuing to Notion to connect your workspace…": "워크스페이스를 연결하러 Notion으로 이동하는 중…",
-  "Could not connect to the extension.": "확장 프로그램에 연결하지 못했어요."
+  "Could not connect to the extension.": "확장 프로그램에 연결하지 못했어요.",
+  "Still writing your quiz…": "퀴즈를 아직 작성하고 있어요…",
+  "Still writing your flashcards…": "플래시카드를 아직 작성하고 있어요…",
+  "Still writing your slides…": "슬라이드를 아직 작성하고 있어요…",
+  "Could not check": "확인할 수 없어요",
+  "Could not stop it": "중지할 수 없어요",
+  "No extension ID is configured.": "확장 프로그램 ID가 설정되지 않았어요.",
+  "The Noetix extension did not answer.": "Noetix 확장 프로그램이 응답하지 않았어요.",
+  "The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID and rebuild the site.": "확장 프로그램 ID가 설정되지 않았어요. VITE_CHROME_EXTENSION_ID를 설정하고 사이트를 다시 빌드하세요.",
+  "This page cannot reach the Noetix extension.": "이 페이지에서 Noetix 확장 프로그램에 연결할 수 없어요.",
+  "This page cannot reach the Noetix extension. Install it in Chrome, Edge or Firefox, then reload this page.": "이 페이지에서 Noetix 확장 프로그램에 연결할 수 없어요. Chrome, Edge 또는 Firefox에 설치한 뒤 페이지를 새로고침하세요."
 };
 
 export default dictionary;

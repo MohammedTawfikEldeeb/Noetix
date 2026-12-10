@@ -903,7 +903,17 @@ const dictionary: Record<string, string> = {
   "Back to Noetix": "Noetix に戻る",
   "Checking your Notion connection…": "Notion との接続を確認しています…",
   "Continuing to Notion to connect your workspace…": "ワークスペースを接続するため Notion に移動しています…",
-  "Could not connect to the extension.": "拡張機能に接続できませんでした。"
+  "Could not connect to the extension.": "拡張機能に接続できませんでした。",
+  "Still writing your quiz…": "クイズを作成中です…",
+  "Still writing your flashcards…": "フラッシュカードを作成中です…",
+  "Still writing your slides…": "スライドを作成中です…",
+  "Could not check": "確認できませんでした",
+  "Could not stop it": "停止できませんでした",
+  "No extension ID is configured.": "拡張機能IDが設定されていません。",
+  "The Noetix extension did not answer.": "Noetix拡張機能が応答しませんでした。",
+  "The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID and rebuild the site.": "拡張機能IDが設定されていません。VITE_CHROME_EXTENSION_IDを設定してサイトを再ビルドしてください。",
+  "This page cannot reach the Noetix extension.": "このページからNoetix拡張機能に接続できません。",
+  "This page cannot reach the Noetix extension. Install it in Chrome, Edge or Firefox, then reload this page.": "このページからNoetix拡張機能に接続できません。Chrome、Edge、Firefoxにインストールしてから、このページを再読み込みしてください。"
 };
 
 export default dictionary;

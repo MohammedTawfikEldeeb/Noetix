@@ -9,7 +9,7 @@ import { ErrorNote, SourcePicker, type SourceKind } from '../components/ui';
 import { DeckList } from '../components/DeckList';
 import { serverStage } from '../components/GenProgress';
 import {
-  getPreferences, listLibrary, saveDeck, savePdf, saveText, streamDeck, youtubeId,
+  findRunningJob, getPreferences, listLibrary, saveDeck, savePdf, saveText, streamDeck, youtubeId,
   type LibraryItem, type OutputLanguage, type SavedDeck, listAllDecks } from '../lib/api';
 import { LANGUAGES } from '../lib/languages';
 import { extractWebPdf } from '../lib/pdf-extract';
@@ -40,6 +40,7 @@ export function SlidesPage() {
   const [language, setLanguage] = useState<OutputLanguage>('auto');
   const [stage, setStage] = useState('');
   const [made, setMade] = useState(0);
+  const [total, setTotal] = useState<number | null>(null);
   const [error, setError] = useState<unknown>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const fanRef = useRef<HTMLDivElement>(null);
@@ -47,6 +48,24 @@ export function SlidesPage() {
   useEffect(() => {
     getPreferences().then((p) => { setLength(p.slide_length); setLanguage(p.language); }).catch(() => undefined);
     listLibrary({ limit: 8 }).then((r) => setLibrary(r.items)).catch(() => undefined);
+    // Slides still being made (the page was reloaded or left): follow them again and open them when ready.
+    let live = true;
+    void findRunningJob(null, 'deck').then(async (id) => {
+      if (!id || !live) return;
+      setStage(t('Still writing your slides…'));
+      try {
+        const saved = await streamDeck({}, {
+          onJob: (_id, n) => { if (n) setTotal(n); },
+          onStage: (m) => setStage(serverStage(m)),
+          onSlide: (i) => { setMade(i + 1); setStage(t('Writing slide {n}…', { n: i + 1 })); },
+        }, undefined, id);
+        if (live) navigate(`/slides/${saved.id}?step=theme`);
+      } catch {
+        if (live) setStage('');
+      }
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const pickedItem = useMemo(() => library.find((i) => i.id === picked) ?? null, [library, picked]);
@@ -79,7 +98,7 @@ export function SlidesPage() {
       setStage(t('Planning your slides…'));
       let saved: SavedDeck = await streamDeck(
         { contentId, youtubeUrl, length, language, theme: null, instructions },
-        { onStage: (m) => setStage(serverStage(m)), onSlide: (i) => { setMade(i + 1); setStage(t('Writing slide {n}…', { n: i + 1 })); } },
+        { onJob: (_id, n) => { if (n) setTotal(n); }, onStage: (m) => setStage(serverStage(m)), onSlide: (i) => { setMade(i + 1); setStage(t('Writing slide {n}…', { n: i + 1 })); } },
       );
       if (kit.name.trim() || kit.org.trim() || kit.logo || kit.accent) {
         setStage(t('Adding your logo and details…'));
@@ -176,7 +195,7 @@ export function SlidesPage() {
               {busy ? <span className="spinner" /> : null}{t('Create slides')}<CostTag action="slides" chars={text.trim().length >= 200 ? text.length : undefined} /><IconArrowRight size={18} />
             </button>
           </div>
-          {busy && <SlideProgress stage={stage} made={made} total={LENGTH_SLIDES[length]} />}
+          {busy && <SlideProgress stage={stage} made={made} total={total ?? LENGTH_SLIDES[length]} />}
           <ErrorNote error={error} />
         </section>
         <YourDecks />

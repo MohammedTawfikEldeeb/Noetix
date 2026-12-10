@@ -903,7 +903,17 @@ const dictionary: Record<string, string> = {
   "Back to Noetix": "Voltar ao Noetix",
   "Checking your Notion connection…": "Verificando sua conexão com o Notion…",
   "Continuing to Notion to connect your workspace…": "Continuando para o Notion para conectar seu workspace…",
-  "Could not connect to the extension.": "Não foi possível conectar à extensão."
+  "Could not connect to the extension.": "Não foi possível conectar à extensão.",
+  "Still writing your quiz…": "Ainda escrevendo seu quiz…",
+  "Still writing your flashcards…": "Ainda escrevendo seus flashcards…",
+  "Still writing your slides…": "Ainda escrevendo seus slides…",
+  "Could not check": "Não foi possível verificar",
+  "Could not stop it": "Não foi possível parar",
+  "No extension ID is configured.": "Nenhum ID de extensão configurado.",
+  "The Noetix extension did not answer.": "A extensão Noetix não respondeu.",
+  "The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID and rebuild the site.": "O ID da extensão não está configurado. Defina VITE_CHROME_EXTENSION_ID e recompile o site.",
+  "This page cannot reach the Noetix extension.": "Esta página não consegue acessar a extensão Noetix.",
+  "This page cannot reach the Noetix extension. Install it in Chrome, Edge or Firefox, then reload this page.": "Esta página não consegue acessar a extensão Noetix. Instale-a no Chrome, Edge ou Firefox e recarregue a página."
 };
 
 export default dictionary;

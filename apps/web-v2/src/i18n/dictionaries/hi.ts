@@ -903,7 +903,17 @@ const dictionary: Record<string, string> = {
   "Back to Noetix": "Noetix पर वापस जाएँ",
   "Checking your Notion connection…": "आपका Notion कनेक्शन जाँचा जा रहा है…",
   "Continuing to Notion to connect your workspace…": "अपना वर्कस्पेस कनेक्ट करने के लिए Notion पर जा रहे हैं…",
-  "Could not connect to the extension.": "एक्सटेंशन से कनेक्ट नहीं हो सका।"
+  "Could not connect to the extension.": "एक्सटेंशन से कनेक्ट नहीं हो सका।",
+  "Still writing your quiz…": "आपका क्विज़ अभी लिखा जा रहा है…",
+  "Still writing your flashcards…": "आपके फ़्लैशकार्ड अभी लिखे जा रहे हैं…",
+  "Still writing your slides…": "आपकी स्लाइड्स अभी लिखी जा रही हैं…",
+  "Could not check": "जांच नहीं हो सकी",
+  "Could not stop it": "रोका नहीं जा सका",
+  "No extension ID is configured.": "कोई एक्सटेंशन ID सेट नहीं है।",
+  "The Noetix extension did not answer.": "Noetix एक्सटेंशन ने जवाब नहीं दिया।",
+  "The extension ID is not configured. Set VITE_CHROME_EXTENSION_ID and rebuild the site.": "एक्सटेंशन ID सेट नहीं है। VITE_CHROME_EXTENSION_ID सेट करें और साइट दोबारा बिल्ड करें।",
+  "This page cannot reach the Noetix extension.": "यह पेज Noetix एक्सटेंशन तक नहीं पहुंच पा रहा।",
+  "This page cannot reach the Noetix extension. Install it in Chrome, Edge or Firefox, then reload this page.": "यह पेज Noetix एक्सटेंशन तक नहीं पहुंच पा रहा। इसे Chrome, Edge या Firefox में इंस्टॉल करें, फिर पेज रीलोड करें।"
 };
 
 export default dictionary;
