@@ -12,10 +12,8 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.responses import StreamingResponse
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.background import BackgroundTask
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
 from app.db.models import ContentItem, Flashcard, FlashcardDeck, UserPreference
@@ -50,6 +48,7 @@ from app.services.decks import SourceInfo, direction_for
 from app.services.flashcards import flashcard_messages, max_tokens_for, normalize_card, normalize_meta, preview, review
 from app.services.language import OUTPUT_LANGUAGES
 from app.services.llm.base import LLMProviderError
+from app.services.study_jobs import job_response, start_job
 from app.utils.sse import sse_event
 
 router = APIRouter(prefix="/flashcards", tags=["flashcards"])
@@ -210,9 +209,11 @@ async def create_flashcards_stream(request: CreateFlashcardsRequest, user: Authe
         finally:
             await asyncio.shield(llm.release())
 
+    # Runs as its own job: leaving (a refresh, another tab) no longer stops it, and the client
+    # can come back to it (routes/study_jobs). `unstarted` still releases a job that never began.
     unstarted = ReleaseIfUnstarted(llm)
-    return StreamingResponse(unstarted.wrap(events()), media_type="text/event-stream", background=BackgroundTask(unstarted),
-                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+    job = start_job(user_id=user.id, content_id=request.content_id, kind="flashcards", events=unstarted.wrap(events()), on_end=unstarted, total=count)
+    return job_response(job)
 
 
 @router.get("")

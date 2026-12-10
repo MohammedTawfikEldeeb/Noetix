@@ -14,16 +14,16 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.background import BackgroundTask
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
 from app.db.models import ContentItem, SlideDeck, SlideDeckRevision, UserPreference
 from app.db.session import get_user_session
 from app.routes.study_common import NOUNS, PINNED_MODELS, charge_for_source, load_source
 from app.schemas.decks import (
+    LENGTH_SLIDES,
     MAX_DECKS_PER_ITEM,
     MAX_REWRITES_PER_DECK,
     MAX_SLIDES,
@@ -53,6 +53,7 @@ from app.services.decks import (
 )
 from app.services.language import OUTPUT_LANGUAGES
 from app.services.llm.base import LLMProviderError
+from app.services.study_jobs import job_response, start_job
 from app.utils.sse import sse_event
 
 logger = logging.getLogger(__name__)
@@ -279,9 +280,12 @@ async def create_deck_stream(
         finally:
             await asyncio.shield(llm.release())
 
+    # Runs as its own job: leaving (a refresh, another tab) no longer stops it, and the client
+    # can come back to it (routes/study_jobs). `unstarted` still releases a job that never began.
     unstarted = ReleaseIfUnstarted(llm)
-    return StreamingResponse(unstarted.wrap(events()), media_type="text/event-stream", background=BackgroundTask(unstarted),
-                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+    job = start_job(user_id=user.id, content_id=content_id, kind="deck", events=unstarted.wrap(events()), on_end=unstarted,
+                    total=LENGTH_SLIDES.get(length, 10))
+    return job_response(job)
 
 
 @router.get("")

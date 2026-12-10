@@ -160,6 +160,26 @@ def test_a_quiz_needs_an_item_in_my_library(make_user, admin_engine, fake_model)
     assert owner.post("/quizzes/stream", json={"content_id": content_id, "count": 7}).status_code == 422
 
 
+def test_a_quiz_is_a_job_that_can_be_followed_again_and_is_saved_once(make_user, admin_engine, fake_model):
+    """A refresh mid-way no longer loses the quiz: the job runs on, and its events can be followed again."""
+    user, stranger = make_user(), make_user()
+    content_id = _video(admin_engine, user)
+    events = _events(user.post("/quizzes/stream", json={"content_id": content_id, "count": 5}))
+    assert events[0]["type"] == "job" and events[0]["kind"] == "quiz" and events[0]["total"] == 5, events[0]
+    job_id = events[0]["id"]
+
+    # Following it again replays every event, ending with the saved quiz.
+    again = _events(user.get(f"/study-jobs/{job_id}/events"))
+    assert [e["type"] for e in again] == [e["type"] for e in events]
+    assert again[-1]["id"] == events[-1]["id"]
+    # It finished, so nothing is listed as running; it is not anyone else's to follow or stop.
+    assert user.get(f"/study-jobs?content_id={content_id}&kind=quiz").json() == {"items": []}
+    assert stranger.get(f"/study-jobs/{job_id}/events").status_code == 404
+    assert stranger.delete(f"/study-jobs/{job_id}").status_code == 204
+    assert scalar(admin_engine, "select count(*) from quizzes where user_id=:u", u=user.id) == 1
+    assert _used(admin_engine, user, "credits") == 2
+
+
 # ─────────────────────────── flashcards ───────────────────────────
 
 

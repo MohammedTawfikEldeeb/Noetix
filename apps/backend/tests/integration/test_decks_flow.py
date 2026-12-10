@@ -88,7 +88,8 @@ def test_a_deck_streams_slide_by_slide_is_saved_and_remembers_the_style(make_use
     assert response.status_code == 200, response.text
     events = _events(response)
     types = [event["type"] for event in events]
-    assert types[:3] == ["stage", "stage", "meta"] and types[-1] == "deck", events
+    # The first event names the job (it outlives this response; see services/study_jobs).
+    assert types[0] == "job" and types[1:4] == ["stage", "stage", "meta"] and types[-1] == "deck", events
     assert [event["index"] for event in events if event["type"] == "slide"] == [0, 1, 2, 3]
 
     saved = events[-1]
