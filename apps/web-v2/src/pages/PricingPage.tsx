@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { forgetPlan } from '../components/Sidebar';
 import { CreditPacks, creditsText } from '../components/Credits';
 import { IconBolt, IconCheck, IconGift } from '../components/icons';
-import { ErrorNote, Stage } from '../components/ui';
+import { ErrorNote, Skeleton } from '../components/ui';
 import { getBillingMe, getPricing, startCheckout, type BillingMe, type CreditPricing, type PlanCard } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { forgetCatalog, useCredits } from '../lib/credits';
@@ -115,7 +115,7 @@ export function PricingPage() {
         )}
 
         <ErrorNote error={error} />
-        {plans.length === 0 && !error && <Stage text={t('Loading the plans…')} />}
+        {plans.length === 0 && !error && <Skeleton shape="cards" count={4} label={t('Loading the plans…')} />}
 
         <div className="plan-grid">
           {plans.map((p) => {

@@ -1,10 +1,11 @@
 import { t } from '../i18n';
-import { useMemo, useState, type ReactNode } from 'react';
-import { exportToNotion, getNotion, trackObsidianExport, type ExportScope, type ItemDetail, type Note, type Highlight, type Segment } from '../lib/api';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { connectNotion, exportToNotion, getNotion, trackObsidianExport, type ExportScope, type ItemDetail, type Note, type Highlight, type Segment } from '../lib/api';
 import { availableKinds, buildExportPlan, defaultExportName, hasContent, KIND_TITLE, type ExportData } from '../lib/export/export-plan';
 import type { ExportDestination, ExportKind } from '../lib/export/markdown-export';
 import { IconCheck, IconDownload, IconExternal, IconHighlight, IconPen, IconSummary, IconText } from './icons';
 import { ErrorNote, Modal, toast } from './ui';
+import { apiBase } from '../lib/supabase';
 
 /** Brand-colored marks for each destination. Notion and Obsidian are simplified marks of their apps. */
 const MARKS: Record<ExportDestination, ReactNode> = {
@@ -59,7 +60,15 @@ export function ExportDialog(p: { item: ItemDetail; title: string; summary: stri
   const [dest, setDest] = useState<ExportDestination>('pdf');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [done, setDone] = useState<{ text: string; url?: string } | null>(null);
+  const [notionLinked, setNotionLinked] = useState<boolean | null>(null);
+  const [linking, setLinking] = useState(false);
+  const stopLinking = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (dest !== 'notion' || notionLinked !== null) return;
+    getNotion().then((n) => setNotionLinked(n.connected)).catch(() => setNotionLinked(false));
+  }, [dest, notionLinked]);
+  useEffect(() => () => stopLinking.current?.(), []);
+  const [done, setDone] = useState<{ dest: 'notion' | 'obsidian'; name: string; url?: string } | null>(null);
   const count: Record<ExportKind, string> = {
     summary: p.summary.trim() ? t('Ready') : t('Not written yet'),
     transcript: data.transcript.length ? t('{n} lines', { n: data.transcript.length }) : t('None'),
@@ -85,16 +94,14 @@ export function ExportDialog(p: { item: ItemDetail; title: string; summary: stri
         toast(plan.documents.length > 1 ? t('Saved {n} Markdown files to your Downloads.', { n: plan.documents.length }) : t('Saved 1 Markdown file to your Downloads.'));
         p.onClose();
       } else if (dest === 'notion') {
-        const notion = await getNotion();
-        if (!notion.connected) throw new Error(t('Connect Notion first, in Preferences → Connections.'));
         const r = await exportToNotion({ contentId: p.item.id, name: plan.name, scope, documents: plan.documents.map((d) => ({ kind: d.kind, markdown: d.content })) });
-        setDone({ text: t('Exported to Notion.'), url: r.page_url });
+        setDone({ dest: 'notion', name: plan.name, url: r.page_url });
       } else {
         const doc = plan.documents[0]!;
         await trackObsidianExport(p.item.id, scope);
         await navigator.clipboard.writeText(doc.content);
         window.location.href = `obsidian://new?file=${encodeURIComponent(doc.path)}&clipboard=true&overwrite=true&paneType=tab`;
-        setDone({ text: t('Opening Obsidian. Nothing opened? Your note is copied: paste it anywhere.') });
+        setDone({ dest: 'obsidian', name: plan.name });
       }
     } catch (cause) {
       setError(cause);
@@ -103,14 +110,65 @@ export function ExportDialog(p: { item: ItemDetail; title: string; summary: stri
     }
   };
 
+  /**
+   * Connects Notion without leaving the page: Notion's consent screen opens in a small window,
+   * and as soon as it reports back (or the connection shows up) the export goes out.
+   */
+  const linkThenSend = async () => {
+    setError(null);
+    // Open the window inside the click, so the browser does not block it; the address follows.
+    const popup = window.open('', 'noetix-notion', 'popup,width=560,height=720');
+    setLinking(true);
+    try {
+      const { authorize_url } = await connectNotion();
+      if (!authorize_url) throw new Error(t('Could not start the Notion connection'));
+      if (!popup) { window.location.assign(authorize_url); return; }
+      popup.location.href = authorize_url;
+    } catch (e) {
+      popup?.close();
+      setLinking(false);
+      setError(e);
+      return;
+    }
+    let finished = false;
+    const finish = (connected: boolean) => {
+      if (finished) return;
+      finished = true;
+      stopLinking.current?.();
+      setLinking(false);
+      if (connected) { setNotionLinked(true); void run(); }
+    };
+    const apiOrigin = new URL(apiBase()).origin;
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin === apiOrigin && (e.data as { type?: string } | null)?.type === 'NOETIX_NOTION_CONNECTED') finish(true);
+    };
+    window.addEventListener('message', onMessage);
+    const poll = window.setInterval(() => {
+      getNotion().then((n) => { if (n.connected) finish(true); }).catch(() => undefined);
+      if (popup?.closed) window.setTimeout(() => getNotion().then((n) => finish(n.connected)).catch(() => finish(false)), 800);
+    }, 1500);
+    stopLinking.current = () => { window.removeEventListener('message', onMessage); window.clearInterval(poll); stopLinking.current = null; };
+  };
+  const needsLink = dest === 'notion' && notionLinked === false;
+
   return (
     <Modal title={t("Export")} onClose={p.onClose}>
       {done ? (
-        <div className="stack" style={{ gap: 14 }}>
-          <p className="row" style={{ gap: 8 }}><IconCheck size={18} style={{ color: 'var(--green, #16a34a)' }} />{done.text}</p>
-          <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+        <div className="export-done">
+          <div className={`export-done-mark ${done.dest}`}>
+            <span className="export-done-app">{MARKS[done.dest]}</span>
+            <span className="export-done-check"><IconCheck size={14} /></span>
+          </div>
+          <h3>{done.dest === 'notion' ? t('Sent to Notion') : t('Opening Obsidian')}</h3>
+          <p>{done.dest === 'notion' ? t('It’s now a page in your Notion workspace.') : t('Nothing opened? Your note is copied: paste it anywhere.')}</p>
+          <div className="export-done-file" dir="auto">
+            <span className="export-done-file-icon">{MARKS[done.dest]}</span>
+            <span className="export-done-file-text"><b>{done.name}</b><small>{done.dest === 'notion' ? t('Notion page') : t('Obsidian note')}</small></span>
+            {done.url && <a href={done.url} target="_blank" rel="noreferrer" className="icon-btn" aria-label={t('Open in Notion')} title={t('Open in Notion')}><IconExternal size={15} /></a>}
+          </div>
+          <div className="export-done-actions">
             {done.url && <a className="btn primary" href={done.url} target="_blank" rel="noreferrer"><IconExternal size={15} />{t("Open in Notion")}</a>}
-            <button className="btn" onClick={p.onClose}>{t("Close")}</button>
+            <button className="btn" onClick={p.onClose}>{t("Done")}</button>
           </div>
         </div>
       ) : (
@@ -147,8 +205,15 @@ export function ExportDialog(p: { item: ItemDetail; title: string; summary: stri
           <ErrorNote error={error} />
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <button className="btn" onClick={p.onClose}>{t("Cancel")}</button>
+            {needsLink ? (
+              <button className="btn primary" onClick={() => void linkThenSend()} disabled={linking || busy || empty}>
+                {linking || busy ? <span className="spinner" /> : MARKS.notion}{linking ? t('Waiting for Notion…') : t('Connect Notion and send')}
+              </button>
+            ) : (
             <button className="btn primary" onClick={() => void run()} disabled={busy || empty}>{busy ? <span className="spinner" /> : <IconDownload size={16} />}{dest === 'notion' ? t('Send to Notion') : dest === 'obsidian' ? t('Open in Obsidian') : t('Download {format}', { format: DESTINATIONS.find((d) => d.id === dest)!.label })}</button>
+            )}
           </div>
+          {needsLink && <p className="export-link-note">{linking ? t('Allow access in the Notion window. The export starts as soon as you are connected.') : t('Notion opens in a small window to ask for access, then the export goes out. You only do this once.')}</p>}
         </div>
       )}
     </Modal>

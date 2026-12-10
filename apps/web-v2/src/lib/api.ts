@@ -1,6 +1,6 @@
 import { t } from '../i18n';
 import { normalizeDeck, normalizeSlide, type Deck, type DeckLength, type Slide, type ThemeId } from '@noetix/slides';
-import { apiBase } from './supabase';
+import { apiBase, supabase } from './supabase';
 
 /* ------------------------------------------------------------------ errors */
 
@@ -50,7 +50,9 @@ async function parseError(response: Response, fallback: string): Promise<ApiErro
 
 /* ------------------------------------------------------------------ transport */
 
-let tokenGetter: () => Promise<string | null> = async () => null;
+/** Reads the signed-in person's token straight from Supabase, so no call ever depends on another
+ * module having registered first (a hot reload in development used to leave this empty). */
+let tokenGetter: () => Promise<string | null> = async () => (await supabase.auth.getSession()).data.session?.access_token ?? null;
 /** The auth provider registers how to read the current access token. */
 export function setTokenGetter(getter: () => Promise<string | null>) {
   tokenGetter = getter;

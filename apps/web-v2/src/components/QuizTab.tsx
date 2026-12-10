@@ -8,7 +8,7 @@ import {
 } from '../lib/api';
 import { GenProgress, serverStage } from './GenProgress';
 import { IconArrowRight, IconCheck, IconPlay, IconQuiz, IconTrash, IconX } from './icons';
-import { ErrorNote, Stage } from './ui';
+import { ErrorNote, Skeleton } from './ui';
 
 type Count = 5 | 10 | 15;
 type View =
@@ -96,7 +96,7 @@ export function QuizTab({ item, sourceWord, onSeek }: { item: ItemDetail | null;
     } catch (e) { setError(e); }
   };
 
-  if (!item || (quizzes === null && !error)) return <div className="panel-body"><Stage text={t('Loading…')} /></div>;
+  if (!item || (quizzes === null && !error)) return <div className="panel-body"><Skeleton shape="rows" count={3} /></div>;
 
   if (view.kind === 'making') {
     return (

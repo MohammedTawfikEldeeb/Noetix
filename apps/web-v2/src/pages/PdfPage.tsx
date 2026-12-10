@@ -1,6 +1,6 @@
+import { SummaryStart } from '../components/SummaryStart';
 import { EXTENSION_LIVE } from '../lib/supabase';
 import { t } from '../i18n';
-import { CostNote } from '../components/Credits';
 import { itemChars } from '../lib/credits';
 import * as pdfjs from 'pdfjs-dist';
 import '../styles/pdf-text-layer.css';
@@ -11,7 +11,7 @@ import { RecentItems } from '../components/RecentItems';
 import { SelectionMenu, type HighlightColor } from '../components/SelectionMenu';
 import { IconCheck, IconCloud, IconStar, IconCards, IconChat, IconDownload, IconHighlight, IconPen, IconQuiz, IconRefresh, IconExpand, IconSlides, IconSummary, IconUpload, IconX, PdfMark } from '../components/icons';
 import { Markdown } from '../components/Markdown';
-import { ErrorNote, Modal, Stage, toast } from '../components/ui';
+import { ErrorNote, Modal, Skeleton, Stage, toast } from '../components/ui';
 import {
   ApiError, createHighlight, downloadPdfFile, draftPassageNote, getBillingMe, getItem, uploadPdfFile, type BillingMe, getPreferences, savePdf, streamPassage, streamPdfSummary,
   type Highlight, type ItemDetail, type Note,
@@ -381,16 +381,18 @@ function PdfWorkspace({ pdfId }: { pdfId: string }) {
               <button className="icon-btn sm" aria-label={t("Write the summary again")} title={t("Write it again")} onClick={() => void summarize(true)}><IconRefresh size={15} /></button>
             </div>
           )}
-          summaryEmpty={!item ? <Stage text="Loading…" /> : (
-            <div className="empty">
-              <h3>{t("Summarize this PDF")}</h3>
-              <p>{t("The main ideas, chapter by chapter, with page numbers.")}</p>
-              <div className="chips" style={{ justifyContent: 'center' }}>
-                <button className="chip" disabled={!item} onClick={() => void summarize(false, 'quick')}>{t("Quick")}</button>
-                <button className="chip on" disabled={!item} onClick={() => void summarize(false, 'detailed')}>{t("Detailed")}</button>
-              </div>
-              <CostNote action="summary" chars={itemChars(item)} />
-            </div>
+          summaryEmpty={!item ? <Skeleton shape="text" count={4} /> : (
+            <SummaryStart
+              title={t("Summarize this PDF")}
+              text={t("The main ideas, chapter by chapter, with page numbers.")}
+              styles={[
+                { id: 'quick' as const, label: t('Quick'), hint: t('The main ideas in brief') },
+                { id: 'detailed' as const, label: t('Detailed'), hint: t('Chapter by chapter, with page numbers') },
+              ]}
+              initial="detailed"
+              chars={itemChars(item)}
+              onStart={(style) => void summarize(false, style)}
+            />
           )}
         />
       </div>

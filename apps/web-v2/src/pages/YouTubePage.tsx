@@ -1,5 +1,5 @@
+import { SummaryStart } from '../components/SummaryStart';
 import { t } from '../i18n';
-import { CostNote } from '../components/Credits';
 import { itemChars } from '../lib/credits';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { StudyPanel, type AskRequest, type NoteDraft, type PanelTab, type SummaryState } from '../components/StudyPanel';
@@ -7,7 +7,7 @@ import { ExportDialog } from '../components/ExportDialog';
 import { RecentItems } from '../components/RecentItems';
 import { PAINT, SelectionMenu, type HighlightColor } from '../components/SelectionMenu';
 import { IconArrowRight, IconCards, IconChat, IconDownload, IconHighlight, IconPen, IconQuiz, IconRefresh, IconSlides, IconSummary, YtMark } from '../components/icons';
-import { ErrorNote, Stage, toast } from '../components/ui';
+import { ErrorNote, Skeleton, toast } from '../components/ui';
 import {
   ApiError, createHighlight, createNote, draftVideoNote, formatSeconds, getItem, getPreferences, loadTranscript, streamVideoSummary, youtubeId,
   type Highlight, type ItemDetail, type Note, type Preferences, type Segment,
@@ -263,7 +263,7 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
               </div>
             </div>
             <div className="tx-body" ref={txBody}>
-              {txState === 'loading' && <div style={{ padding: 12 }}><Stage text="Loading the transcript…" /></div>}
+              {txState === 'loading' && <div style={{ padding: 12 }}><Skeleton shape="rows" count={7} label={t('Loading the transcript…')} /></div>}
               {txState === 'error' && <div style={{ padding: 12 }}><ErrorNote error={txError instanceof ApiError || txError instanceof Error ? txError : new Error(t('Could not load the transcript.'))} /></div>}
               {txState === 'ready' && filtered.length === 0 && <div className="empty"><p>{query ? t('Nothing matches that search.') : t('This video has no transcript.')}</p></div>}
               {filtered.map(({ s, i }) => (
@@ -305,15 +305,19 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
               <button className="icon-btn sm" title={t("Write it again")} aria-label={t("Write the summary again")} onClick={() => void summarize(true)}><IconRefresh size={15} /></button>
             </div>
           )}
-          summaryEmpty={!item ? <Stage text="Loading…" /> : (
-            <div className="empty">
-              <h3>{t("Summarize this video")}</h3>
-              <p>{t("Key points with timestamps you can click to jump in the video.")}</p>
-              <div className="chips" style={{ justifyContent: 'center' }}>
-                {types.map((t) => <button key={t.id} className={`chip${(prefs?.video_summary_type ?? 'detailed') === t.id ? ' on' : ''}`} onClick={() => void summarize(false, t.id)}>{t.label}</button>)}
-              </div>
-              <CostNote action="summary" chars={itemChars(item)} />
-            </div>
+          summaryEmpty={!item ? <Skeleton shape="text" count={4} /> : (
+            <SummaryStart
+              title={t("Summarize this video")}
+              text={t("Key points with timestamps you can click to jump in the video.")}
+              styles={[
+                { id: 'quick', label: t('Quick'), hint: t('A short overview in a few points') },
+                { id: 'detailed', label: t('Detailed'), hint: t('Every key point, with timestamps') },
+                { id: 'transcript', label: t('By section'), hint: t('Section by section, in the video’s order') },
+              ]}
+              initial={prefs?.video_summary_type ?? 'detailed'}
+              chars={itemChars(item)}
+              onStart={(style) => void summarize(false, style)}
+            />
           )}
         />
       </div>

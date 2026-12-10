@@ -4,7 +4,7 @@ import { ApiError } from '../lib/api';
 import { buyCredits, creditHistory, useActionCost, useCredits, useWelcomeOffer, type CreditAction, type CreditEvent, type CreditPack } from '../lib/credits';
 import { Link } from '../lib/router';
 import { IconBolt, IconGift, IconStar, IconX } from './icons';
-import { ErrorNote } from './ui';
+import { ErrorNote, Skeleton } from './ui';
 
 export const creditsText = (n: number) => (n === 1 ? t('1 credit') : t('{n} credits', { n: formatNumber(n) }));
 
@@ -164,7 +164,7 @@ export function CreditHistory() {
     .catch(setError);
   useEffect(() => { void load(); }, []);
   if (error) return <ErrorNote error={error instanceof ApiError ? error : t('Could not load your credit history')} />;
-  if (!items) return <p className="muted" style={{ margin: 0 }}>{t('Loading…')}</p>;
+  if (!items) return <Skeleton shape="rows" count={3} />;
   if (items.length === 0) return <p className="muted" style={{ margin: 0 }}>{t('Nothing spent yet.')}</p>;
   return (
     <div className="credit-history">

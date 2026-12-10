@@ -8,7 +8,7 @@ import { Markdown } from './Markdown';
 import { ModelBar } from './ModelBar';
 import { PAINT, SWATCH } from './SelectionMenu';
 import { IconArrowRight, IconArrowUp, IconCards, IconChat, IconCheck, IconHighlight, IconPen, IconCopy, IconPlay, IconQuiz, IconSlides, IconStar, IconSummary, IconTrash, IconX } from './icons';
-import { ComingSoon, ErrorNote, Stage } from './ui';
+import { ComingSoon, ErrorNote, Skeleton, Stage } from './ui';
 import { DeckList } from './DeckList';
 import { FlashcardsTab } from './FlashcardsTab';
 import { QuizTab } from './QuizTab';
@@ -117,7 +117,7 @@ export function StudyPanel(p: Props) {
       {p.tab === 'highlights' && <HighlightsTab {...p} />}
       {/* Chat stays mounted while hidden, so switching tabs keeps the conversation. */}
       <div style={{ display: p.tab === 'chat' ? 'contents' : 'none' }}>
-        {p.item ? <ChatTab key={p.item.id} item={p.item} onSeek={p.onSeek} sourceWord={p.sourceWord} ask={p.ask ?? null} visible={p.tab === 'chat'} /> : p.tab === 'chat' && <div className="panel-body"><Stage text="Loading…" /></div>}
+        {p.item ? <ChatTab key={p.item.id} item={p.item} onSeek={p.onSeek} sourceWord={p.sourceWord} ask={p.ask ?? null} visible={p.tab === 'chat'} /> : p.tab === 'chat' && <div className="panel-body"><Skeleton shape="chat" /></div>}
       </div>
       {p.tab === 'slides' && <SlidesTab item={p.item} onMakeSlides={p.onMakeSlides} sourceWord={p.sourceWord} />}
       {p.tab === 'quiz' && <QuizTab item={p.item} sourceWord={p.sourceWord} onSeek={p.onSeek} />}
@@ -561,7 +561,7 @@ function SlidesTab({ item, onMakeSlides, sourceWord }: { item: ItemDetail | null
   return (
     <div className="panel-body slides-tab">
       <ErrorNote error={error} />
-      {decks === null && !error ? <Stage text={t('Loading…')} /> : decks && decks.length > 0 ? (
+      {decks === null && !error ? <Skeleton shape="rows" count={3} /> : decks && decks.length > 0 ? (
         <>
           <div className="slides-tab-head"><b>{decks.length === 1 ? t('1 slide deck') : t('{n} slide decks', { n: decks.length })}</b>{make}</div>
           <DeckList decks={decks} min={200} />

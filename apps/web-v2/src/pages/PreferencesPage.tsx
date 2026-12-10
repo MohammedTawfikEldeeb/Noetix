@@ -53,6 +53,10 @@ export function PreferencesPage() {
     getBillingMe().then(setMe).catch(() => undefined);
     void refreshCredits();
     getNotion().then(setNotion).catch(() => setNotion({ connected: false }));
+    // Back from Notion's consent screen (when it could not open in a small window).
+    const notionBack = new URLSearchParams(window.location.search);
+    if (notionBack.get('notion_connected')) toast(t('Notion is connected. Export any summary or notes to it.'));
+    else if (notionBack.get('notion_error')) toast(t('The Notion connection was cancelled.'));
     // Back from Whop's checkout: the webhook may land a moment after the buyer does.
     const back = new URLSearchParams(window.location.search).get('checkout');
     if (back) {

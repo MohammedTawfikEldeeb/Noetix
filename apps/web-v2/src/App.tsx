@@ -57,7 +57,7 @@ export function App() {
   else if ((m = match('/slides/:deckId', path))) page = <Gate><ThemesPage key={m.deckId} deckId={m.deckId} /></Gate>;
   else if (path === '/preferences') page = <Gate><PreferencesPage /></Gate>;
   // Whop sends buyers back here after paying (backend routes/payments.py).
-  else if (path === '/account/billing') page = <Gate><PreferencesPage /></Gate>;
+  else if (path === '/account/billing' || path === '/account/preferences') page = <Gate><PreferencesPage /></Gate>;
   else page = <NotFound />;
 
   return (

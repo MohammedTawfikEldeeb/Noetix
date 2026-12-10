@@ -1,15 +1,15 @@
 import { CostTag } from './Credits';
 import { itemChars } from '../lib/credits';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { formatDate, t } from '../i18n';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { formatDate, localeInfo, t } from '../i18n';
 import {
-  addCard, deleteCard, deleteFlashSet, getFlashSet, listFlashSets, streamFlashcards, updateCard,
-  type FlashSet, type Flashcard, type ItemDetail,
+  addCard, deleteCard, deleteFlashSet, getFlashSet, listFlashSets, rateCard, streamFlashcards, updateCard,
+  type FlashSet, type Flashcard, type ItemDetail, type Rating,
 } from '../lib/api';
 import { GenProgress, serverStage } from './GenProgress';
 import { IconCards, IconChevronLeft, IconChevronRight, IconPen, IconPlus, IconRefresh, IconTrash, IconX } from './icons';
 import { SourceLink } from './QuizTab';
-import { ErrorNote, Stage } from './ui';
+import { ErrorNote, Skeleton } from './ui';
 
 type Count = 10 | 20 | 30;
 type View =
@@ -72,7 +72,7 @@ export function FlashcardsTab({ item, sourceWord, onSeek }: { item: ItemDetail |
 
   const back = () => { setView({ kind: 'list' }); reload(); };
 
-  if (!item || (sets === null && !error)) return <div className="panel-body"><Stage text={t('Loading…')} /></div>;
+  if (!item || (sets === null && !error)) return <div className="panel-body"><Skeleton shape="rows" count={3} /></div>;
 
   if (view.kind === 'making') {
     return (
@@ -134,21 +134,82 @@ export function FlashcardsTab({ item, sourceWord, onSeek }: { item: ItemDetail |
   );
 }
 
-/** The set as a stack of cards: tap a card to flip it and see the answer, then move to the next one. */
+const RATINGS: { id: Rating; label: string; key: string }[] = [
+  { id: 'again', label: 'Again', key: '1' },
+  { id: 'hard', label: 'Hard', key: '2' },
+  { id: 'good', label: 'Good', key: '3' },
+  { id: 'easy', label: 'Easy', key: '4' },
+];
+
+/** "<1m", "10m", "4d": when the card comes back for a rating, in the app's language. */
+function comesBack(seconds: number): string {
+  const lang = localeInfo().lang;
+  const unit = (value: number, u: 'minute' | 'hour' | 'day' | 'month') =>
+    new Intl.NumberFormat(lang, { style: 'unit', unit: u, unitDisplay: 'narrow', maximumFractionDigits: 0 }).format(value);
+  if (seconds < 60) return `<${unit(1, 'minute')}`;
+  if (seconds < 3600) return unit(Math.round(seconds / 60), 'minute');
+  if (seconds < 86400) return unit(Math.round(seconds / 3600), 'hour');
+  if (seconds < 86400 * 30) return unit(Math.round(seconds / 86400), 'day');
+  return unit(Math.round(seconds / (86400 * 30)), 'month');
+}
+
+type Motion = 'next' | 'prev' | Rating;
+
+/**
+ * The set as a stack of cards: tap (or Space) to flip, rate how well you knew it, and the card
+ * flies off to reveal the next one. Swipe or use the arrows to move without rating.
+ */
 function Deck({ set, onBack, onBrowse, onSeek }: { set: FlashSet; onBack: () => void; onBrowse: () => void; onSeek?: (s: number) => void }) {
+  const [all, setAll] = useState<Flashcard[] | null>(null);
   const [cards, setCards] = useState<Flashcard[] | null>(null);
   const [at, setAt] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [results, setResults] = useState<Record<string, Rating>>({});
+  const [leaving, setLeaving] = useState<Motion | null>(null);
+  const [entering, setEntering] = useState<'next' | 'prev'>('next');
+  const [finished, setFinished] = useState(false);
+  const [drag, setDrag] = useState(0);
   const [error, setError] = useState<unknown>(null);
+  const pointer = useRef<{ x: number; moved: boolean } | null>(null);
+  const rtl = set.dir === 'rtl';
 
-  useEffect(() => { getFlashSet(set.id).then((s) => setCards(s.cards)).catch(setError); }, [set.id]);
+  useEffect(() => {
+    getFlashSet(set.id).then((s) => { setAll(s.cards); setCards(s.cards); }).catch(setError);
+  }, [set.id]);
 
   const total = cards?.length ?? 0;
-  const go = useCallback((step: number) => {
-    if (!total) return;
+  const move = useCallback((motion: Motion, step: number) => {
+    if (!total || leaving) return;
+    setLeaving(motion);
+    window.setTimeout(() => {
+      setFlipped(false);
+      setEntering(step < 0 ? 'prev' : 'next');
+      setLeaving(null);
+      setDrag(0);
+      setAt((i) => {
+        const next = i + step;
+        if (step > 0 && next >= total && motion !== 'next') { setFinished(true); return i; }
+        return (next + total) % total;
+      });
+    }, 260);
+  }, [total, leaving]);
+
+  const rate = useCallback((rating: Rating) => {
+    const card = cards?.[at];
+    if (!card || leaving) return;
+    setResults((r) => ({ ...r, [card.id]: rating }));
+    rateCard(card, rating).catch(setError);
+    move(rating, 1);
+  }, [cards, at, leaving, move]);
+
+  const restart = (only?: Flashcard[]) => {
+    setCards(only ?? all);
+    setResults({});
+    setAt(0);
     setFlipped(false);
-    setAt((i) => (i + step + total) % total);
-  }, [total]);
+    setFinished(false);
+    setEntering('next');
+  };
   const shuffle = () => {
     setCards((list) => {
       const next = [...(list ?? [])];
@@ -157,53 +218,118 @@ function Deck({ set, onBack, onBrowse, onSeek }: { set: FlashSet; onBack: () => 
     });
     setAt(0);
     setFlipped(false);
+    setEntering('next');
   };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const rtl = document.documentElement.dir === 'rtl';
+      if (finished || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const pageRtl = document.documentElement.dir === 'rtl';
       if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setFlipped((f) => !f); }
-      else if (e.key === 'ArrowRight') go(rtl ? -1 : 1);
-      else if (e.key === 'ArrowLeft') go(rtl ? 1 : -1);
+      else if (e.key === 'ArrowRight') move(pageRtl ? 'prev' : 'next', pageRtl ? -1 : 1);
+      else if (e.key === 'ArrowLeft') move(pageRtl ? 'next' : 'prev', pageRtl ? 1 : -1);
+      else if (flipped) { const r = RATINGS.find((x) => x.key === e.key); if (r) rate(r.id); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go]);
+  }, [move, rate, flipped, finished]);
 
+  const onDown = (e: React.PointerEvent) => { pointer.current = { x: e.clientX, moved: false }; };
+  const onMove = (e: React.PointerEvent) => {
+    if (!pointer.current) return;
+    const dx = e.clientX - pointer.current.x;
+    if (Math.abs(dx) > 6) pointer.current.moved = true;
+    if (pointer.current.moved) setDrag(dx);
+  };
+  const onUp = () => {
+    const p = pointer.current;
+    pointer.current = null;
+    if (!p) return;
+    if (!p.moved) { setFlipped((f) => !f); return; }
+    const forward = rtl ? drag > 0 : drag < 0;
+    if (Math.abs(drag) > 90) move(forward ? 'next' : 'prev', forward ? 1 : -1);
+    else setDrag(0);
+  };
+
+  const counts = Object.values(results).reduce((c, r) => ({ ...c, [r]: (c[r] ?? 0) + 1 }), {} as Partial<Record<Rating, number>>);
+  const knew = (counts.good ?? 0) + (counts.easy ?? 0);
+  const missed = (cards ?? []).filter((c) => results[c.id] === 'again' || results[c.id] === 'hard');
   const card = cards?.[at];
+  const left = total - at - 1;
+
   return (
-    <div className="panel-body">
+    <div className="panel-body fc-body">
       <div className="quiz-top">
         <button type="button" className="icon-btn" onClick={onBack} aria-label={t('Back to sets')} title={t('Back to sets')}><IconX size={16} /></button>
         <b className="fc-title" dir="auto">{set.title}</b>
         <button type="button" className="icon-btn" onClick={onBrowse} aria-label={t('Edit cards')} title={t('Edit cards')}><IconPen size={15} /></button>
       </div>
       <ErrorNote error={error} />
-      {!cards ? !error && <Stage text={t('Loading…')} /> : !card ? (
+      {!cards ? !error && <Skeleton shape="card" /> : !card ? (
         <div className="empty study-empty"><p>{t('This set has no cards yet.')}</p><button type="button" className="btn" onClick={onBrowse}><IconPlus size={16} />{t('Add a card')}</button></div>
+      ) : finished ? (
+        <div className="fc-done">
+          <div className="fc-confetti" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ '--i': i } as React.CSSProperties} />)}</div>
+          <div className="fc-ring" style={{ '--p': `${total ? (knew / total) * 100 : 0}%` } as React.CSSProperties}>
+            <span><b>{total ? Math.round((knew / total) * 100) : 0}%</b><small>{t('known')}</small></span>
+          </div>
+          <h3>{t('Set done!')}</h3>
+          <p>{t('You knew {n} of {total} cards.', { n: knew, total })}</p>
+          <div className="fc-tally">
+            {RATINGS.map((r) => <span key={r.id} className={`fc-chip ${r.id}`}>{t(r.label)} <b>{counts[r.id] ?? 0}</b></span>)}
+          </div>
+          <div className="fc-done-actions">
+            {missed.length > 0 && <button type="button" className="btn primary" onClick={() => restart(missed)}><IconRefresh size={15} />{t('Practice the {n} you missed', { n: missed.length })}</button>}
+            <button type="button" className={`btn${missed.length ? '' : ' primary'}`} onClick={() => restart()}>{t('Study the whole set again')}</button>
+          </div>
+        </div>
       ) : (
         <>
-          <button key={card.id} type="button" dir={set.dir} className={`fc-flip${flipped ? ' flipped' : ''}`} onClick={() => setFlipped((f) => !f)}
-            aria-label={flipped ? t('Show the question') : t('Show the answer')}>
-            <span className="fc-face fc-face-front">
-              <small>{t('Question')}</small>
-              <span className="fc-front">{card.front}</span>
-              <em>{t('Tap to flip')}</em>
-            </span>
-            <span className="fc-face fc-face-back">
-              <small>{t('Answer')}</small>
-              <span className="fc-back">{card.back}</span>
-            </span>
-          </button>
-          {flipped && card.src && <div style={{ display: 'flex', justifyContent: 'center' }}><SourceLink src={card.src} onSeek={onSeek} /></div>}
-          <div className="fc-nav">
-            <button type="button" className="icon-btn" onClick={() => go(-1)} aria-label={t('Previous card')} title={t('Previous card')}><IconChevronLeft size={18} className="flip-rtl" /></button>
-            <span>{t('{done} of {total}', { done: at + 1, total })}</span>
-            <button type="button" className="icon-btn" onClick={() => go(1)} aria-label={t('Next card')} title={t('Next card')}><IconChevronRight size={18} className="flip-rtl" /></button>
+          <div className="fc-segs" aria-hidden="true">
+            {cards.map((c, i) => <i key={c.id} className={`${results[c.id] ?? ''}${i === at ? ' now' : ''}`} />)}
           </div>
-          <div className="fc-dots" aria-hidden="true"><i style={{ width: `${((at + 1) / total) * 100}%` }} /></div>
-          <button type="button" className="btn sm" style={{ alignSelf: 'center' }} onClick={shuffle}><IconRefresh size={14} />{t('Shuffle')}</button>
+          <div className="fc-stack" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { pointer.current = null; setDrag(0); }}>
+            {left > 0 && <span className="fc-under one" aria-hidden="true" />}
+            {left > 1 && <span className="fc-under two" aria-hidden="true" />}
+            <div key={card.id} className={`fc-mover enter-${entering}${leaving ? ` out-${leaving}${rtl ? ' rtl' : ''}` : ''}${drag ? ' dragging' : ''}`}
+              style={drag ? { transform: `translateX(${drag}px) rotate(${drag / 18}deg)` } : undefined}>
+              <button type="button" dir={set.dir} className={`fc-flip${flipped ? ' flipped' : ''}`}
+                onClick={(e) => { if (e.detail === 0) setFlipped((f) => !f); }}
+                aria-label={flipped ? t('Show the question') : t('Show the answer')}>
+                <span className="fc-face fc-face-front">
+                  <small>{t('Question')}</small>
+                  <span className="fc-num">{at + 1} / {total}</span>
+                  <span className="fc-front">{card.front}</span>
+                  <em>{t('Tap to flip')}</em>
+                </span>
+                <span className="fc-face fc-face-back">
+                  <small>{t('Answer')}</small>
+                  <span className="fc-num">{at + 1} / {total}</span>
+                  <span className="fc-back">{card.back}</span>
+                </span>
+              </button>
+            </div>
+          </div>
+          {flipped ? (
+            <div className="fc-rates" role="group" aria-label={t('How well did you know it?')}>
+              {RATINGS.map((r, i) => (
+                <button key={r.id} type="button" className={`fc-rate ${r.id}`} style={{ animationDelay: `${i * 45}ms` }} onClick={() => rate(r.id)}>
+                  <b>{t(r.label)}</b><small>{comesBack(card.next[r.id])}</small>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="fc-nav">
+              <button type="button" className="icon-btn" onClick={() => move('prev', -1)} aria-label={t('Previous card')} title={t('Previous card')}><IconChevronLeft size={18} className="flip-rtl" /></button>
+              <button type="button" className="btn primary fc-show" onClick={() => setFlipped(true)}>{t('Show the answer')}</button>
+              <button type="button" className="icon-btn" onClick={() => move('next', 1)} aria-label={t('Next card')} title={t('Next card')}><IconChevronRight size={18} className="flip-rtl" /></button>
+            </div>
+          )}
+          {flipped && card.src && <div style={{ display: 'flex', justifyContent: 'center' }}><SourceLink src={card.src} onSeek={onSeek} /></div>}
+          <div className="fc-foot">
+            <span>{knew > 0 || counts.again || counts.hard ? <><b className="ok">{knew}</b> {t('known')} · <b className="bad">{(counts.again ?? 0) + (counts.hard ?? 0)}</b> {t('to practise')}</> : t('Flip, then rate each card')}</span>
+            <button type="button" className="btn sm" onClick={shuffle}><IconRefresh size={14} />{t('Shuffle')}</button>
+          </div>
         </>
       )}
     </div>
@@ -262,7 +388,7 @@ function Browse({ setId, onBack, onStudy, onSeek }: { setId: string; onBack: () 
         {set && <button type="button" className="btn primary sm" onClick={() => onStudy(set)}>{t('Study')}</button>}
       </div>
       <ErrorNote error={error} />
-      {!set ? !error && <Stage text={t('Loading…')} /> : (
+      {!set ? !error && <Skeleton shape="rows" count={5} /> : (
         <>
           <div className="study-list">
             {set.cards.map((c) => editing === c.id ? <div key={c.id}>{editor(() => void save(c), () => setEditing(null))}</div> : (

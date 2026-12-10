@@ -2,7 +2,7 @@ import { EXTENSION_LIVE } from '../lib/supabase';
 import { formatDate, formatNumber, t } from '../i18n';
 import { useEffect, useState } from 'react';
 import { IconGlobe, IconPlus, IconSearch, IconTrash } from '../components/icons';
-import { ErrorNote, Modal, Stage } from '../components/ui';
+import { ErrorNote, Modal, Skeleton } from '../components/ui';
 import { deleteItem, listDecks, listLibrary, type LibraryItem, type SourceType } from '../lib/api';
 import { Link, useRouter } from '../lib/router';
 
@@ -157,7 +157,7 @@ export function LibraryPage() {
             {loading && items.length === 0 && Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton" style={{ height: 250, borderRadius: 18 }} />)}
           </div>
         )}
-        {loading && items.length > 0 && <Stage text="Loading…" />}
+        {loading && items.length > 0 && <Skeleton shape="rows" count={2} />}
         {more && !loading && <button className="btn" style={{ alignSelf: 'center' }} onClick={() => void loadMore()}>{t("Show more")}</button>}
         {EXTENSION_LIVE && <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-2)' }}>{t('Web pages open in the extension; videos and PDFs open right here.')}</p>}
       </div>

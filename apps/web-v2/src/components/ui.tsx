@@ -77,6 +77,55 @@ export function Stage({ text }: { text: string }) {
   return <div className="stage" role="status"><span className="spinner" />{text}</div>;
 }
 
+type SkeletonShape = 'text' | 'rows' | 'cards' | 'card' | 'chat';
+
+/**
+ * A placeholder shaped like what is about to appear, with a soft shimmer, so the page feels
+ * like it is filling in instead of waiting on a spinner.
+ */
+export function Skeleton({ shape = 'text', count = 3, label }: { shape?: SkeletonShape; count?: number; label?: string }) {
+  const bar = (w: string, h = 12, key?: number) => <span key={key} className="sk" style={{ width: w, height: h }} />;
+  const widths = ['92%', '100%', '84%', '96%', '70%', '88%', '60%'];
+  let body: ReactNode;
+  if (shape === 'rows') {
+    body = Array.from({ length: count }, (_, i) => (
+      <div key={i} className="sk-row" style={{ animationDelay: `${i * 70}ms` }}>
+        <span className="sk sk-icon" />
+        <span className="sk-lines">{bar(`${72 - (i % 3) * 14}%`, 13)}{bar(`${40 - (i % 2) * 10}%`, 10)}</span>
+      </div>
+    ));
+  } else if (shape === 'cards') {
+    body = <div className="sk-cards">{Array.from({ length: count }, (_, i) => (
+      <div key={i} className="sk-card" style={{ animationDelay: `${i * 80}ms` }}>
+        {bar('40%', 14)}{bar('55%', 30)}<span className="sk sk-block" />{bar('90%', 10)}{bar('80%', 10)}{bar('70%', 10)}
+      </div>
+    ))}</div>;
+  } else if (shape === 'card') {
+    body = (
+      <>
+        <div className="sk-flash"><span className="sk-flash-back" /><span className="sk-flash-back two" /><div className="sk-flash-face">{bar('22%', 10)}{bar('78%', 18)}{bar('58%', 18)}</div></div>
+        <div className="sk-flash-nav">{bar('32px', 32)}{bar('64px', 12)}{bar('32px', 32)}</div>
+      </>
+    );
+  } else if (shape === 'chat') {
+    body = (
+      <>
+        <div className="sk-bubble">{bar('86%')}{bar('64%')}</div>
+        <div className="sk-bubble me">{bar('100%')}</div>
+        <div className="sk-bubble">{bar('92%')}{bar('78%')}{bar('40%')}</div>
+      </>
+    );
+  } else {
+    body = <>{bar('46%', 18)}{Array.from({ length: Math.max(count, 3) * 2 }, (_, i) => bar(widths[i % widths.length], 11, i))}</>;
+  }
+  return (
+    <div className={`sk-wrap sk-${shape}`} role="status" aria-live="polite">
+      <span className="sr-only">{label ?? t('Loading…')}</span>
+      {body}
+    </div>
+  );
+}
+
 /** For features whose backend is not built yet (quizzes, flashcards). */
 export function ComingSoon({ title, text, icon }: { title: string; text: string; icon: ReactNode }) {
   return (
