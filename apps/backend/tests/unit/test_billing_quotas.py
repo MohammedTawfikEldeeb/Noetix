@@ -69,11 +69,8 @@ def test_the_payload_tells_a_client_everything_it_needs_to_draw_a_meter():
 
 def test_the_quota_keys_cover_every_metered_surface_once():
     assert len(QUOTA_KEYS) == len(set(QUOTA_KEYS))
-    assert set(QUOTA_KEYS) == {
-        "basic_summaries", "premium_credits", "chat_messages",
-        "note_drafts", "slide_decks", "ocr_pages", "transcripts", "highlights", "notes", "exports",
-        "pdf_cloud_storage_mb",
-    }
+    # Every AI action spends `credits`; the rest are things that are not AI actions.
+    assert set(QUOTA_KEYS) == {"credits", "transcripts", "highlights", "notes", "exports", "pdf_cloud_storage_mb"}
 
 
 def test_running_out_on_the_trial_says_so_instead_of_naming_a_monthly_reset():

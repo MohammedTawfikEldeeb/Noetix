@@ -137,5 +137,5 @@ def test_models_endpoint_marks_locked_models_for_a_signed_out_visitor(monkeypatc
     assert (by_id["small"]["tier"], by_id["big"]["tier"]) == ("basic", "advanced")
     # The picker needs to know which allowance a model draws on, and basic models draw on the
     # quota for what you are doing rather than one of their own.
-    assert by_id["big"]["quota_key"] == "premium_credits" and by_id["small"]["quota_key"] is None
-    assert by_id["big"]["credits"] >= 1 and by_id["small"]["credits"] == 0
+    assert by_id["big"]["quota_key"] == by_id["small"]["quota_key"] == "credits"
+    assert by_id["big"]["credits"] >= 1 and by_id["small"]["credits"] >= 1

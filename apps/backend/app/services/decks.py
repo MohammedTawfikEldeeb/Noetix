@@ -447,6 +447,7 @@ def deck_messages(
     kind: str = "youtube",
     anchored: bool = True,
     material_label: str | None = None,
+    instructions: str | None = None,
 ) -> list[dict[str, str]]:
     """The deck prompt. `material` is the source (its text, or notes made from it); `summary`
     is an optional digest to take the structure from; `anchored` says `material` carries the
@@ -481,6 +482,15 @@ def deck_messages(
     if summary:
         parts.append(f"A summary of the {noun} (use it for structure):\n{truncate_to_tokens(summary, SUMMARY_TOKENS)}")
     parts.append(f"{material_label or words['material']}:\n{material}")
+    wishes = " ".join((instructions or "").split())[:600]
+    if wishes:
+        # The person's own wishes shape audience, focus, tone and order, within the rules: they
+        # cannot change the output format or ask for facts the source doesn't have.
+        parts.append(
+            "The person making this deck asked for the following. Follow it as far as the rules and the "
+            f"{noun} allow (audience, focus, tone, which parts to stress, extra slides drawn from the {noun}); "
+            f"keep the output format, and never invent facts for it:\n<<<\n{wishes}\n>>>"
+        )
     if language:
         # Said again after the material: a long English source can drown the rule at the top.
         parts.append(f"Reminder: write all slide text in {language}, not in the language of the {noun} above. {KEEP_LATIN}")
@@ -528,6 +538,24 @@ class Prepared:
 
 SPARSE_TIMELINE_TOKENS = 4_000
 
+# What the material is read for: (what the notes help build, "too long to turn into …", "read enough of this to make …").
+PURPOSES = {
+    "slides": ("slides", "slides", "slides"),
+    "quiz": ("quiz questions", "a quiz", "a quiz"),
+    "flashcards": ("flashcards", "flashcards", "flashcards"),
+}
+
+
+def material_tokens(*, kind: str, text: str, summary: str | None = None) -> int:
+    """About how many tokens the model reads to make something from this source, mirroring
+    `prepare_material`: its price is one block of credits per 30k of them, like a summary."""
+    if kind == "pdf" and summary:
+        return estimate_tokens(summary)
+    total = estimate_tokens(text)
+    if kind == "youtube" and summary and total > SHORT_SOURCE_TOKENS:
+        return SPARSE_TIMELINE_TOKENS + estimate_tokens(summary)
+    return total
+
 
 async def prepare_material(
     llm: LLMClient,
@@ -538,6 +566,7 @@ async def prepare_material(
     summary: str | None = None,
     segments: list | None = None,
     on_stage: Callable[[str], None] | None = None,
+    purpose: str = "slides",
 ) -> Prepared:
     """Chooses what the deck is made from.
 
@@ -554,16 +583,16 @@ async def prepare_material(
             return Prepared(sparse, summary=summary, duration=duration)
     if estimate_tokens(text) <= SHORT_SOURCE_TOKENS:
         return Prepared(text, anchored=kind != "webpage", duration=duration)
-    notes = await digest_source(llm, kind=kind, title=title, text=text, on_stage=on_stage)
+    notes = await digest_source(llm, kind=kind, title=title, text=text, on_stage=on_stage, purpose=purpose)
     return Prepared(notes, anchored=kind != "webpage", label=f"Notes on the {noun}, made part by part", duration=duration)
 
 
-def notes_messages(*, kind: str, title: str, chunk: str, index: int, total: int) -> list[dict[str, str]]:
+def notes_messages(*, kind: str, title: str, chunk: str, index: int, total: int, purpose: str = "slides") -> list[dict[str, str]]:
     words = KIND_WORDS.get(kind, KIND_WORDS["youtube"])
     marks = {"youtube": "[mm:ss] ", "pdf": "[Page N] "}.get(kind)
     keep = f" Keep the {marks.strip()} marks next to the points they anchor." if marks else ""
     system = (
-        f"You read one part of {words['a']} and write study notes for it, to be used later to build slides. "
+        f"You read one part of {words['a']} and write study notes for it, to be used later to build {PURPOSES.get(purpose, PURPOSES['slides'])[0]}. "
         "Keep every concrete fact, number, name, definition, step, and any code or command that matters; drop filler and repetition."
         f"{keep} Plain lines starting with \"- \", at most 250 words, no introduction or conclusion. "
         f"Write in the same language as the {words['noun']}. {KEEP_LATIN}"
@@ -573,14 +602,14 @@ def notes_messages(*, kind: str, title: str, chunk: str, index: int, total: int)
 
 
 async def digest_source(
-    llm: LLMClient, *, kind: str, title: str, text: str, on_stage: Callable[[str], None] | None = None,
+    llm: LLMClient, *, kind: str, title: str, text: str, on_stage: Callable[[str], None] | None = None, purpose: str = "slides",
 ) -> str:
     """Notes for a source too big for one request, made part by part (a few at a time) and joined.
 
     Raises ValueError when the source is too long or too many parts could not be read."""
     total_tokens = estimate_tokens(text)
     if total_tokens > MAX_CHUNKS * MAX_CHUNK_TOKENS:
-        raise ValueError("This is too long to turn into slides in one go.")
+        raise ValueError(f"This is too long to turn into {PURPOSES.get(purpose, PURPOSES['slides'])[1]} in one go.")
     chunk_tokens = min(MAX_CHUNK_TOKENS, max(CHUNK_TOKENS, math.ceil(total_tokens / MAX_CHUNKS)))
     chunks = split_chunks(text, chunk_tokens)
     gate = asyncio.Semaphore(NOTES_CONCURRENCY)
@@ -589,7 +618,7 @@ async def digest_source(
     async def read(index: int, chunk: str) -> str | None:
         nonlocal done
         async with gate:
-            messages = notes_messages(kind=kind, title=title, chunk=chunk, index=index + 1, total=len(chunks))
+            messages = notes_messages(kind=kind, title=title, chunk=chunk, index=index + 1, total=len(chunks), purpose=purpose)
             notes = None
             for _ in range(2):
                 try:
@@ -612,7 +641,7 @@ async def digest_source(
         results = await asyncio.gather(*(read(index, chunk) for index, chunk in enumerate(chunks)))
     ok = [(index, notes) for index, notes in enumerate(results) if notes]
     if len(ok) < max(1, len(chunks) // 2 + len(chunks) % 2):
-        raise ValueError("Couldn't read enough of this to make slides. Please try again.")
+        raise ValueError(f"Couldn't read enough of this to make {PURPOSES.get(purpose, PURPOSES['slides'])[2]}. Please try again.")
     return "\n\n".join(f"[Part {index + 1} of {len(chunks)}]\n{notes}" for index, notes in ok)
 
 

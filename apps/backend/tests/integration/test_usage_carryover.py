@@ -58,10 +58,10 @@ def _delete(user, email: str) -> None:
 def test_signing_up_again_with_the_same_email_keeps_what_was_spent(make_user, admin_engine, account_deletion):
     email = f"{uuid.uuid4().hex}@example.com"
     first = make_user()
-    assert _used(first, email, "basic_summaries") == 0
-    _spend(admin_engine, first, "basic_summaries", 5, "week")
+    assert _used(first, email, "credits") == 0
+    _spend(admin_engine, first, "credits", 5, "month")
     _spend(admin_engine, first, "transcripts", 7, "month")
-    assert _used(first, email, "basic_summaries") == 5
+    assert _used(first, email, "credits") == 5
 
     _delete(first, email)
     assert scalar(admin_engine, "SELECT count(*) FROM feature_usage WHERE user_id = :id", id=first.id) == 0
@@ -69,32 +69,32 @@ def test_signing_up_again_with_the_same_email_keeps_what_was_spent(make_user, ad
     assert scalar(admin_engine, "SELECT count(*) FROM deleted_account_usage WHERE email_hash LIKE '%@%'") == 0
 
     again = make_user()
-    assert _used(again, email.upper(), "basic_summaries") == 5
+    assert _used(again, email.upper(), "credits") == 5
     assert _used(again, email, "transcripts") == 7
 
     # Deleting a second time without spending anything more does not lower or double it.
     _delete(again, email)
     third = make_user()
-    assert _used(third, email, "basic_summaries") == 5
+    assert _used(third, email, "credits") == 5
 
 
 def test_another_email_starts_fresh(make_user, admin_engine, account_deletion):
     first = make_user()
-    _spend(admin_engine, first, "basic_summaries", 5, "week")
+    _spend(admin_engine, first, "credits", 5, "month")
     _delete(first, "spent@example.com")
-    assert _used(make_user(), "someone-new@example.com", "basic_summaries") == 0
+    assert _used(make_user(), "someone-new@example.com", "credits") == 0
 
 
 @pytest.mark.asyncio
 async def test_kept_usage_expires_with_its_window(make_user, admin_engine, account_deletion):
     email = f"{uuid.uuid4().hex}@example.com"
     first = make_user()
-    _spend(admin_engine, first, "basic_summaries", 4, "week")
+    _spend(admin_engine, first, "credits", 4, "month")
     _delete(first, email)
     with admin_engine.begin() as connection:
         connection.execute(text("UPDATE deleted_account_usage SET expires_at = now() - interval '1 minute'"))
 
-    assert _used(make_user(), email, "basic_summaries") == 0
+    assert _used(make_user(), email, "credits") == 0
     await purge_expired_rate_limits()
     assert scalar(admin_engine, "SELECT count(*) FROM deleted_account_usage") == 0
 
@@ -102,8 +102,8 @@ async def test_kept_usage_expires_with_its_window(make_user, admin_engine, accou
 def test_an_existing_account_is_never_topped_up_with_old_usage(make_user, admin_engine, account_deletion):
     email = f"{uuid.uuid4().hex}@example.com"
     established = make_user()
-    assert _used(established, email, "basic_summaries") == 0  # its first request has happened
+    assert _used(established, email, "credits") == 0  # its first request has happened
     leaving = make_user()
-    _spend(admin_engine, leaving, "basic_summaries", 3, "week")
+    _spend(admin_engine, leaving, "credits", 3, "month")
     _delete(leaving, email)
-    assert _used(established, email, "basic_summaries") == 0
+    assert _used(established, email, "credits") == 0

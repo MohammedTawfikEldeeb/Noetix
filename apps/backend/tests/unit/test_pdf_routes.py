@@ -12,6 +12,7 @@ from app.routes import chat as chat_routes
 from app.routes import content as content_routes
 from app.routes import summaries as summary_routes
 from app.services.billing import metering
+from app.services.billing.credits import CreditSpend
 from app.services.billing.errors import PlanFeatureError
 from app.services.retrieval import PassageSelection
 from tests.billing_factories import model
@@ -330,29 +331,30 @@ async def test_extra_units_are_refunded_with_the_first_when_nothing_is_produced(
     refunded: list[tuple[str, int]] = []
     consumed: list[tuple[str, int]] = []
 
-    class Quotas:
-        async def consume(self, key, amount=1):
-            consumed.append((key, amount))
+    class Credits:
+        @staticmethod
+        async def spend(_quotas, amount, *, route, model_id, into=None):
+            consumed.append(("credits", amount))
+            into.plan += amount
+            return into
 
-        async def refund(self, key, amount=1):
-            refunded.append((key, amount))
-
-        async def state(self, key):
-            return SimpleNamespace(payload=lambda: {})
+        @staticmethod
+        async def refund(_quotas, spent):
+            refunded.append(("credits", spent.total))
+            spent.plan = 0
 
     @asynccontextmanager
     async def fake_system_session(acting_for=None):
         yield SimpleNamespace(add=lambda _row: None)
 
     async def fake_quotas_for(*_args, **_kwargs):
-        return Quotas()
+        return None
 
+    monkeypatch.setattr(metering, "credits", Credits)
     monkeypatch.setattr(metering, "get_system_session", fake_system_session)
     monkeypatch.setattr(metering, "quotas_for", fake_quotas_for)
-    llm = metering.MeteredLLM(model("basic"), "pro", "pdf_summary", USER_ID, 1000, quota_key="basic_summaries")
+    llm = metering.MeteredLLM(model("basic"), "pro", "pdf_summary", USER_ID, 1000, spent=CreditSpend(plan=1))
     await llm.charge_extra(3)
     await llm.release()
-    assert consumed == [("basic_summaries", 3)]
-    assert refunded == [("basic_summaries", 4)]
-    assert metering.quota_key_for("pdf_summary", "basic") == "basic_summaries"
-    assert metering.quota_key_for("pdf_chat", "basic") == "chat_messages"
+    assert consumed == [("credits", 3)]
+    assert refunded == [("credits", 4)]

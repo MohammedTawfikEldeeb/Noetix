@@ -190,28 +190,27 @@ async def _apply_carried_over_usage(user_id: UUID, claims: dict[str, Any]) -> No
     try:
         async with get_system_session(user_id) as session:
             first_request = await restore_usage(session, user_id, email, now)
-            trial_started = first_request and await _start_trial(session, user_id, email, now)
+            gifted = first_request and await _grant_signup_gift(session, user_id, email, now)
     except Exception as error:
         logger.exception("auth.usage_restore_failed")
         raise HTTPException(status_code=503, detail="Authentication is temporarily unavailable.") from error
-    if trial_started:
+    if gifted:
         from app.services import analytics
-        from app.services.billing.trial import TRIAL_DAYS
 
-        analytics.capture(user_id, "trial_started", {"plan": "trial", "days": TRIAL_DAYS})
+        analytics.capture(user_id, "welcome_credits_granted", {})
 
 
-async def _start_trial(session: AsyncSession, user_id: UUID, email: str | None, now: datetime) -> bool:
-    """A new account starts on the Pro trial. Signing in must not depend on it: a failure is
-    logged and the account simply starts on Free."""
+async def _grant_signup_gift(session: AsyncSession, user_id: UUID, email: str | None, now: datetime) -> bool:
+    """A new account gets its welcome credits. Signing in must not depend on it: a failure is
+    logged and the account simply starts on Free without them."""
     from app.services.billing.carryover import email_hash
-    from app.services.billing.trial import start_trial
+    from app.services.billing.trial import grant_signup_gift
 
     try:
         async with session.begin_nested():
-            return await start_trial(session, user_id, email_hash(email) if email and email.strip() else None, now)
+            return await grant_signup_gift(session, user_id, email_hash(email) if email and email.strip() else None, now)
     except Exception:
-        logger.exception("auth.trial_start_failed")
+        logger.exception("auth.welcome_credits_failed")
         return False
 
 

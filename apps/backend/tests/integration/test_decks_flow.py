@@ -8,7 +8,7 @@ from sqlalchemy import text
 
 from app.routes import decks as deck_routes
 from app.services.llm.base import ChatStream
-from tests.integration.conftest import scalar
+from tests.integration.conftest import scalar, use_credits
 
 VIDEO = "dQw4w9WgXcQ"
 URL = f"https://www.youtube.com/watch?v={VIDEO}"
@@ -98,13 +98,16 @@ def test_a_deck_streams_slide_by_slide_is_saved_and_remembers_the_style(make_use
         "Getting started with Rust", "swiss", "en", "ltr", "Rust Book chapter 1")
     assert [slide["layout"] for slide in deck["slides"]] == ["cover", "bullets", "stat", "closing"]
     assert deck["slides"][1]["bullets"][1]["src"] == {"t": 40}
-    assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='slide_decks'", u=user.id) == 1
+    assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='credits'", u=user.id) == 3
 
     preferences = user.get("/auth/preferences").json()
     assert (preferences["slide_theme"], preferences["slide_length"]) == ("swiss", "short")
     listed = user.get(f"/decks?video_id={VIDEO}").json()["items"]
     assert [(item["id"], item["slide_count"], len(item["deck"]["slides"])) for item in listed] == [(saved["id"], 4, 1)]
     assert user.get(f"/decks?content_id={content_id}").json()["items"][0]["id"] == saved["id"]
+    # With no filter the list is every deck the user has, with the item it was made from.
+    everything = user.get("/decks").json()["items"]
+    assert [(item["id"], item["deck"]["source"]) for item in everything] == [(saved["id"], saved["deck"]["source"])]
     library = user.get("/content/library").json()["items"]
     assert library[0]["decks_count"] == 1
 
@@ -116,17 +119,18 @@ def test_a_deck_with_too_few_usable_slides_is_not_charged(make_user, admin_engin
 
     events = _events(_make(user))
     assert events[-1]["type"] == "error" and events[-1]["code"] == "DECK_FAILED", events
-    assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='slide_decks'", u=user.id) == 0
+    assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='credits'", u=user.id) == 0
     assert scalar(admin_engine, "select count(*) from slide_decks where user_id=:u", u=user.id) == 0
 
 
-def test_free_plan_makes_one_deck_a_week_then_offers_an_upgrade(make_user, admin_engine, fake_model):
+def test_a_deck_costs_three_credits_and_is_refused_when_they_run_out(make_user, admin_engine, fake_model):
     user = make_user()
     _video(admin_engine, user)
+    use_credits(admin_engine, user.id, 17)
     assert _events(_make(user))[-1]["type"] == "deck"
     refused = _make(user)
     assert refused.status_code == 402, refused.text
-    assert (refused.json()["error"]["limit_key"], refused.json()["error"]["limit"]) == ("slide_decks", 1)
+    assert (refused.json()["error"]["code"], refused.json()["error"]["amount"]) == ("not_enough_credits", 3)
 
 
 def test_edits_save_against_a_revision_and_a_stale_save_gets_the_current_deck(make_user, admin_engine, fake_model):
@@ -166,6 +170,7 @@ def test_another_user_cannot_see_edit_rewrite_or_delete_my_deck(make_user, admin
     assert stranger.post(f"/decks/{deck_id}/slides/s3/rewrite", json={}).status_code == 404
     assert stranger.delete(f"/decks/{deck_id}").status_code == 404
     assert stranger.get(f"/decks?video_id={VIDEO}").json()["items"] == []
+    assert stranger.get("/decks").json()["items"] == []
     assert owner.get(f"/decks/{deck_id}").status_code == 200
 
 
@@ -181,7 +186,7 @@ def test_a_rewrite_returns_the_slide_without_saving_it_and_spends_no_allowance(m
     assert response.json()["slide"] == {"id": stat["id"], "layout": "stat", "value": "3", "label": "core tools", "context": "rustup, rustc, cargo"}
     assert response.json()["rewrites_left"] == 19
     assert user.get(f"/decks/{saved['id']}").json()["revision"] == 1
-    assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='slide_decks'", u=user.id) == 1
+    assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='credits'", u=user.id) == 3
 
     assert user.post(f"/decks/{saved['id']}/slides/nope/rewrite", json={}).status_code == 404
 
@@ -236,7 +241,7 @@ def test_a_model_that_writes_no_deck_hands_over_to_the_next_one_without_a_second
     assert "reset" in types and types[-1] == "deck", events
     assert fake_model.seen == ["gpt-oss-20b", "gpt-oss-120b"]
     assert scalar(admin_engine, "select model from slide_decks where user_id=:u", u=user.id) == "gpt-oss-120b"
-    assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='slide_decks'", u=user.id) == 1
+    assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='credits'", u=user.id) == 3
 
 
 def test_a_web_page_becomes_a_deck_from_its_text_alone(make_user, admin_engine, fake_model):

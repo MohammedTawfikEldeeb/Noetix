@@ -1,16 +1,14 @@
-"""Runs one AI request under the user's plan: authorise, take one unit of quota, stream.
+"""Runs one AI request under the user's plan: authorise, take its credits, stream.
 
-`authorize_ai_call` runs before any response starts, so a plan or quota problem becomes an
-ordinary HTTP error rather than a half-written stream. It spends one use of the quota the
-request belongs to — which quota depends on the route and on the tier of the model the user
-picked: a summary on GPT-OSS costs one basic summary, while the same summary on Claude Sonnet
-costs premium credits, as many as that model is weighted at (`Catalog.credits_for`). A long
-source costs more uses (`charge_for_input`). A basic-tier action also spends a shared daily
-"ai_actions" ceiling (summaries + chat + note drafts combined), on top of its own monthly cap,
-so Starter/Pro/Ultimate's higher numbers still have a hard daily top.
+`authorize_ai_call` runs before any response starts, so a plan or balance problem becomes an
+ordinary HTTP error rather than a half-written stream. It spends the action's credits: the
+route's base price (`credits.ACTION_CREDITS`) times the multiplier of the model the user picked
+(`Catalog.credits_for`). A long source costs one more block per 30k tokens (`charge_for_input`).
+A basic-tier action also spends a shared daily "ai_actions" ceiling, so a large balance still
+has a hard daily top.
 
 `MeteredLLM` implements `LLMClient`. A call (or multi-pass operation) that produces nothing at
-all gives its unit back once, so a provider outage never costs the user an action.
+all gives its credits back once, so a provider outage never costs the user anything.
 """
 
 import asyncio
@@ -25,12 +23,14 @@ from fastapi import Header
 
 from app.db.models import UsageEvent
 from app.db.session import get_system_session
+from app.services.billing import credits
+from app.services.billing.credits import CreditSpend, action_credits
 from app.services.billing.entitlements import default_model, resolve_model
 from app.services.billing.pricing import estimate_input_tokens, provider_cost_egp
 from app.services.billing.quotas import quotas_for
 from app.services.billing.registry import (
-    PREMIUM_CREDITS_KEY,
-    PREMIUM_INPUT_TOKENS_PER_ACTION,
+    CREDITS_KEY,
+    INPUT_TOKENS_PER_ACTION,
     Catalog,
     ModelSpec,
     catalog_cache,
@@ -43,36 +43,13 @@ logger = logging.getLogger("noetix.billing")
 
 MODEL_HEADER = "X-Noetix-Model"
 
-# Which quota a basic-tier action spends. Suggested questions are a nicety thrown in beside a
-# summary, so they are not metered on their own at the basic tier.
-ROUTE_QUOTAS: dict[str, str | None] = {
-    "webpage_summary": "basic_summaries",
-    "pdf_summary": "basic_summaries",
-    "video_summary": "basic_summaries",
-    "note_draft": "note_drafts",
-    "chat": "chat_messages",
-    "pdf_chat": "chat_messages",
-    "questions": None,
-    "slide_deck": "slide_decks",
-    # Rewriting one slide of a deck is free at the basic tier (capped per deck instead).
-    "slide_rewrite": None,
-}
-
-# Above the basic tier the model, not the route, decides: one pool of credits for both tiers.
-TIER_QUOTAS = {"advanced": PREMIUM_CREDITS_KEY, "deep": PREMIUM_CREDITS_KEY}
-
-# Basic-tier buckets whose spend also counts against the shared daily "ai_actions" ceiling —
-# premium models are bounded by their monthly credits instead, so they are not part of this.
-FAIR_USE_ROUTE_KEYS = frozenset(key for key in ROUTE_QUOTAS.values() if key)
-
-
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def quota_key_for(route: str, tier: str) -> str | None:
-    """The quota one action spends, or None when the action is not metered."""
-    return TIER_QUOTAS.get(tier) or ROUTE_QUOTAS.get(route)
+def blocks_for(input_tokens: int) -> int:
+    """How many 30k-token blocks an input fills: what a long source multiplies its price by."""
+    return max(1, -(-input_tokens // INPUT_TOKENS_PER_ACTION))
 
 
 def requested_model_header(x_noetix_model: str | None = Header(default=None, max_length=64)) -> str | None:
@@ -155,7 +132,6 @@ class MeteredLLM:
     route: str
     user_id: uuid.UUID
     max_output_tokens: int
-    quota_key: str | None = None
     fair_use_spent: bool = False
     # When the unit was taken. Refunds go back to that moment's quota window, so a request
     # that straddles midnight or a billing rollover refunds the window it was charged to.
@@ -165,10 +141,12 @@ class MeteredLLM:
     _produced_any: bool = field(default=False, init=False, repr=False)
     _quota_refunded: bool = field(default=False, init=False, repr=False)
     _defer_refund: bool = field(default=False, init=False, repr=False)
-    # Uses taken beyond the first (a book-length summary costs more than one).
-    extra_units: int = field(default=0, init=False)
-    # What one use takes from `quota_key`: the model's premium credits, otherwise 1.
-    unit_cost: int = 1
+    # The model's multiplier: one block of this action costs base price x multiplier.
+    multiplier: int = 1
+    # Blocks charged so far (a book-length summary costs more than one).
+    blocks: int = field(default=1, init=False)
+    # Where the credits came from, so a refund puts them back.
+    spent: CreditSpend = field(default_factory=CreditSpend)
     # Models to move to, in order, when the current one fails or writes something unusable.
     # Only set for routes that pin their models (slide decks); the unit already taken covers them.
     fallbacks: list[tuple[ModelSpec, int]] = field(default_factory=list)
@@ -207,33 +185,29 @@ class MeteredLLM:
                 await asyncio.shield(self._refund_if_unused())
 
     @property
-    def _charged(self) -> int:
-        """Everything taken from `quota_key` so far: what a refund has to give back."""
-        return (1 + self.extra_units) * self.unit_cost
+    def credits_charged(self) -> int:
+        return self.spent.total
 
     async def charge_for_input(self, input_tokens: int, *, basic_units: int = 1) -> None:
         """Top this call up to what its input size costs, or raise a BillingError.
 
-        A premium model costs one use per PREMIUM_INPUT_TOKENS_PER_ACTION of input, because its
-        price makes long sources expensive. A basic model costs `basic_units`. Only the
-        difference from what is already charged is taken.
+        An action costs one block per 30k tokens of input (at least `basic_units`, which a
+        map-reduce summary passes for its parts). Only the difference from what is already
+        charged is taken.
         """
-        units = (
-            -(-input_tokens // PREMIUM_INPUT_TOKENS_PER_ACTION)
-            if self.quota_key == PREMIUM_CREDITS_KEY
-            else basic_units
-        )
-        await self.charge_extra(units - 1 - self.extra_units)
+        await self.charge_extra(max(blocks_for(input_tokens), basic_units) - self.blocks)
 
     async def charge_extra(self, units: int) -> None:
-        """Take `units` more uses of this call's quota, or raise a BillingError. They are
-        refunded together with the first one if nothing is produced."""
-        if units <= 0 or not self.quota_key:
+        """Take `units` more blocks of this action, or raise a BillingError. They are refunded
+        together with the first one if nothing is produced."""
+        if units <= 0:
             return
-        async with get_system_session(self.user_id) as session:
-            quotas = await quotas_for(session, self.user_id, self.charged_at)
-            await quotas.consume(self.quota_key, units * self.unit_cost)
-        self.extra_units += units
+        cost = action_credits(self.route, self.multiplier, self.blocks + units) - self.spent.total
+        if cost > 0:
+            async with get_system_session(self.user_id) as session:
+                quotas = await quotas_for(session, self.user_id, self.charged_at)
+                await credits.spend(quotas, cost, route=self.route, model_id=self.model.id, into=self.spent)
+        self.blocks += units
 
     async def release(self) -> None:
         """Give the unit back if nothing has been produced yet, e.g. the request was rejected
@@ -251,14 +225,14 @@ class MeteredLLM:
         await self._refund_if_unused()
 
     def usage_snapshot(self) -> dict[str, object]:
-        """What is left of the quota this call spent, to ride along with the response.
+        """The balance after this call, to ride along with the response.
 
-        Lets the client keep its usage display current without polling. Empty
-        for calls that spent nothing (so there is nothing to report).
+        Lets the client keep its credit display current without polling. Empty for calls that
+        spent nothing (so there is nothing to report).
         """
-        if self.quota_after is None or self.quota_key is None:
+        if self.quota_after is None:
             return {}
-        return {"usage": {self.quota_key: self.quota_after}}
+        return {"usage": {CREDITS_KEY: self.quota_after}, "credits_charged": self.spent.total}
 
     async def stream_chat(
         self,
@@ -329,18 +303,16 @@ class MeteredLLM:
     async def _refund_if_unused(self) -> None:
         if self._produced_any or self._quota_refunded or self._defer_refund:
             return
-        if not self.quota_key and not self.fair_use_spent:
+        if not self.spent.total and not self.fair_use_spent:
             return
         self._quota_refunded = True
         try:
             async with get_system_session(self.user_id) as session:
                 quotas = await quotas_for(session, self.user_id, self.charged_at)
-                if self.quota_key:
-                    await quotas.refund(self.quota_key, self._charged)
+                await credits.refund(quotas, self.spent)
                 if self.fair_use_spent:
                     await quotas.refund_fair_use()
-                if self.quota_key:
-                    self.quota_after = (await quotas.state(self.quota_key)).payload()
+                self.quota_after = (await credits.balance(quotas)).payload()
         except Exception:
             logger.exception("billing.usage_refund_failed", extra={"user_id": str(self.user_id)})
 
@@ -367,12 +339,10 @@ class MeteredLLM:
             async with get_system_session(self.user_id) as session:
                 quotas = await quotas_for(session, self.user_id, self.charged_at)
                 if should_refund:
-                    if self.quota_key:
-                        await quotas.refund(self.quota_key, self._charged)
+                    await credits.refund(quotas, self.spent)
                     if self.fair_use_spent:
                         await quotas.refund_fair_use()
-                if self.quota_key:
-                    self.quota_after = (await quotas.state(self.quota_key)).payload()
+                self.quota_after = (await credits.balance(quotas)).payload()
                 session.add(
                     UsageEvent(
                         user_id=self.user_id,
@@ -459,16 +429,18 @@ async def authorize_ai_call(
             fallbacks = [(spec, catalog.max_output_for(spec)) for spec in pinned[1:]]
         else:
             model = resolve_model(catalog, quotas.plan_id, requested=requested_model)
-        key = quota_key_for(route, model.tier)
-        unit_cost = catalog.credits_for(model) if key == PREMIUM_CREDITS_KEY else 1
+        multiplier = catalog.credits_for(model)
+        cost = action_credits(route, multiplier)
         fair_use_spent = False
-        if key:
-            await quotas.consume(key, unit_cost)
-            if key in FAIR_USE_ROUTE_KEYS:
+        spent = CreditSpend()
+        if cost:
+            spent = await credits.spend(quotas, cost, route=route, model_id=model.id)
+            # The daily ceiling bounds basic models; a premium model's price bounds itself.
+            if not model.is_premium:
                 await quotas.consume_fair_use(catalog.fair_use_daily_actions)
                 fair_use_spent = True
     return MeteredLLM(
         model, quotas.plan_id, route, user_id, catalog.max_output_for(model),
-        quota_key=key, fair_use_spent=fair_use_spent, charged_at=charged_at, unit_cost=unit_cost,
+        fair_use_spent=fair_use_spent, charged_at=charged_at, multiplier=multiplier, spent=spent,
         fallbacks=fallbacks,
     )

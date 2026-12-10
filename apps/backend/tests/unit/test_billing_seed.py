@@ -3,7 +3,8 @@ from decimal import Decimal
 from app.services.payments.whop.mapper import RETIRED_PLAN_SUCCESSORS
 from app.services.billing.seed import load_catalog, model_row, plan_model_pairs
 from app.services.billing.pricing import ModelPricing
-from app.services.billing.registry import PREMIUM_INPUT_TOKENS_PER_ACTION, Catalog, ModelSpec
+from app.services.billing.credits import ACTION_CREDITS, CREDIT_PACKS
+from app.services.billing.registry import INPUT_TOKENS_PER_ACTION, MODEL_MULTIPLIERS, Catalog, ModelSpec
 
 # One long-video summary, the reference request used to size the plans.
 SUMMARY_INPUT, SUMMARY_OUTPUT = 25_000, 2_000
@@ -114,7 +115,7 @@ def test_catalog_spans_the_requested_providers_and_free_offers_a_real_choice():
     assert all(m["tier"] == "basic" for m in free)
     assert all(m["output_cost_per_million"] <= 30 for m in free)
     free_plan = next(p for p in catalog["plans"] if p["id"] == "free")
-    assert free_plan["limits"]["premium_credits"]["limit"] == 0
+    assert 0 < free_plan["limits"]["credits"]["limit"] <= 50
 
 
 def test_an_everyday_model_is_never_cheaper_on_a_higher_plan_than_on_free():
@@ -147,58 +148,55 @@ def credits_of(catalog: dict, entry: dict) -> int:
     return pricing_only.credits_for(spec)
 
 
-def test_no_premium_model_costs_more_per_credit_than_a_credit_is_worth():
-    """The guarantee behind the pool: whichever models get picked, a credit buys at most
+def test_no_model_costs_more_per_credit_than_a_credit_is_worth():
+    """The guarantee behind the balance: whichever model gets picked, a credit buys at most
     `egp_per_credit` of provider cost on the reference request."""
     catalog = load_catalog()
     unit = catalog["settings"]["egp_per_credit"]
-    for entry in (m for m in catalog["models"] if m["tier"] != "basic"):
+    for entry in catalog["models"]:
         assert summary_cost_egp(entry) <= credits_of(catalog, entry) * unit, entry["id"]
+        assert credits_of(catalog, entry) in MODEL_MULTIPLIERS, entry["id"]
+
+
+def test_a_credit_is_worth_two_tenths_of_a_us_cent():
+    catalog = load_catalog()
+    unit_usd = catalog["settings"]["egp_per_credit"] / catalog["settings"]["egp_per_usd"]
+    assert abs(unit_usd - 0.002) < 0.00001
 
 
 def test_the_published_credit_costs_do_not_move_by_accident():
-    """These numbers are quoted on the pricing page and the Whop listing: update both with them."""
+    """These multipliers show in the model picker and on the pricing page: update both with them."""
     catalog = load_catalog()
-    by_id = {m["id"]: credits_of(catalog, m) for m in catalog["models"] if m["tier"] != "basic"}
-    assert {k: by_id[k] for k in ("claude-sonnet-5.5", "gpt-5.4", "claude-opus-5.5", "claude-fable-5.2", "gpt-6.2-astra")} == {
-        "claude-sonnet-5.5": 5, "gpt-5.4": 7, "claude-opus-5.5": 10, "claude-fable-5.2": 20, "gpt-6.2-astra": 20,
+    by_id = {m["id"]: credits_of(catalog, m) for m in catalog["models"]}
+    assert {k: by_id[k] for k in ("gpt-oss-20b", "claude-haiku-5.5", "claude-sonnet-5.5", "gpt-5.4", "claude-opus-5.5", "claude-fable-5.2", "gpt-6.2-astra")} == {
+        "gpt-oss-20b": 1, "claude-haiku-5.5": 2, "claude-sonnet-5.5": 40, "gpt-5.4": 50,
+        "claude-opus-5.5": 75, "claude-fable-5.2": 150, "gpt-6.2-astra": 150,
     }
-    assert min(by_id.values()) == 1
+    # Every plan's default model is a x1 model, so "auto" costs the listed price.
+    models = {m["id"]: m for m in catalog["models"]}
+    assert all(credits_of(catalog, models[p["default_model"]]) == 1 for p in catalog["plans"])
 
 
-def test_a_premium_block_covers_the_reference_request():
-    assert SUMMARY_INPUT <= PREMIUM_INPUT_TOKENS_PER_ACTION
+def test_the_action_prices_do_not_move_by_accident():
+    """Quoted on the pricing page and next to every button."""
+    assert ACTION_CREDITS["video_summary"] == ACTION_CREDITS["pdf_summary"] == ACTION_CREDITS["webpage_summary"] == 1
+    assert ACTION_CREDITS["chat"] == ACTION_CREDITS["pdf_chat"] == ACTION_CREDITS["note_draft"] == 1
+    assert ACTION_CREDITS["quiz"] == ACTION_CREDITS["flashcards"] == 2
+    assert ACTION_CREDITS["slide_deck"] == 3
+    assert ACTION_CREDITS["pdf_ocr"] == 1
+
+
+def test_a_block_covers_the_reference_request():
+    assert SUMMARY_INPUT <= INPUT_TOKENS_PER_ACTION
 
 
 def worst_case_cogs_egp(catalog: dict, plan: dict) -> float:
-    """What a plan costs to serve if one user drains every allowance on its priciest model.
-
-    A ceiling, not an expectation: real usage runs at a small fraction of it. The shared daily
-    fair-use ceiling is a hard cap on basic-tier actions regardless of the per-bucket monthly
-    numbers, not just a fallback for a literally-unlimited bucket, so it clamps the monthly
-    total here too. Premium models are counted as every credit spent on whichever one costs the
-    most per credit.
-    """
-    models = reachable(catalog, plan)
-    dearest = {
-        tier: max((summary_cost_egp(m) for m in models if m["tier"] == tier), default=0.0)
-        for tier in ("basic", "advanced", "deep")
-    }
+    """What a plan costs to serve if one user spends every credit on the dearest model it can
+    reach, plus every transcript. A credit never buys more than `egp_per_credit` of provider cost
+    on the reference request, whichever model runs (the test above), so the credits part is the
+    monthly credits times that."""
     limits = plan["limits"]
-    fair_use_monthly = catalog["settings"]["fair_use_daily_ai_actions"] * 30
-    monthly_sum, any_unlimited = 0.0, False
-    for key in ("basic_summaries", "chat_messages", "note_drafts", "slide_decks"):
-        monthly = monthly_cap(limits, key)
-        if monthly is None:
-            any_unlimited = True
-        else:
-            monthly_sum += monthly
-    basic_actions = fair_use_monthly if any_unlimited else min(monthly_sum, fair_use_monthly)
-    total = basic_actions * dearest["basic"]
-    dearest_credit = max(
-        (summary_cost_egp(m) / credits_of(catalog, m) for m in models if m["tier"] != "basic"), default=0.0
-    )
-    total += monthly_cap(limits, "premium_credits") * dearest_credit
+    total = monthly_cap(limits, "credits") * catalog["settings"]["egp_per_credit"]
     transcripts_monthly = monthly_cap(limits, "transcripts")
     assert transcripts_monthly is not None, f"{plan['id']} has unlimited transcripts (unbounded provider cost)"
     total += transcripts_monthly * TRANSCRIPT_FETCH_COST_USD * catalog["settings"]["egp_per_usd"]
@@ -206,15 +204,14 @@ def worst_case_cogs_egp(catalog: dict, plan: dict) -> float:
 
 
 def test_the_worst_case_cost_of_each_plan_stays_within_its_agreed_ceiling():
-    """Pins the cost of the limit table so an edit cannot quietly make a plan ruinous.
+    """Pins the cost of the limit table so an edit cannot quietly make a plan lose money.
 
-    These are drain-every-bucket ceilings that essentially nobody reaches; expected usage is
-    roughly a tenth of them. The ceiling is deliberately above the plan price on the top tiers,
-    because "Unlimited" and access to the deep models cannot be promised otherwise.
+    Spending every credit on the dearest model and fetching every transcript must still leave
+    most of the price: payment fees take about 8%, and expected usage is a fraction of this.
     """
     catalog = load_catalog()
     rate = catalog["settings"]["egp_per_usd"]
-    ceilings = {"free": 35.0, "starter": 1.0, "pro": 1.0, "ultimate": 1.5}
+    ceilings = {"free": 5.0, "starter": 0.45, "pro": 0.45, "ultimate": 0.45}
     for plan in active_plans(catalog):
         worst = worst_case_cogs_egp(catalog, plan)
         if plan["price_usd_monthly"]:
@@ -243,7 +240,7 @@ def test_stored_things_are_capped_for_the_life_of_the_account_and_actions_by_per
     for plan in load_catalog()["plans"]:
         assert plan["limits"]["highlights"]["period"] == "total"
         assert plan["limits"]["notes"]["period"] == "total"
-        assert plan["limits"]["chat_messages"]["period"] in ("day", "week", "month")
+        assert plan["limits"]["credits"]["period"] == "month"
 
 
 def test_paid_plans_get_more_of_everything_than_the_plan_below():
@@ -304,7 +301,7 @@ def test_the_catalog_no_longer_freezes_an_egp_plan_price():
         assert "price_egp_monthly" not in plan, plan["id"]
 
 
-def test_the_trial_is_pro_with_a_small_premium_allowance_and_is_never_sold():
+def test_the_old_trial_is_pro_with_a_small_allowance_and_is_never_sold():
     catalog = load_catalog()
     plans = {plan["id"]: plan for plan in catalog["plans"]}
     trial, pro = plans["trial"], plans["pro"]
@@ -313,23 +310,32 @@ def test_the_trial_is_pro_with_a_small_premium_allowance_and_is_never_sold():
     assert {m for p, m in pairs if p == "trial"} == {m for p, m in pairs if p == "pro"}
     # Ranked below Pro, so an upgrade prompt on the trial points to Pro.
     assert trial["sort_order"] < pro["sort_order"]
-    assert trial["limits"]["premium_credits"] == {"limit": 20, "period": "month"}
+    assert trial["limits"]["credits"] == {"limit": 100, "period": "month"}
     for key, quota in trial["limits"].items():
         assert quota["period"] == pro["limits"][key]["period"], key
         high = pro["limits"][key]["limit"]
         assert high is None or (quota["limit"] is not None and quota["limit"] <= high), key
 
 
-def test_a_trial_costs_at_most_a_few_dozen_pounds_even_when_drained():
-    """The trial lasts 7 days: the daily fair-use ceiling bounds basic actions over that week,
-    and its premium allowance is spent at no more than a credit's worth each."""
+def test_a_trial_or_a_welcome_gift_costs_at_most_a_few_pounds_even_when_drained():
     catalog = load_catalog()
+    unit = catalog["settings"]["egp_per_credit"]
     trial = next(plan for plan in catalog["plans"] if plan["id"] == "trial")
-    models = reachable(catalog, trial)
-    dearest_basic = max(summary_cost_egp(m) for m in models if m["tier"] == "basic")
-    dearest_credit = max(summary_cost_egp(m) / credits_of(catalog, m) for m in models if m["tier"] != "basic")
-    capped = sum(trial["limits"][key]["limit"] for key in ("basic_summaries", "chat_messages", "note_drafts", "slide_decks"))
-    basic = min(capped, catalog["settings"]["fair_use_daily_ai_actions"] * 7) * dearest_basic
-    premium = trial["limits"]["premium_credits"]["limit"] * dearest_credit
-    assert premium <= 20 * catalog["settings"]["egp_per_credit"]
-    assert basic + premium <= 50, f"a drained trial costs {basic + premium:.0f} EGP"
+    assert trial["limits"]["credits"]["limit"] * unit <= 15
+    assert catalog["settings"]["welcome_credits"] * unit <= 15
+    assert 7 <= catalog["settings"]["welcome_credit_days"] <= 90
+
+
+def test_credit_packs_cost_more_per_credit_than_any_plan_and_always_leave_a_margin():
+    catalog = load_catalog()
+    rate = catalog["settings"]["egp_per_usd"]
+    unit = catalog["settings"]["egp_per_credit"]
+    plans = [p for p in active_plans(catalog) if p["price_usd_monthly"]]
+    cheapest_plan_credit = min(p["price_usd_monthly"] / p["limits"]["credits"]["limit"] for p in plans)
+    assert [pack.credits for pack in CREDIT_PACKS] == sorted(pack.credits for pack in CREDIT_PACKS)
+    for pack in CREDIT_PACKS:
+        assert pack.price_usd / pack.credits > cheapest_plan_credit, pack.id
+        assert pack.credits * unit <= 0.4 * pack.price_usd * rate, pack.id
+    # A bigger pack is never dearer per credit than a smaller one.
+    per_credit = [pack.price_usd / pack.credits for pack in CREDIT_PACKS]
+    assert per_credit == sorted(per_credit, reverse=True)

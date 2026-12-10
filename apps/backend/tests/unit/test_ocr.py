@@ -65,15 +65,18 @@ def test_the_error_is_raised_when_every_model_fails(monkeypatch):
 def test_a_page_costs_one_unit_and_a_failed_read_is_given_back(monkeypatch, fails):
     spent = []
 
-    class Quotas:
-        async def consume(self, key):
-            spent.append(1)
+    class Credits:
+        @staticmethod
+        async def spend(_quotas, amount, **_):
+            spent.append(amount)
+            return ocr.CreditSpend(plan=amount)
 
-        async def refund(self, key):
-            spent.append(-1)
+        @staticmethod
+        async def refund(_quotas, taken):
+            spent.append(-taken.total)
 
     async def quotas_for(*_):
-        return Quotas()
+        return None
 
     @asynccontextmanager
     async def session(_):
@@ -87,7 +90,7 @@ def test_a_page_costs_one_unit_and_a_failed_read_is_given_back(monkeypatch, fail
     async def record(*_):
         pass
 
-    for name, value in {"quotas_for": quotas_for, "get_system_session": session, "ocr_page": read, "_record": record}.items():
+    for name, value in {"credits": Credits, "quotas_for": quotas_for, "get_system_session": session, "ocr_page": read, "_record": record}.items():
         monkeypatch.setattr(ocr, name, value)
     if fails:
         with pytest.raises(LLMProviderError):

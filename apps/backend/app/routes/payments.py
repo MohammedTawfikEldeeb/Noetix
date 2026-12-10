@@ -11,6 +11,7 @@ from app.config.settings import settings
 from app.db.models import Profile, Subscription
 from app.db.session import get_system_session, get_user_session
 from app.schemas.errors import error_payload
+from app.services.billing.credits import PACKS_BY_ID
 from app.services.billing.errors import BillingError
 from app.services.billing.fx import egp_per_usd, egp_price
 from app.services.billing.registry import DEFAULT_PLAN_ID, catalog_cache
@@ -126,6 +127,37 @@ async def start_checkout(body: CheckoutBody, user: AuthenticatedUser = Depends(g
     except PaymentError as error:
         return _payment_error(error)
     return {"provider": session_.provider, "checkout_url": session_.checkout_url, "plan_id": session_.plan_id}
+
+
+class PackCheckoutBody(BaseModel):
+    pack_id: str = Field(min_length=1, max_length=32)
+
+
+@router.post("/billing/credits/checkout")
+async def start_pack_checkout(body: PackCheckoutBody, user: AuthenticatedUser = Depends(get_current_user)):
+    """Create a one-time checkout for a credit pack. Any plan, Free included, may buy one."""
+    pack = PACKS_BY_ID.get(body.pack_id)
+    if pack is None:
+        raise BillingError("unknown_pack", "That credit pack does not exist.", 404)
+    success_url = f"{settings.web_app_base_url.rstrip('/')}/account/billing?" + urlencode(
+        {"checkout": "credits", "pack": pack.id}
+    )
+    raw_email = user.claims.get("email")
+    try:
+        provider = get_provider("whop")
+        create = getattr(provider, "create_pack_checkout", None)
+        if create is None:
+            raise PaymentError("pack_not_purchasable", "This credit pack cannot be bought right now.", 400)
+        session_ = await create(CheckoutRequest(
+            user_id=user.id,
+            plan_id=pack.id,
+            success_url=success_url,
+            plan_name=f"{pack.credits:,} credits",
+            customer_email=raw_email if isinstance(raw_email, str) else None,
+        ))
+    except PaymentError as error:
+        return _payment_error(error)
+    return {"provider": session_.provider, "checkout_url": session_.checkout_url, "pack_id": pack.id}
 
 
 @router.post("/billing/cancel")

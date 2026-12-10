@@ -7,11 +7,12 @@ change needs no frontend edit.
 
 from decimal import Decimal
 
+from app.services.billing.credits import CREDIT_PACKS, PUBLIC_ACTION_CREDITS
 from app.services.billing.entitlements import default_model
 from app.services.billing.errors import NoModelAvailableError
 from app.services.billing.fx import egp_price
 from app.services.billing.quotas import QUOTA_KEYS
-from app.services.billing.registry import TIERS, Catalog, ModelSpec, PlanSpec, Quota
+from app.services.billing.registry import CREDITS_KEY, TIERS, Catalog, ModelSpec, PlanSpec, Quota
 
 PROVIDER_LABELS = {
     "openai": "OpenAI", "anthropic": "Anthropic", "google": "Google", "qwen": "Qwen",
@@ -24,12 +25,7 @@ TIER_LABELS = {"basic": "Standard models", "advanced": "Advanced models", "deep"
 # already cased to read as "800 / month page & video summaries". `tier` names the models an
 # allowance buys — only the scarce tiers, since listing every standard model is a wall of names.
 QUOTA_COPY: dict[str, dict[str, str]] = {
-    "basic_summaries": {"label": "Page, video & PDF summaries", "noun": "page, video & PDF summaries", "tier": "basic"},
-    "premium_credits": {"label": "Premium credits (Advanced & Deep models)", "noun": "premium credits", "tier": "premium"},
-    "chat_messages": {"label": "AI chat messages", "noun": "AI chat messages"},
-    "note_drafts": {"label": "AI note drafts", "noun": "AI note drafts"},
-    "slide_decks": {"label": "AI slide decks", "noun": "AI slide decks"},
-    "ocr_pages": {"label": "Scanned PDF pages", "noun": "scanned PDF pages"},
+    "credits": {"label": "Credits for every AI action", "noun": "credits"},
     "transcripts": {"label": "YouTube transcripts", "noun": "YouTube transcripts"},
     "highlights": {"label": "Saved highlights", "noun": "saved highlights"},
     "notes": {"label": "Saved notes (manual)", "noun": "saved notes (manual)"},
@@ -76,20 +72,19 @@ def premium_models(catalog: Catalog, plan_id: str) -> list[ModelSpec]:
     return sorted(models, key=lambda m: (catalog.credits_for(m), m.pricing.output_per_million), reverse=True)
 
 
-def costed_names(catalog: Catalog, models: list[ModelSpec], max_shown: int = 4) -> str:
-    """What one use of each model costs: "Credits per use: Claude Opus 5.5 = 10 · +3 more"."""
-    shown = [f"{m.display_name} = {catalog.credits_for(m)}" for m in models[:max_shown]]
-    extra = len(models) - len(shown)
-    return "Credits per use: " + " · ".join(shown) + (f" · +{extra} more" if extra > 0 else "")
+def credit_pricing() -> dict[str, object]:
+    """What each action costs on a x1 model and the packs on sale, for every client to render."""
+    return {
+        "actions": dict(PUBLIC_ACTION_CREDITS),
+        "packs": [{"id": pack.id, "credits": pack.credits, "price_usd": pack.price_usd} for pack in CREDIT_PACKS],
+    }
 
 
 def quota_row(catalog: Catalog, plan: PlanSpec, key: str) -> dict[str, object]:
     quota = plan.quota(key)
     copy = QUOTA_COPY.get(key, {"label": key.replace("_", " ").capitalize(), "noun": key})
     tier = copy.get("tier")
-    if tier == "premium":
-        models = premium_models(catalog, plan.id)
-    elif tier:
+    if tier:
         models = catalog.tier_models(plan.id, tier)
         # For paid plans with many basic models, highlight the newest/strongest ones first.
         if tier == "basic" and len(models) > 4:
@@ -107,11 +102,7 @@ def quota_row(catalog: Catalog, plan: PlanSpec, key: str) -> dict[str, object]:
         "text": quota_text(quota),
         # Named so a card can say exactly which models an allowance buys, rather than "premium".
         "models": [m.display_name for m in models] if tier and quota.included else [],
-        "models_text": (
-            (costed_names(catalog, models) if tier == "premium" else names(models))
-            if tier and quota.included and models
-            else None
-        ),
+        "models_text": names(models) if tier and quota.included and models else None,
     }
 
 
@@ -131,14 +122,14 @@ def build_plan_cards(catalog: Catalog, egp_per_usd: Decimal | None = None) -> li
             "price_usd_monthly": float(plan.price_usd_monthly) if plan.price_usd_monthly is not None else None,
             "price_egp_monthly": egp_price(plan.price_usd_monthly, egp_per_usd),
             "quotas": [quota_row(catalog, plan, key) for key in QUOTA_KEYS],
-            # What one use of each premium model this plan reaches takes from its credits.
+            "credits_monthly": plan.quota(CREDITS_KEY).limit,
+            # Each model this plan reaches above the standard tier and its multiplier: one action
+            # on it costs the action's price times this.
             "credit_costs": [
                 {"model": m.display_name, "tier": m.tier, "credits": catalog.credits_for(m)}
                 for m in premium_models(catalog, plan.id)
-            ]
-            if plan.quota("premium_credits").included
-            else [],
-            # The shared daily ceiling on summaries + chat + note drafts (fine print, every plan).
+            ],
+            # The daily ceiling on actions with standard models (fine print, every plan).
             "fair_use_daily_ai_actions": catalog.fair_use_daily_actions,
             "features": [
                 {"key": key, "label": label, "included": plan.allows(key)} for key, label in FEATURE_COPY.items()

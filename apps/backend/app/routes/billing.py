@@ -10,8 +10,9 @@ from app.db.session import get_system_session, get_user_session
 from app.services.llm.speed import model_speed
 from app.services.billing.entitlements import default_model
 from app.services.billing.fx import egp_per_usd, egp_price
-from app.services.billing.metering import TIER_QUOTAS
-from app.services.billing.presentation import FEATURE_COPY, QUOTA_COPY, build_plan_cards, quota_text
+from app.db.models import CreditEvent
+from app.services.billing import credits
+from app.services.billing.presentation import FEATURE_COPY, QUOTA_COPY, build_plan_cards, credit_pricing, quota_text
 from app.services.billing.quotas import QUOTA_KEYS, quotas_for
 from app.services.billing.registry import Catalog, ModelSpec, catalog_cache
 from app.services.billing.subscriptions import current_period, effective_plan_id, get_subscription, has_paid_access
@@ -46,9 +47,9 @@ def _model_payload(catalog: Catalog, plan_id: str, model: ModelSpec, default_id:
         "is_default": model.id == default_id,
         "locked": locked,
         "required_plan": _plan_ref(catalog, required),
-        # Which allowance a request on this model spends, so the picker can show what is left.
-        "quota_key": TIER_QUOTAS.get(model.tier),
-        # Premium credits one use costs; 0 for basic models, which count as one action.
+        # Every model spends the one credits balance.
+        "quota_key": "credits",
+        # The model's multiplier: an action on it costs the action's price times this.
         "credits": catalog.credits_for(model),
     }
 
@@ -83,7 +84,11 @@ async def list_plans() -> dict[str, object]:
     async with get_system_session() as session:
         catalog = await catalog_cache.get(session)
     egp_mode = "local_pass" if settings.payments_provider_egp == "paymob" else "card_subscription"
-    return {"plans": build_plan_cards(catalog, await egp_per_usd()), "egp_mode": egp_mode}
+    return {
+        "plans": build_plan_cards(catalog, await egp_per_usd()),
+        "egp_mode": egp_mode,
+        "credits": {**credit_pricing(), "welcome": catalog.welcome_credits, "welcome_days": catalog.welcome_credit_days},
+    }
 
 
 @router.get("/billing/me")
@@ -153,8 +158,10 @@ async def billing_entitlements(user: AuthenticatedUser = Depends(get_current_use
                 if not state["unlimited"] and (state["remaining"] or 0) <= 0
                 else None,
             })
+        balance = (await credits.balance(quotas)).payload()
     return {
         "plan": {"id": plan.id, "name": plan.name},
+        "credits": {**balance, **credit_pricing()},
         "quotas": rows,
         "features": [
             {
@@ -167,6 +174,37 @@ async def billing_entitlements(user: AuthenticatedUser = Depends(get_current_use
             }
             for key, label in FEATURE_COPY.items()
         ],
+    }
+
+
+@router.get("/billing/credits/history")
+async def credit_history(
+    limit: int = Query(30, ge=1, le=100),
+    before: datetime | None = None,
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, object]:
+    """Every credit spent and added, newest first. Pass the last item's `created_at` as `before`
+    for the next page."""
+    async with get_user_session(user.id) as session:
+        query = select(CreditEvent).where(CreditEvent.user_id == user.id)
+        if before is not None:
+            query = query.where(CreditEvent.created_at < before)
+        rows = list((await session.scalars(query.order_by(CreditEvent.created_at.desc()).limit(limit + 1))).all())
+        catalog = await catalog_cache.get(session)
+    page = rows[:limit]
+    return {
+        "items": [
+            {
+                "id": str(row.id),
+                "created_at": row.created_at.isoformat(),
+                "kind": row.kind,
+                "amount": row.amount,
+                "route": row.route,
+                "model": catalog.models[row.model_id].display_name if row.model_id in catalog.models else row.model_id,
+            }
+            for row in page
+        ],
+        "has_more": len(rows) > limit,
     }
 
 

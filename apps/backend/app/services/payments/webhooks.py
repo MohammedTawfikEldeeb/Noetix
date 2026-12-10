@@ -15,14 +15,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.settings import settings
-from app.db.models import Profile, ProviderEvent, Subscription
+from app.db.models import CreditLot, Profile, ProviderEvent, Subscription
 from app.db.session import get_system_session
 from app.observability.sentry import capture_exception
 from app.services import analytics
 from app.services.email import lookup_user_contact, send_email, subscription_activated_email, subscription_cancelled_email
+from app.services.billing.credits import PACKS_BY_ID, PURCHASE_KIND, add_lot, take_back_lot
 from app.services.billing.registry import Catalog, catalog_cache
 from app.services.billing.subscriptions import apply_event, lock_user
-from app.services.payments.base import IgnoredEvent, PaymentProvider, ResolvedEvent, WebhookDelivery
+from app.services.payments.base import CreditPurchase, IgnoredEvent, PaymentProvider, ResolvedEvent, WebhookDelivery
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +196,11 @@ async def apply_delivery(
     """(status, user, note) after applying the delivery. Status is applied or ignored."""
     from app.services.payments.registry import get_provider
 
+    to_purchase = getattr(provider, "to_credit_purchase", None)
+    purchase = to_purchase(delivery) if to_purchase else None
+    if purchase is not None:
+        return await apply_credit_purchase(session, provider.name, purchase, analytics_out)
+
     try:
         resolved = provider.to_event(delivery, catalog)
     except IgnoredEvent as reason:
@@ -241,6 +247,37 @@ async def apply_delivery(
         analytics_out["plan_name"] = plan_obj.name if plan_obj is not None else (str(plan_id).title() if plan_id else "Noetix")
         analytics_out["period_end"] = sub.current_period_end if sub is not None else resolved.event.period_end
     return "applied", user_id, None
+
+
+async def apply_credit_purchase(
+    session: AsyncSession,
+    provider_name: str,
+    purchase: CreditPurchase,
+    analytics_out: dict[str, object] | None = None,
+) -> tuple[str, uuid.UUID | None, str | None]:
+    """Add a pack's credits, or take back what is left of a refunded one. Keyed on the payment,
+    so a delivery that arrives twice (or a payment.succeeded retried) adds nothing the second time."""
+    source = f"{provider_name}:{purchase.payment_id}"
+    if purchase.refunded:
+        lot_user = await session.scalar(select(CreditLot.user_id).where(CreditLot.source == source))
+        if lot_user is None:
+            return "ignored", None, "The refunded payment bought no credits."
+        await _act_as(session, lot_user)
+        removed = await take_back_lot(session, source)
+        return "applied", lot_user, f"Took back {removed} credits."
+    pack = PACKS_BY_ID.get(purchase.pack_id or "")
+    if pack is None:
+        return "ignored", None, f"Unknown credit pack '{purchase.pack_id}'."
+    if purchase.user_id is None:
+        return "ignored", None, "The payment does not say which Noetix user bought it."
+    await _act_as(session, purchase.user_id)
+    if await session.get(Profile, purchase.user_id) is None:
+        return "ignored", None, "No Noetix user matches this payment."
+    added = await add_lot(session, purchase.user_id, kind=PURCHASE_KIND, credits=pack.credits, source=source)
+    if analytics_out is not None:
+        analytics_out["event_type"] = "credits_purchased"
+        analytics_out["plan_id"] = pack.id
+    return ("applied" if added else "ignored"), purchase.user_id, None if added else "Credits already added."
 
 
 async def _notify_subscription_email(
@@ -301,7 +338,9 @@ async def process_webhook(provider: PaymentProvider, delivery: WebhookDelivery, 
         async with get_system_session() as session:
             await _record_failure(session, provider.name, delivery, f"{type(error).__name__}: {error}")
         raise
-    if status == "applied" and user_id is not None:
+    if status == "applied" and user_id is not None and analytics_meta.get("event_type") == "credits_purchased":
+        analytics.capture(user_id, "credits_purchased", {"provider": provider.name, "pack_id": analytics_meta.get("plan_id")})
+    elif status == "applied" and user_id is not None:
         analytics.capture(
             user_id,
             "subscription_changed",

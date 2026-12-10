@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     whop_webhook_secret: str | None = None
     whop_account_id: str | None = None
     whop_plan_variants: dict[str, str] = {}
+    # Credit packs (services/billing/credits.CREDIT_PACKS) -> their one-time Whop plan ids.
+    whop_credit_packs: dict[str, str] = {}
     paymob_api_base: str = "https://accept.paymob.com"
     paymob_secret_key: str | None = None
     paymob_public_key: str | None = None

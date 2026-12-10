@@ -1,12 +1,14 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
 from app.db.models import UsageEvent
 from app.services.billing import metering
-from app.services.billing.errors import QuotaExceededError
+from app.services.billing.credits import CreditSpend, action_credits
+from app.services.billing.errors import NotEnoughCreditsError, QuotaExceededError
 from app.services.billing.quotas import QuotaState
 from app.services.billing.registry import Quota
 from app.services.llm.base import ChatStream, LLMClient, LLMProviderError, TokenUsage
@@ -24,9 +26,8 @@ CATALOG = make_catalog(
         "deep": model("deep", tier="deep", price=pricing(2367, 473)),
     },
     plans={
-        "free": plan("free", 0, "basic", basic_summaries=(3, "day"), premium_credits=(1, "week"),
-                     chat_messages=20),
-        "pro": plan("pro", 1, "basic", basic_summaries=800, premium_credits=300, chat_messages=None),
+        "free": plan("free", 0, "basic", credits=20),
+        "pro": plan("pro", 1, "basic", credits=1500),
     },
     plan_models={"free": {"basic", "adv"}, "pro": {"basic", "adv", "deep"}},
 )
@@ -76,6 +77,39 @@ class FakeQuotas:
         return QuotaState(self.quota(key), len(self.consumed) - len(self.refunded), None)
 
 
+class FakeCredits:
+    """Stands in for services/billing/credits: every credit comes from the plan, recorded on the
+    FakeQuotas as a "credits" spend so a test can assert on amounts and refunds."""
+
+    @staticmethod
+    async def spend(quotas, amount, *, route, model_id, into=None):
+        spent = into or CreditSpend()
+        if amount <= 0:
+            return spent
+        if quotas.refuse_on == "credits":
+            raise NotEnoughCreditsError(amount=amount, balance=0)
+        await quotas.consume("credits", amount)
+        spent.plan += amount
+        return spent
+
+    @staticmethod
+    async def refund(quotas, spent):
+        if spent.total <= 0:
+            return
+        await quotas.refund("credits", spent.total)
+        spent.plan, spent.lots = 0, {}
+
+    @staticmethod
+    async def balance(quotas):
+        state = await quotas.state("credits")
+        return SimpleNamespace(payload=lambda: {"balance": state.remaining, "plan": {"limit": state.quota.limit}})
+
+
+@pytest.fixture(autouse=True)
+def fake_credits(monkeypatch):
+    monkeypatch.setattr(metering, "credits", FakeCredits)
+
+
 class FakeProvider:
     def __init__(self, chunks, usage=None, fail_after=None):
         self.chunks, self.fail_after, self.seen = chunks, fail_after, None
@@ -117,26 +151,25 @@ def db(monkeypatch):
     return session
 
 
-def llm(provider, user_id=USER, quota_key="premium_credits"):
+def llm(provider, user_id=USER):
+    """A request whose credit was taken when it was authorised."""
     return metering.MeteredLLM(
-        MODEL, "pro", "chat", user_id, 1000, quota_key=quota_key, provider_factory=lambda: provider
+        MODEL, "pro", "chat", user_id, 1000, spent=CreditSpend(plan=1), provider_factory=lambda: provider
     )
 
 
 MESSAGES = [{"role": "user", "content": "x" * 3000}]
 
 
-def test_the_quota_an_action_spends_depends_on_the_route_and_the_model_tier():
-    assert metering.quota_key_for("video_summary", "basic") == "basic_summaries"
-    assert metering.quota_key_for("webpage_summary", "basic") == "basic_summaries"
-    assert metering.quota_key_for("chat", "basic") == "chat_messages"
-    assert metering.quota_key_for("note_draft", "basic") == "note_drafts"
-    # Above basic the model decides, not the route: one pool of credits for both tiers.
-    assert metering.quota_key_for("chat", "advanced") == "premium_credits"
-    assert metering.quota_key_for("video_summary", "advanced") == "premium_credits"
-    assert metering.quota_key_for("note_draft", "deep") == "premium_credits"
+def test_an_action_costs_its_price_times_the_model_multiplier_times_its_blocks():
+    assert action_credits("video_summary", 1) == 1
+    assert action_credits("chat", 40) == 40
+    assert action_credits("quiz", 1) == action_credits("flashcards", 1) == 2
+    assert action_credits("slide_deck", 2, blocks=2) == 12
     # Suggested questions ride along with a summary and are not metered on their own.
-    assert metering.quota_key_for("questions", "basic") is None
+    assert action_credits("questions", 40) == 0
+    assert action_credits("an_unknown_route", 5) == 0
+    assert metering.blocks_for(0) == 1 and metering.blocks_for(30_000) == 1 and metering.blocks_for(30_001) == 2
 
 
 @pytest.mark.asyncio
@@ -156,8 +189,8 @@ async def test_what_is_left_of_the_quota_comes_back_with_the_response(db):
     stream_llm = llm(FakeProvider(["ok"], usage=TokenUsage(100, 10)))
     assert stream_llm.usage_snapshot() == {}  # nothing has run yet
     [c async for c in stream_llm.stream_chat(MESSAGES)]
-    snapshot = stream_llm.usage_snapshot()["usage"]["premium_credits"]
-    assert snapshot["limit"] == 300 and snapshot["period"] == "month"
+    snapshot = stream_llm.usage_snapshot()
+    assert snapshot["usage"]["credits"]["plan"]["limit"] == 1500 and snapshot["credits_charged"] == 1
 
 
 @pytest.mark.asyncio
@@ -170,7 +203,7 @@ async def test_a_request_that_produces_nothing_gives_its_unit_back(db):
     provider = FakeProvider(["never"], fail_after=0)
     with pytest.raises(LLMProviderError):
         [c async for c in llm(provider).stream_chat(MESSAGES)]
-    assert db.quotas.refunded == ["premium_credits"]
+    assert db.quotas.refunded == ["credits"]
     assert next(row for row in db.added if isinstance(row, UsageEvent)).status == "failed"
 
 
@@ -222,15 +255,15 @@ async def test_authorize_spends_one_unit_of_the_right_quota(monkeypatch):
     monkeypatch.setattr(metering.catalog_cache, "get", get)
 
     await metering.authorize_ai_call(USER, "video_summary")
-    assert quotas.consumed == ["basic_summaries"]
+    assert quotas.consumed == ["credits"] and quotas.amounts == [1]
     await metering.authorize_ai_call(USER, "video_summary", requested_model="adv")
-    assert quotas.consumed[-1] == "premium_credits"
+    assert quotas.consumed[-1] == "credits" and quotas.amounts[-1] == 40
 
 
 @pytest.mark.asyncio
 async def test_a_used_up_quota_refuses_before_the_provider_is_called(monkeypatch):
     quotas = FakeQuotas("free", CATALOG)
-    quotas.refuse_on = "basic_summaries"
+    quotas.refuse_on = "credits"
 
     @asynccontextmanager
     async def fake_system_session(acting_for=None):
@@ -242,7 +275,7 @@ async def test_a_used_up_quota_refuses_before_the_provider_is_called(monkeypatch
     monkeypatch.setattr(metering, "get_system_session", fake_system_session)
     monkeypatch.setattr(metering, "quotas_for", lambda *a, **k: _resolve(quotas))
     monkeypatch.setattr(metering.catalog_cache, "get", get)
-    with pytest.raises(QuotaExceededError):
+    with pytest.raises(NotEnoughCreditsError):
         await metering.authorize_ai_call(USER, "video_summary")
 
 
@@ -264,10 +297,12 @@ async def test_a_basic_tier_action_also_spends_the_shared_daily_ceiling(monkeypa
     monkeypatch.setattr(metering, "get_system_session", fake_system_session)
     monkeypatch.setattr(metering, "quotas_for", lambda *a, **k: _resolve(quotas))
     monkeypatch.setattr(metering.catalog_cache, "get", get)
-    # Pro's chat messages are unlimited by number, but a basic-tier action still spends the
-    # shared daily ceiling on top of its own monthly cap.
+    # A basic-tier action spends the shared daily ceiling on top of its credits; a premium
+    # model's price bounds it instead.
     await metering.authorize_ai_call(USER, "chat")
-    assert quotas.consumed == ["chat_messages"] and quotas.fair_use == [CATALOG.fair_use_daily_actions]
+    assert quotas.consumed == ["credits"] and quotas.fair_use == [CATALOG.fair_use_daily_actions]
+    await metering.authorize_ai_call(USER, "chat", requested_model="adv")
+    assert quotas.fair_use == [CATALOG.fair_use_daily_actions]
 
 
 @pytest.mark.asyncio
@@ -298,7 +333,7 @@ async def test_multi_pass_does_not_refund_when_earlier_pass_produced_output(db):
         FakeProvider(["never"], fail_after=0),
     ])
     metered = metering.MeteredLLM(
-        MODEL, "pro", "video_summary", USER, 1000, quota_key="premium_credits", provider_factory=lambda: next(calls)
+        MODEL, "pro", "video_summary", USER, 1000, spent=CreditSpend(plan=1), provider_factory=lambda: next(calls)
     )
     assert isinstance(metered, LLMClient)
     with pytest.raises(LLMProviderError):
@@ -317,13 +352,13 @@ async def test_multi_pass_refunds_exactly_once_when_all_passes_fail_empty(db):
         FakeProvider(["never"], fail_after=0),
     ])
     metered = metering.MeteredLLM(
-        MODEL, "pro", "video_summary", USER, 1000, quota_key="premium_credits", provider_factory=lambda: next(calls)
+        MODEL, "pro", "video_summary", USER, 1000, spent=CreditSpend(plan=1), provider_factory=lambda: next(calls)
     )
     async with metered.multi_pass():
         for _ in range(2):
             with pytest.raises(LLMProviderError):
                 await metered.complete(MESSAGES)
-    assert db.quotas.refunded == ["premium_credits"]
+    assert db.quotas.refunded == ["credits"]
 
 
 @pytest.mark.asyncio
@@ -356,7 +391,7 @@ async def test_release_refunds_an_unused_unit_exactly_once(db):
     metered = llm(FakeProvider(["ok"]))
     await metered.release()
     await metered.release()
-    assert db.quotas.refunded == ["premium_credits"]
+    assert db.quotas.refunded == ["credits"]
 
 
 @pytest.mark.asyncio
@@ -400,7 +435,7 @@ async def test_refunds_go_back_to_the_window_the_unit_was_charged_in(monkeypatch
     monkeypatch.setattr(metering, "quotas_for", recording_quotas_for)
     charged = datetime(2026, 3, 10, 23, 59, 59, tzinfo=timezone.utc)
     metered = metering.MeteredLLM(
-        MODEL, "pro", "chat", USER, 1000, quota_key="premium_credits", charged_at=charged,
+        MODEL, "pro", "chat", USER, 1000, spent=CreditSpend(plan=1), charged_at=charged,
         provider_factory=lambda: FakeProvider(["ok"]),
     )
     await metered.release()
@@ -413,25 +448,27 @@ async def test_whitespace_only_stream_refunds_quota_even_when_provider_reports_t
     metered = llm(provider)
     chunks = [c async for c in metered.stream_chat(MESSAGES)]
     assert "".join(chunks).strip() == ""
-    assert db.quotas.refunded == ["premium_credits"]
+    assert db.quotas.refunded == ["credits"]
     event = next(row for row in db.added if isinstance(row, UsageEvent))
     assert event.output_tokens == 3
 
 
-def weighted_llm(unit_cost=20, quota_key="premium_credits"):
+def weighted_llm(multiplier=20):
+    """A chat request on a x`multiplier` model whose first block was taken when authorised."""
     return metering.MeteredLLM(
-        MODEL, "pro", "chat", USER, 1000, quota_key=quota_key, unit_cost=unit_cost,
+        MODEL, "pro", "chat", USER, 1000, multiplier=multiplier, spent=CreditSpend(plan=multiplier),
         provider_factory=lambda: FakeProvider([]),
     )
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("tokens", "uses"), [(500, 1), (30_000, 1), (30_001, 2), (150_000, 5)])
-async def test_a_premium_model_pays_its_weight_once_per_block_of_input(db, tokens, uses):
+@pytest.mark.parametrize(("tokens", "blocks"), [(500, 1), (30_000, 1), (30_001, 2), (150_000, 5)])
+async def test_a_long_source_pays_once_per_block_of_input(db, tokens, blocks):
     call = weighted_llm()
-    await call.charge_for_input(tokens, basic_units=9)  # basic units never apply to credits
-    # The first use was already taken when the request was authorised.
-    assert sum(db.quotas.amounts) == (uses - 1) * 20
+    await call.charge_for_input(tokens)
+    # The first block was already taken when the request was authorised.
+    assert sum(db.quotas.amounts) == (blocks - 1) * 20
+    assert call.credits_charged == blocks * 20
 
 
 @pytest.mark.asyncio
@@ -443,12 +480,12 @@ async def test_topping_up_twice_never_charges_the_same_input_twice(db):
 
 
 @pytest.mark.asyncio
-async def test_a_basic_model_is_charged_by_units_not_by_input_size(db):
-    call = weighted_llm(unit_cost=1, quota_key="basic_summaries")
-    await call.charge_for_input(500_000)
-    assert db.quotas.amounts == []
-    await call.charge_for_input(500_000, basic_units=3)
+async def test_a_map_reduce_summary_costs_at_least_one_block_per_group_of_parts(db):
+    call = weighted_llm(multiplier=1)
+    await call.charge_for_input(500, basic_units=3)
     assert db.quotas.amounts == [2]
+    await call.charge_for_input(500_000)
+    assert db.quotas.amounts == [2, 14]
 
 
 @pytest.mark.asyncio
@@ -461,16 +498,25 @@ async def test_every_credit_comes_back_when_a_premium_request_produces_nothing(d
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("requested", "amount"), [("adv", 1), ("deep", 1), (None, 1)])
-async def test_authorising_takes_the_credits_the_chosen_model_costs(db, monkeypatch, requested, amount):
+@pytest.mark.parametrize(("requested", "expected"), [("adv", 40), ("deep", 150), (None, 1)])
+async def test_authorising_takes_the_credits_the_chosen_model_costs(db, monkeypatch, requested, expected):
     async def cached(_session):
         return CATALOG
 
     monkeypatch.setattr(metering.catalog_cache, "get", cached)
     call = await metering.authorize_ai_call(USER, "chat", requested_model=requested)
-    expected = {"adv": 5, "deep": 20, None: amount}[requested]
-    assert db.quotas.amounts == [expected] and call.unit_cost == expected
-    assert db.quotas.consumed == ["premium_credits" if requested else "chat_messages"]
+    assert db.quotas.amounts == [expected] and call.multiplier == expected and call.credits_charged == expected
+    assert db.quotas.consumed == ["credits"]
+
+
+@pytest.mark.asyncio
+async def test_a_quiz_costs_twice_a_chat_message_on_the_same_model(db, monkeypatch):
+    async def cached(_session):
+        return CATALOG
+
+    monkeypatch.setattr(metering.catalog_cache, "get", cached)
+    await metering.authorize_ai_call(USER, "quiz", requested_model="adv")
+    assert db.quotas.amounts == [80]
 
 
 @pytest.mark.asyncio
@@ -480,4 +526,4 @@ async def test_output_that_could_not_be_used_is_refunded_once_even_though_text_w
     await metered.refund_unusable()
     await metered.refund_unusable()
     await metered.release()
-    assert db.quotas.refunded == ["premium_credits"]
+    assert db.quotas.refunded == ["credits"]

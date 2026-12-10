@@ -22,15 +22,19 @@ TIERS = ("basic", "advanced", "deep")
 PERIODS = ("day", "week", "month", "total")
 EXPLICIT_CACHE_CAPABILITY = "explicit_cache"
 
-# Advanced and deep models share one monthly pool, spent in credits weighted by what the model
-# costs us: on the reference request below (one long summary) a credit buys at most
-# `egp_per_credit` of provider cost, so a plan's premium spend stays bounded whichever
-# models get picked.
-PREMIUM_CREDITS_KEY = "premium_credits"
-DEFAULT_EGP_PER_CREDIT = Decimal("0.83")
+# Every AI action spends one balance of credits. What an action costs is its route's base price
+# (credits.ACTION_CREDITS) times the model's multiplier, derived from what the model costs us: on
+# the reference request below (one long summary) one credit covers at most `egp_per_credit` of
+# provider cost, so no action ever costs more than its credits are worth whichever model runs.
+CREDITS_KEY = "credits"
+DEFAULT_EGP_PER_CREDIT = Decimal("0.1184")
 CREDIT_REFERENCE_USAGE = TokenUsage(input_tokens=25_000, output_tokens=2_000)
-# One premium action covers this much input; a longer source costs one more action per block.
-PREMIUM_INPUT_TOKENS_PER_ACTION = 30_000
+# One action covers this much input; a longer source costs one more action per block.
+INPUT_TOKENS_PER_ACTION = 30_000
+# Multipliers are rounded up to one of these, so the picker shows a few round numbers.
+MODEL_MULTIPLIERS = (1, 2, 5, 8, 15, 25, 40, 50, 75, 150)
+DEFAULT_WELCOME_CREDITS = 100
+DEFAULT_WELCOME_CREDIT_DAYS = 30
 
 
 @dataclass(frozen=True)
@@ -110,9 +114,8 @@ class PlanSpec:
     def quota(self, key: str) -> Quota:
         if key in self.limits:
             return self.limits[key]
-        # Premium credits, scanned-page reading and slide decks fail closed: a database not yet
-        # re-seeded must not give away what costs money.
-        return Quota(key, 0 if key in (PREMIUM_CREDITS_KEY, "ocr_pages", "slide_decks") else None, "month")
+        # Credits fail closed: a database not yet re-seeded must not give away what costs money.
+        return Quota(key, 0 if key == CREDITS_KEY else None, "month")
 
     def limit(self, key: str) -> int | None:
         """The plain cap for a key, or None when it is unlimited."""
@@ -127,14 +130,16 @@ class Catalog:
     default_max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
     fair_use_daily_actions: int = DEFAULT_FAIR_USE_DAILY_ACTIONS
     egp_per_credit: Decimal = DEFAULT_EGP_PER_CREDIT
+    welcome_credits: int = DEFAULT_WELCOME_CREDITS
+    welcome_credit_days: int = DEFAULT_WELCOME_CREDIT_DAYS
 
     def credits_for(self, model: ModelSpec) -> int:
-        """Premium credits one action on this model spends; 0 for basic models. Derived from
-        the model's price, rounded up, so a price change re-weights it with no second edit."""
-        if not model.is_premium:
-            return 0
+        """The model's multiplier: what one action costs on it, in units of the action's base
+        price. Derived from the model's price and rounded up to a round step, so a price change
+        re-weights it with no second edit and a credit never buys more than it is worth."""
         cost = provider_cost_egp(model.pricing, CREDIT_REFERENCE_USAGE)
-        return max(1, math.ceil(cost / self.egp_per_credit))
+        raw = max(1, math.ceil(cost / self.egp_per_credit))
+        return next((step for step in MODEL_MULTIPLIERS if step >= raw), raw)
 
     def plan(self, plan_id: str) -> PlanSpec:
         return self.plans.get(plan_id) or self.plans[DEFAULT_PLAN_ID]
@@ -241,6 +246,8 @@ def build_catalog(
         default_max_output_tokens=int(settings.get("default_max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)),
         fair_use_daily_actions=int(settings.get("fair_use_daily_ai_actions", DEFAULT_FAIR_USE_DAILY_ACTIONS)),
         egp_per_credit=Decimal(str(settings.get("egp_per_credit") or DEFAULT_EGP_PER_CREDIT)),
+        welcome_credits=int(settings.get("welcome_credits", DEFAULT_WELCOME_CREDITS)),
+        welcome_credit_days=int(settings.get("welcome_credit_days", DEFAULT_WELCOME_CREDIT_DAYS)),
     )
 
 

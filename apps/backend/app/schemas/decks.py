@@ -180,6 +180,10 @@ class DeckLabels(_Strict):
     vs: ShortText = "vs"
     # The footer's name tag: absent = "Noetix", "" = hidden, other text = the user's own.
     brand: Annotated[str, Field(max_length=40)] | None = None
+    # The person's own logo (a base64 image data URL) and brand color, kept in step with
+    # LOGO_MAX / isLogoData / isAccent in packages/slides/src/schema.ts.
+    logo: Annotated[str, Field(max_length=200_000, pattern=r"^data:image/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$")] | None = None
+    accent: Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")] | None = None
 
 
 def _unique_ids(slides: list) -> list:
@@ -217,6 +221,8 @@ class CreateDeckRequest(BaseModel):
     length: DeckLength | None = None
     # The language the person has chosen in the panel; the saved preference is the fallback.
     language: Annotated[str, Field(max_length=12)] | None = None
+    # What the person wants from this deck ("for first-year students", "add exam tips"…).
+    instructions: Annotated[str, Field(max_length=600)] | None = None
 
     @model_validator(mode="after")
     def _one_source(self) -> "CreateDeckRequest":

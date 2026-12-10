@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 
 from app.db.models import UsageEvent
 from app.db.session import get_system_session
+from app.services.billing import credits
+from app.services.billing.credits import CreditSpend, action_credits
 from app.services.billing.pricing import provider_cost_egp
 from app.services.billing.quotas import quotas_for
 from app.services.billing.registry import catalog_cache
@@ -74,28 +76,31 @@ async def ocr_page(image_jpeg: bytes) -> OcrPage:
     raise failure
 
 
-QUOTA_KEY = "ocr_pages"
+ROUTE = "pdf_ocr"
 
 
 async def read_page_for_user(user_id: uuid.UUID, image_jpeg: bytes) -> str:
-    """One page under the user's plan: take one `ocr_pages` first, give it back if nothing was
-    read, and log what the call cost."""
+    """One page under the user's plan: take its credits first, give them back if nothing was
+    read, and log what the call cost. The model is fixed and cheap, so a page always costs the
+    route's base price."""
     charged_at = datetime.now(timezone.utc)
     async with get_system_session(user_id) as session:
-        await (await quotas_for(session, user_id, charged_at)).consume(QUOTA_KEY)
+        spent = await credits.spend(
+            await quotas_for(session, user_id, charged_at), action_credits(ROUTE, 1), route=ROUTE, model_id=None
+        )
     try:
         page = await ocr_page(image_jpeg)
     except BaseException:
-        await asyncio.shield(_refund(user_id, charged_at))
+        await asyncio.shield(_refund(user_id, charged_at, spent))
         raise
     await _record(user_id, page)
     return page.text
 
 
-async def _refund(user_id: uuid.UUID, charged_at: datetime) -> None:
+async def _refund(user_id: uuid.UUID, charged_at: datetime, spent: CreditSpend) -> None:
     try:
         async with get_system_session(user_id) as session:
-            await (await quotas_for(session, user_id, charged_at)).refund(QUOTA_KEY)
+            await credits.refund(await quotas_for(session, user_id, charged_at), spent)
     except Exception:
         logger.exception("ocr.refund_failed", extra={"user_id": str(user_id)})
 
@@ -109,7 +114,7 @@ async def _record(user_id: uuid.UUID, page: OcrPage) -> None:
                 user_id=user_id,
                 event_type="ai_request",
                 request_id=uuid.uuid4(),
-                route="pdf_ocr",
+                route=ROUTE,
                 model_id=page.model,
                 status="completed",
                 input_tokens=usage.input_tokens,

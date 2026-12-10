@@ -2,14 +2,15 @@
 
 Almost every limit is a plain count of the thing itself — summaries, chat messages,
 transcripts, note drafts, saved highlights and notes — so the number the user sees on the
-pricing page is the number the backend enforces. The one exception is `premium_credits`, the
-pool advanced and deep models share, where one use costs credits according to the model.
+pricing page is the number the backend enforces. The one exception is `credits`, the balance
+every AI action spends from, where one action costs credits according to the route and the
+model (services/billing/credits.py, which also adds the credits bought beyond the plan).
 
 Two kinds of counter sit behind a quota:
 
 * stored rows (`highlights`, `notes`): counted from their own tables, so the figure cannot
   drift from reality and no backfill was ever needed;
-* actions (`basic_summaries`, `chat_messages`, ...): counted in `feature_usage`, one row per
+* actions (`credits`, `transcripts`, ...): counted in `feature_usage`, one row per
   (user, key, period start). A new period is simply a new row, so a reset needs no scheduler.
 
 `consume` is a single statement with the cap in its WHERE clause, so two concurrent requests
@@ -37,12 +38,7 @@ ROW_COUNTED = {"highlights": Highlight, "notes": Note}
 
 # Everything the entitlements endpoint reports, in the order a plan card lists them.
 QUOTA_KEYS = (
-    "basic_summaries",
-    "premium_credits",
-    "chat_messages",
-    "note_drafts",
-    "slide_decks",
-    "ocr_pages",
+    "credits",
     "transcripts",
     "highlights",
     "notes",
@@ -61,12 +57,7 @@ AI_ACTIONS_FAIR_USE_KEY = "ai_actions"
 
 # Shown when a quota runs out. Reads as "You have used your 20 chat messages for this month."
 QUOTA_LABELS = {
-    "basic_summaries": "summaries",
-    "premium_credits": "premium credits",
-    "chat_messages": "chat messages",
-    "note_drafts": "AI note drafts",
-    "slide_decks": "slide decks",
-    "ocr_pages": "scanned PDF pages",
+    "credits": "credits",
     "transcripts": "YouTube transcripts",
     "highlights": "saved highlights",
     "notes": "saved notes",

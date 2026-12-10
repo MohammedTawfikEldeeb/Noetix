@@ -8,7 +8,7 @@ from sqlalchemy import desc, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
-from app.db.models import ContentItem, Conversation, Highlight, Note, SlideDeck, Summary, UserPreference
+from app.db.models import ContentItem, Conversation, FlashcardDeck, Highlight, Note, Quiz, SlideDeck, Summary, UserPreference
 from app.db.session import get_system_session, get_user_session
 from app.routes.highlights import highlight_payload
 from app.routes.notes import note_payload
@@ -85,6 +85,8 @@ async def list_library(
     highlights_counts: dict[UUID, int] = {}
     conversations_counts: dict[UUID, int] = {}
     decks_counts: dict[UUID, int] = {}
+    quizzes_counts: dict[UUID, int] = {}
+    flashcard_counts: dict[UUID, int] = {}
     if items and hasattr(db, "execute"):
         content_ids = [item.id for item in items]
         summary_ids = set((await db.scalars(
@@ -120,6 +122,20 @@ async def list_library(
                 .group_by(SlideDeck.content_id)
             )).all()
         }
+        quizzes_counts = {
+            cid: int(count) for cid, count in (await db.execute(
+                select(Quiz.content_id, func.count(Quiz.id))
+                .where(Quiz.user_id == user.id, Quiz.content_id.in_(content_ids))
+                .group_by(Quiz.content_id)
+            )).all()
+        }
+        flashcard_counts = {
+            cid: int(count) for cid, count in (await db.execute(
+                select(FlashcardDeck.content_id, func.count(FlashcardDeck.id))
+                .where(FlashcardDeck.user_id == user.id, FlashcardDeck.content_id.in_(content_ids))
+                .group_by(FlashcardDeck.content_id)
+            )).all()
+        }
 
     return {
         "items": [{
@@ -139,6 +155,8 @@ async def list_library(
             "highlights_count": highlights_counts.get(item.id, 0),
             "conversations_count": conversations_counts.get(item.id, 0),
             "decks_count": decks_counts.get(item.id, 0),
+            "quizzes_count": quizzes_counts.get(item.id, 0),
+            "flashcard_sets_count": flashcard_counts.get(item.id, 0),
         } for item in items],
         "total": total,
         "has_more": page_offset + len(items) < total,
@@ -346,7 +364,7 @@ async def ocr_pdf_page(
     request: PdfOcrPageRequest,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, str]:
-    """Reads one scanned page into text. Spends one `ocr_pages`; a failed read is not charged."""
+    """Reads one scanned page into text. Spends one page of credits; a failed read is not charged."""
     try:
         image = base64.b64decode(request.image, validate=True)
     except ValueError:

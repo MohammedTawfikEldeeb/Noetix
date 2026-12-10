@@ -192,7 +192,7 @@ def test_a_paid_membership_unlocks_the_plan(make_user, client, plan):
     deliver(client, "membership.activated", membership(user, plan))
     me = user.get("/billing/me").json()
     assert me["plan"]["id"] == plan and me["subscription"]["provider"] == "whop"
-    assert quota(user, "chat_messages")["limit"] == {"starter": 200, "pro": 500, "ultimate": 4000}[plan]
+    assert quota(user, "credits")["limit"] == {"starter": 500, "pro": 1500, "ultimate": 3000}[plan]
     assert quota(user, "exports")["used"] == 0  # a new billing period starts the counters again
 
 
@@ -228,7 +228,7 @@ def test_renewal_moves_the_period_and_refills_every_allowance(make_user, client,
     user.post("/exports/obsidian")
     deliver(client, "membership.updated", membership(user, start=NOW - timedelta(seconds=30)))
     assert row(admin_engine, user)["current_period_start"] > first + timedelta(days=28)
-    for key in ("chat_messages", "basic_summaries", "premium_credits", "exports"):
+    for key in ("credits", "transcripts", "exports"):
         assert quota(user, key)["used"] == 0, key
 
 
@@ -251,7 +251,7 @@ def test_cancelling_keeps_access_until_the_period_ends(make_user, client, admin_
     with admin_engine.begin() as connection:  # the period passes with no further webhook
         connection.execute(text("update subscriptions set current_period_start = now() - interval '31 days', current_period_end = now() - interval '1 second' where user_id=:u"), {"u": user.id})
     assert plan_of(user) == "free"
-    assert quota(user, "chat_messages")["limit"] == 5
+    assert quota(user, "credits")["limit"] == 20
 
 
 @pytest.mark.parametrize("status", ["expired", "completed"])

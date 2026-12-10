@@ -17,7 +17,7 @@ from app.db.session import get_system_session
 from app.routes import chat as chat_routes
 from app.routes import summaries as summary_routes
 from app.services.billing import metering
-from app.services.billing.errors import PlanFeatureError, QuotaExceededError
+from app.services.billing.errors import NotEnoughCreditsError, PlanFeatureError, QuotaExceededError
 from app.services.billing.quotas import period_start_for, quotas_for
 from app.services.billing.registry import load_catalog
 from app.services.billing.seed import load_catalog as load_seed
@@ -26,20 +26,15 @@ from tests.integration.conftest import scalar, set_plan
 
 PROMISED = {
     #                        free            starter           pro               ultimate
-    "basic_summaries":      {"free": (5, "week"), "starter": (300, "month"), "pro": (1000, "month"), "ultimate": (4000, "month")},
-    "premium_credits":      {"free": (0, "month"), "starter": (0, "month"), "pro": (300, "month"), "ultimate": (1000, "month")},
-    "chat_messages":        {"free": (5, "week"), "starter": (200, "month"), "pro": (500, "month"), "ultimate": (4000, "month")},
-    "note_drafts":          {"free": (5, "week"), "starter": (200, "month"), "pro": (500, "month"), "ultimate": (4000, "month")},
-    "slide_decks":          {"free": (1, "week"), "starter": (20, "month"), "pro": (100, "month"), "ultimate": (300, "month")},
+    "credits":              {"free": (20, "month"), "starter": (500, "month"), "pro": (1500, "month"), "ultimate": (3000, "month")},
     "transcripts":          {"free": (20, "month"), "starter": (500, "month"), "pro": (1500, "month"), "ultimate": (4000, "month")},
     "highlights":           {"free": (None, "total"), "starter": (None, "total"), "pro": (None, "total"), "ultimate": (None, "total")},
     "notes":                {"free": (None, "total"), "starter": (None, "total"), "pro": (None, "total"), "ultimate": (None, "total")},
     "exports":              {"free": (None, "month"), "starter": (None, "month"), "pro": (None, "month"), "ultimate": (None, "month")},
-    "ocr_pages": {"free": (0, "month"), "starter": (300, "month"), "pro": (1500, "month"), "ultimate": (5000, "month")},
     "pdf_cloud_storage_mb": {"free": (0, "total"), "starter": (500, "total"), "pro": (5000, "total"), "ultimate": (20000, "total")},
 }
 PLANS = ["free", "starter", "pro", "ultimate"]
-COUNTED = ["basic_summaries", "premium_credits", "chat_messages", "note_drafts", "slide_decks", "transcripts", "exports"]
+COUNTED = ["credits", "transcripts", "exports"]
 FEATURES = {
     "free": {"web_pdf_reader": True, "export_markdown": True, "long_pdfs": False, "priority_support": False},
     "starter": {"web_pdf_reader": True, "export_markdown": True, "long_pdfs": True, "priority_support": False},
@@ -113,7 +108,7 @@ async def test_counted_quota_grants_the_last_unit_then_refuses(make_user, admin_
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("plan", PLANS)
-@pytest.mark.parametrize("key", ["chat_messages", "basic_summaries", "exports"])
+@pytest.mark.parametrize("key", ["credits", "transcripts"])
 async def test_twenty_simultaneous_requests_cannot_pass_the_limit(make_user, admin_engine, plan, key):
     limit, period = PROMISED[key][plan]
     if limit is None:
@@ -215,33 +210,33 @@ async def test_models_each_plan_may_use(make_user, plan):
         await llm.release()
     async with get_system_session(user.id) as session:
         quotas = await _quotas(user, session)
-        assert await quotas.used("chat_messages") == 0 and await quotas.used("premium_credits") == 0
+        assert await quotas.used("credits") == 0
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("plan", ["pro", "ultimate"])
-async def test_premium_models_spend_their_credit_price_and_run_out(make_user, admin_engine, plan):
-    limit = PROMISED["premium_credits"][plan][0]
+@pytest.mark.parametrize("plan", PLANS)
+async def test_every_model_spends_its_price_and_runs_out(make_user, admin_engine, plan):
+    limit = PROMISED["credits"][plan][0]
     user = _user(make_user, plan)
     async with get_system_session(user.id) as session:
         catalog = await load_catalog(session)
         quotas = await _quotas(user, session)
-        start = quotas.billing_start
-    premium = [m for m in catalog.models.values() if m.is_active and m.id in catalog.plan_models[plan] and m.tier in ("advanced", "deep")]
-    assert premium, "the plan sells premium credits but has no premium model"
-    for model in premium:
-        _put_usage(admin_engine, user.id, "premium_credits", start, 0)
+        start = period_start_for("month", quotas.now, quotas.billing_start)
+    models = [m for m in catalog.models.values() if m.is_active and m.id in catalog.plan_models[plan]]
+    for model in models:
         price = catalog.credits_for(model)
-        assert price >= 1
+        if price > limit:
+            continue
+        _put_usage(admin_engine, user.id, "credits", start, 0)
         llm = await metering.authorize_ai_call(user.id, "chat", requested_model=model.id)
-        assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='premium_credits'", u=user.id) == price
+        assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='credits'", u=user.id) == price
         await llm.release()  # nothing was produced: every credit comes back
-        assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='premium_credits'", u=user.id) == 0
+        assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='credits'", u=user.id) == 0
 
-        _put_usage(admin_engine, user.id, "premium_credits", start, limit - price + 1)  # one credit short
-        with pytest.raises(QuotaExceededError) as refused:
+        _put_usage(admin_engine, user.id, "credits", start, limit - price + 1)  # one credit short
+        with pytest.raises(NotEnoughCreditsError) as refused:
             await metering.authorize_ai_call(user.id, "chat", requested_model=model.id)
-        assert refused.value.extra["limit"] == limit
+        assert refused.value.extra["amount"] == price and refused.value.extra["balance"] == price - 1
 
 
 @pytest.mark.asyncio
@@ -254,23 +249,21 @@ async def test_daily_fair_use_ceiling_stops_basic_ai_and_gives_the_unit_back(mak
         await metering.authorize_ai_call(user.id, "chat")
     assert (refused.value.extra["limit_key"], refused.value.extra["required_plan"]) == ("ai_actions", None)
     async with get_system_session(user.id) as session:
-        assert await (await _quotas(user, session)).used("chat_messages") == 0
+        assert await (await _quotas(user, session)).used("credits") == 0
 
 
 @pytest.mark.asyncio
-async def test_weekly_free_allowance_returns_after_seven_days(make_user, admin_engine):
+async def test_free_credits_return_with_the_next_month(make_user, admin_engine):
     user = make_user()
     async with get_system_session(user.id) as session:
-        quotas = await _quotas(user, session)
-        month_start = quotas.billing_start
-    now = month_start + timedelta(days=2)
-    week1 = period_start_for("week", now, month_start)
-    _put_usage(admin_engine, user.id, "chat_messages", week1, 5)
+        month_start = (await _quotas(user, session)).billing_start
+    _put_usage(admin_engine, user.id, "credits", month_start, 20)
     async with get_system_session(user.id) as session:
-        with pytest.raises(QuotaExceededError):
-            await (await quotas_for(session, user.id, now)).consume("chat_messages")
+        with pytest.raises(NotEnoughCreditsError):
+            await metering.credits.spend(await quotas_for(session, user.id), 1, route="chat", model_id=None)
+    next_month = (month_start + timedelta(days=32)).replace(day=1, hour=0, minute=1)
     async with get_system_session(user.id) as session:
-        await (await quotas_for(session, user.id, month_start + timedelta(days=7, minutes=1))).consume("chat_messages")
+        await metering.credits.spend(await quotas_for(session, user.id, next_month), 1, route="chat", model_id=None)
 
 
 def test_an_expired_subscription_falls_back_to_free_limits(make_user, admin_engine):
@@ -280,7 +273,7 @@ def test_an_expired_subscription_falls_back_to_free_limits(make_user, admin_engi
         connection.execute(text("UPDATE subscriptions SET current_period_start = now() - interval '40 days', current_period_end = now() - interval '1 minute' WHERE user_id = :u"), {"u": user.id})
     body = user.get("/billing/entitlements").json()
     assert body["plan"]["id"] == "free"
-    assert next(r for r in body["quotas"] if r["key"] == "chat_messages")["limit"] == 5
+    assert body["credits"]["plan"]["limit"] == 20
 
 
 # ---- every AI route over HTTP spends the right counter and refuses at the free limit ----
@@ -305,7 +298,7 @@ def fake_model(monkeypatch):
 
 
 @pytest.mark.parametrize("route", ["chat", "webpage_summary", "video_summary"])
-def test_each_ai_route_allows_five_free_uses_then_returns_402(make_user, admin_engine, fake_model, route):
+def test_each_ai_route_spends_a_credit_and_returns_402_when_they_run_out(make_user, admin_engine, fake_model, route):
     user = make_user()
     pages = []
     for n in range(6):
@@ -331,6 +324,11 @@ def test_each_ai_route_allows_five_free_uses_then_returns_402(make_user, admin_e
             return user.post("/summaries/webpage/stream", json={"content_id": pages[n]})
         return user.post("/summaries/stream", json={"source_url": f"https://www.youtube.com/watch?v={videos[n]}"})
 
+    async def month_start():
+        async with get_system_session(user.id) as session:
+            return period_start_for("month", (await _quotas(user, session)).now, (await _quotas(user, session)).billing_start)
+
+    _put_usage(admin_engine, user.id, "credits", asyncio.run(month_start()), 15)
     for n in range(5):
         response = call(n)
         assert response.status_code == 200, response.text
@@ -339,9 +337,9 @@ def test_each_ai_route_allows_five_free_uses_then_returns_402(make_user, admin_e
 
     refused = call(5)
     assert refused.status_code == 402, refused.text
-    key = "chat_messages" if route == "chat" else "basic_summaries"
-    assert (refused.json()["error"]["code"], refused.json()["error"]["limit_key"], refused.json()["error"]["limit"]) == ("plan_limit_reached", key, 5)
-    assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key=:k", u=user.id, k=key) == 5
+    error = refused.json()["error"]
+    assert (error["code"], error["limit_key"], error["amount"], error["balance"]) == ("not_enough_credits", "credits", 1, 0)
+    assert scalar(admin_engine, "select used from feature_usage where user_id=:u and key='credits'", u=user.id) == 20
 
     set_plan(admin_engine, user.id, "starter")  # upgrading unblocks the very next request
     assert call(5).status_code == 200

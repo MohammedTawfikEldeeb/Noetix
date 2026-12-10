@@ -8,7 +8,6 @@ import pytest
 
 from app.schemas.decks import ICON_NAMES, LAYOUTS, THEMES, DeckUpdate, RewriteSlideRequest
 from app.services import decks
-from app.services.billing import metering
 
 SLIDES_SCHEMA = Path(__file__).resolve().parents[4] / "packages" / "slides" / "src" / "schema.ts"
 
@@ -196,11 +195,11 @@ def test_a_rewrite_may_carry_the_slide_as_the_editor_shows_it():
 # ─────────────────────────── billing ───────────────────────────
 
 
-def test_a_deck_spends_the_slide_deck_allowance_and_a_rewrite_spends_nothing_at_the_basic_tier():
-    assert metering.quota_key_for("slide_deck", "basic") == "slide_decks"
-    assert metering.quota_key_for("slide_rewrite", "basic") is None
-    assert metering.quota_key_for("slide_deck", "advanced") == "premium_credits"
-    assert "slide_decks" in metering.FAIR_USE_ROUTE_KEYS
+def test_a_deck_costs_three_credits_and_a_rewrite_costs_nothing():
+    from app.services.billing.credits import action_credits
+
+    assert action_credits("slide_deck", 1) == 3
+    assert action_credits("slide_rewrite", 1) == 0
 
 
 def test_every_slide_prompt_keeps_latin_words_as_written():
@@ -211,3 +210,66 @@ def test_every_slide_prompt_keeps_latin_words_as_written():
     rewrite = rewrite_messages(deck_title="Rust", outline=["a"], slide={"layout": "cover"}, instruction=None, language="ar")
     for messages in (built, notes, rewrite):
         assert KEEP_LATIN in messages[0]["content"]
+
+
+# ─────────────────────────── the person's brand and instructions ───────────────────────────
+
+def test_labels_accept_a_logo_and_brand_color():
+    from app.schemas.decks import DeckLabels
+
+    labels = DeckLabels(brand="Cairo University", logo="data:image/png;base64,iVBORw0KGgo=", accent="#1A2b3C")
+    assert labels.logo.startswith("data:image/png;base64,")
+    assert labels.accent == "#1A2b3C"
+
+
+@pytest.mark.parametrize("logo", [
+    "https://example.com/logo.png",
+    "data:text/html;base64,PGgxPg==",
+    "data:image/png;base64,not base64!",
+    "data:image/png;base64," + "A" * 200_000,
+], ids=["remote-url", "not-an-image", "not-base64", "too-big"])
+def test_labels_refuse_a_logo_that_is_not_a_small_inline_image(logo):
+    from pydantic import ValidationError
+
+    from app.schemas.decks import DeckLabels
+
+    with pytest.raises(ValidationError):
+        DeckLabels(logo=logo)
+
+
+def test_labels_refuse_a_color_that_is_not_hex():
+    from pydantic import ValidationError
+
+    from app.schemas.decks import DeckLabels
+
+    with pytest.raises(ValidationError):
+        DeckLabels(accent="red; background:url(x)")
+
+
+def test_deck_prompt_carries_the_persons_instructions():
+    from app.services.decks import deck_messages
+
+    built = deck_messages(
+        title="Rust", material="x", output_language=None, source_language="en", length="short",
+        instructions="  For first-year students,\n add exam tips ",
+    )
+    user = built[1]["content"]
+    assert "For first-year students, add exam tips" in user
+    assert "never invent facts" in user
+
+
+def test_deck_prompt_without_instructions_has_no_wishes_block():
+    from app.services.decks import deck_messages
+
+    built = deck_messages(title="Rust", material="x", output_language=None, source_language="en", length="short")
+    assert "<<<" not in built[1]["content"]
+
+
+def test_create_request_caps_instructions():
+    from pydantic import ValidationError
+
+    from app.schemas.decks import CreateDeckRequest
+
+    CreateDeckRequest(source_url="https://www.youtube.com/watch?v=abcdefghijk", instructions="a" * 600)
+    with pytest.raises(ValidationError):
+        CreateDeckRequest(source_url="https://www.youtube.com/watch?v=abcdefghijk", instructions="a" * 601)

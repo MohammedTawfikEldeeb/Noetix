@@ -79,39 +79,39 @@ async def _force_quota(user_id, key, limit, period="month"):
 
 @pytest.mark.asyncio
 async def test_concurrent_requests_cannot_spend_the_same_last_unit(billing_user):
-    await _force_quota(billing_user, "chat_messages", 2)
+    await _force_quota(billing_user, "credits", 2)
 
     async def spend():
         async with get_system_session() as session:
             quotas = await quotas_for(session, user_id=billing_user, now=NOW)
-            object.__setattr__(quotas.plan, "limits", {**quotas.plan.limits, "chat_messages": Quota("chat_messages", 2, "month")})
-            await quotas.consume("chat_messages")
+            object.__setattr__(quotas.plan, "limits", {**quotas.plan.limits, "credits": Quota("credits", 2, "month")})
+            await quotas.consume("credits")
 
     results = await asyncio.gather(*[spend() for _ in range(6)], return_exceptions=True)
     refused = [r for r in results if isinstance(r, QuotaExceededError)]
     assert len(results) - len(refused) == 2
     assert len(refused) == 4
-    assert await _used(billing_user, "chat_messages") == 2
+    assert await _used(billing_user, "credits") == 2
 
 
 @pytest.mark.asyncio
 async def test_a_refund_puts_the_unit_back_and_never_goes_below_zero(billing_user):
-    await _consume(billing_user, "chat_messages", 1)
+    await _consume(billing_user, "credits", 1)
     async with get_system_session() as session:
         quotas = await quotas_for(session, billing_user, NOW)
-        await quotas.refund("chat_messages")
-        await quotas.refund("chat_messages")
-    assert await _used(billing_user, "chat_messages") == 0
+        await quotas.refund("credits")
+        await quotas.refund("credits")
+    assert await _used(billing_user, "credits") == 0
 
 
 @pytest.mark.asyncio
 async def test_usage_is_counted_per_period_so_a_new_window_starts_clean(billing_user):
-    await _consume(billing_user, "chat_messages", 2)
-    assert await _used(billing_user, "chat_messages") == 2
+    await _consume(billing_user, "credits", 2)
+    assert await _used(billing_user, "credits") == 2
     async with get_system_session() as session:
         # A row from an older window is still there, but it is not what "used" reads.
-        session.add(FeatureUsage(user_id=billing_user, key="chat_messages", period_start=EPOCH, used=99))
-    assert await _used(billing_user, "chat_messages") == 2
+        session.add(FeatureUsage(user_id=billing_user, key="credits", period_start=EPOCH, used=99))
+    assert await _used(billing_user, "credits") == 2
 
 
 @pytest.mark.asyncio
@@ -146,8 +146,8 @@ async def test_a_plan_change_in_the_same_period_widens_the_caps_at_once(billing_
     async with get_system_session() as session:
         quotas = await quotas_for(session, billing_user, NOW)
     assert quotas.plan_id == "pro"
-    free_cap = (await load_seed())["plans"][0]["limits"]["basic_summaries"]["limit"] if False else 3
-    assert (quotas.quota("basic_summaries").limit or 10**9) > free_cap
+    free_cap = (await load_seed())["plans"][0]["limits"]["credits"]["limit"] if False else 3
+    assert (quotas.quota("credits").limit or 10**9) > free_cap
 
 
 @pytest.mark.asyncio
@@ -164,7 +164,7 @@ async def test_cancelled_subscription_keeps_access_then_expired_reverts_to_free(
 
 @pytest.mark.asyncio
 async def test_users_can_read_but_never_write_their_own_usage(billing_user):
-    await _consume(billing_user, "chat_messages", 1)
+    await _consume(billing_user, "credits", 1)
     async with get_user_session(billing_user) as session:
         assert await session.scalar(select(FeatureUsage.used).where(FeatureUsage.user_id == billing_user)) == 1
     async with get_user_session(billing_user) as session:
@@ -173,7 +173,7 @@ async def test_users_can_read_but_never_write_their_own_usage(billing_user):
     with pytest.raises(DBAPIError):
         async with get_user_session(billing_user) as session:
             await session.execute(
-                text("INSERT INTO feature_usage (user_id, key, period_start, used) VALUES (:u, 'chat_messages', now(), 0)"),
+                text("INSERT INTO feature_usage (user_id, key, period_start, used) VALUES (:u, 'credits', now(), 0)"),
                 {"u": billing_user},
             )
     with pytest.raises(DBAPIError):
@@ -236,9 +236,9 @@ async def test_a_paid_membership_webhook_upgrades_the_user_and_a_replay_changes_
         assert sub.provider_subscription_id == "mem_" + message_id and sub.provider_manage_url
     assert (await _provider_event(message_id)).status == "applied"
 
-    before = await _used(billing_user, "chat_messages")
+    before = await _used(billing_user, "credits")
     assert await process_webhook(provider, delivery, NOW) == "duplicate"
-    assert await _used(billing_user, "chat_messages") == before
+    assert await _used(billing_user, "credits") == before
 
 
 @pytest.mark.asyncio

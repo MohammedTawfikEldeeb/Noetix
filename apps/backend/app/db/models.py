@@ -358,6 +358,103 @@ class SlideDeckRevision(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class Quiz(TimestampMixin, Base):
+    """A quiz made from a library item. `questions` holds the questions with their options, the
+    right answer and its explanation (app/schemas/quizzes.py); attempts are graded on the server."""
+
+    __tablename__ = "quizzes"
+    __table_args__ = (
+        CheckConstraint("dir IN ('ltr', 'rtl')", name="ck_quizzes_dir"),
+        CheckConstraint("difficulty IN ('easy', 'medium', 'hard')", name="ck_quizzes_difficulty"),
+        CheckConstraint("jsonb_typeof(questions) = 'array'", name="ck_quizzes_questions_array"),
+        ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_quizzes_content_owner"),
+        UniqueConstraint("id", "user_id", name="uq_quizzes_id_user"),
+        Index("ix_quizzes_user_content_updated", "user_id", "content_id", "updated_at"),
+        Index("ix_quizzes_user_updated", "user_id", "updated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    content_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    language: Mapped[str] = mapped_column(String(35), nullable=False)
+    dir: Mapped[str] = mapped_column(String(3), nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(16), nullable=False)
+    questions: Mapped[list] = mapped_column(JSONB, nullable=False)
+    model: Mapped[str | None] = mapped_column(String(128))
+
+
+class QuizAttempt(Base):
+    """One run through a quiz: the choices made and the score the server gave them."""
+
+    __tablename__ = "quiz_attempts"
+    __table_args__ = (
+        CheckConstraint("score >= 0 AND score <= total", name="ck_quiz_attempts_score"),
+        CheckConstraint("jsonb_typeof(answers) = 'array'", name="ck_quiz_attempts_answers_array"),
+        ForeignKeyConstraint(["quiz_id", "user_id"], ["quizzes.id", "quizzes.user_id"], ondelete="CASCADE", name="fk_quiz_attempts_quiz_owner"),
+        Index("ix_quiz_attempts_user_quiz_created", "user_id", "quiz_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    quiz_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    answers: Mapped[list] = mapped_column(JSONB, nullable=False)
+    score: Mapped[int] = mapped_column(Integer, nullable=False)
+    total: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class FlashcardDeck(TimestampMixin, Base):
+    """A set of flashcards made from a library item; its cards are rows of their own so a review
+    updates one card, not the whole deck."""
+
+    __tablename__ = "flashcard_decks"
+    __table_args__ = (
+        CheckConstraint("dir IN ('ltr', 'rtl')", name="ck_flashcard_decks_dir"),
+        ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_flashcard_decks_content_owner"),
+        UniqueConstraint("id", "user_id", name="uq_flashcard_decks_id_user"),
+        Index("ix_flashcard_decks_user_content_updated", "user_id", "content_id", "updated_at"),
+        Index("ix_flashcard_decks_user_updated", "user_id", "updated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    content_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    language: Mapped[str] = mapped_column(String(35), nullable=False)
+    dir: Mapped[str] = mapped_column(String(3), nullable=False)
+    model: Mapped[str | None] = mapped_column(String(128))
+
+
+class Flashcard(TimestampMixin, Base):
+    """One card and where it stands in spaced review (app/services/flashcards.py schedules it).
+    A card never reviewed has `reps` 0 and is due at once."""
+
+    __tablename__ = "flashcards"
+    __table_args__ = (
+        CheckConstraint("interval_days >= 0", name="ck_flashcards_interval_nonnegative"),
+        CheckConstraint("ease >= 1.3 AND ease <= 3.0", name="ck_flashcards_ease_range"),
+        CheckConstraint("reps >= 0 AND lapses >= 0", name="ck_flashcards_counts_nonnegative"),
+        ForeignKeyConstraint(["deck_id", "user_id"], ["flashcard_decks.id", "flashcard_decks.user_id"], ondelete="CASCADE", name="fk_flashcards_deck_owner"),
+        Index("ix_flashcards_user_deck_position", "user_id", "deck_id", "position"),
+        Index("ix_flashcards_user_due", "user_id", "due_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    deck_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    front: Mapped[str] = mapped_column(Text, nullable=False)
+    back: Mapped[str] = mapped_column(Text, nullable=False)
+    src: Mapped[dict | None] = mapped_column(JSONB)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    interval_days: Mapped[float] = mapped_column(Numeric(8, 4, asdecimal=False), nullable=False, server_default=text("0"))
+    ease: Mapped[float] = mapped_column(Numeric(4, 2, asdecimal=False), nullable=False, server_default=text("2.5"))
+    reps: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    lapses: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Highlight(TimestampMixin, Base):
     __tablename__ = "highlights"
     __table_args__ = (
@@ -626,6 +723,51 @@ class RevokedAuthSession(Base):
     session_id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class CreditLot(Base):
+    """Credits an account holds beyond its plan's monthly allowance: the welcome gift on sign-up
+    and every credit pack bought. Spent after the plan's monthly credits, oldest expiry first;
+    `remaining` is what is left of `credits`. Only the system session writes them."""
+
+    __tablename__ = "credit_lots"
+    __table_args__ = (
+        CheckConstraint("credits > 0", name="ck_credit_lots_credits_positive"),
+        CheckConstraint("remaining >= 0 AND remaining <= credits", name="ck_credit_lots_remaining_range"),
+        CheckConstraint("kind IN ('welcome', 'purchase', 'gift')", name="ck_credit_lots_kind"),
+        Index("ix_credit_lots_user_expires", "user_id", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    credits: Mapped[int] = mapped_column(Integer, nullable=False)
+    remaining: Mapped[int] = mapped_column(Integer, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What created it, unique so a retried webhook or a second sign-up request adds nothing:
+    # "whop:<payment id>" for a purchase, "welcome:<user id>" for the gift.
+    source: Mapped[str] = mapped_column(String(160), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class CreditEvent(Base):
+    """The credit history a user sees: one row per action that spent credits (negative `amount`)
+    and per credit lot added (positive). A spend's row is updated in place when a long source
+    costs more, and deleted when the action is refunded, so the list never shows a refund pair."""
+
+    __tablename__ = "credit_events"
+    __table_args__ = (
+        CheckConstraint("kind IN ('spend', 'welcome', 'purchase', 'gift', 'refund')", name="ck_credit_events_kind"),
+        Index("ix_credit_events_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    route: Mapped[str | None] = mapped_column(String(32))
+    model_id: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 

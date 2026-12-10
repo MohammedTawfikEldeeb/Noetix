@@ -134,3 +134,38 @@ class PlanFeatureError(BillingError):
         if plan_name is not None:
             extra["plan_name"] = plan_name
         super().__init__("feature_not_in_plan", message, 403, **extra)
+
+
+class NotEnoughCreditsError(BillingError):
+    """The balance cannot cover the action. Nothing was taken.
+
+    The client gets what the action needs and what is left, so it can offer a credit pack or
+    the cheapest plan with more credits.
+    """
+
+    def __init__(
+        self,
+        amount: int,
+        balance: int,
+        required_plan: str | None = None,
+        required_plan_name: str | None = None,
+        plan_id: str | None = None,
+        resets_at: str | None = None,
+    ):
+        message = (
+            f"This needs {amount:,} credits and you have {balance:,} left. Buy more credits or upgrade your plan."
+            if balance > 0
+            else "You have no credits left. Buy more credits or upgrade your plan."
+        )
+        super().__init__(
+            "not_enough_credits",
+            message,
+            402,
+            limit_key="credits",
+            amount=amount,
+            balance=balance,
+            required_plan=required_plan,
+            required_plan_name=required_plan_name,
+            plan_id=plan_id,
+            resets_at=resets_at,
+        )

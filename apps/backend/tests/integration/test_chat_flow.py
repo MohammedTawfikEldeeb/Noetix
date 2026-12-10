@@ -10,7 +10,7 @@ import pytest
 
 from app.routes import chat as chat_routes
 from app.services.llm.base import ChatStream
-from tests.integration.conftest import scalar
+from tests.integration.conftest import scalar, use_credits
 
 ANSWER = "## Pricing\n\n| Plan | Price |\n|---|---|\n| Pro | $9 |\n\n1. Start free\n\n2. Upgrade later"
 
@@ -86,9 +86,10 @@ def test_another_user_cannot_read_or_continue_my_conversation(make_user):
     assert _ask(stranger, content_id, conversation_id=conversation_id).status_code == 404
 
 
-def test_free_chat_allows_five_messages_a_week_then_offers_an_upgrade(make_user, admin_engine):
+def test_free_chat_spends_a_credit_a_message_then_offers_an_upgrade(make_user, admin_engine):
     user = make_user()
     content_id = _page(user)
+    use_credits(admin_engine, user.id, 15)
     for _ in range(5):
         assert _events(_ask(user, content_id))[-1]["type"] == "done"
 
@@ -96,8 +97,8 @@ def test_free_chat_allows_five_messages_a_week_then_offers_an_upgrade(make_user,
 
     assert refused.status_code == 402, refused.text
     error = refused.json()["error"]
-    assert (error["code"], error["limit"], error["period"], error["plan_id"]) == ("plan_limit_reached", 5, "week", "free")
-    assert error["resets_at"]
+    assert (error["code"], error["amount"], error["balance"], error["plan_id"]) == ("not_enough_credits", 1, 0, "free")
+    assert error["resets_at"] and error["required_plan"] == "starter"
     # Five answered questions, each recorded once: nothing is stored for the refused sixth.
     assert scalar(admin_engine, "select count(*) from messages where user_id = :id and role = 'user'", id=user.id) == 5
     assert scalar(admin_engine, "select count(*) from usage_events where user_id = :id", id=user.id) >= 5
@@ -116,6 +117,7 @@ def test_a_failing_model_gives_the_message_back(make_user, admin_engine, monkeyp
 
     user = make_user()
     content_id = _page(user)
+    use_credits(admin_engine, user.id, 15)
 
     class BrokenProvider(FakeProvider):
         def stream_chat(self, messages, **_kwargs):
@@ -139,7 +141,7 @@ def test_a_failing_model_gives_the_message_back(make_user, admin_engine, monkeyp
         assert (events[-1]["type"], events[-1]["code"]) == ("error", "CHAT_FAILED"), events
     assert scalar(admin_engine, "select count(*) from messages where user_id = :id", id=user.id) == 0
 
-    # Six failures, yet all five weekly messages are still there: every unit was refunded.
+    # Six failures, yet all five credits are still there: every one was refunded.
     use(FakeProvider)
     for _ in range(5):
         assert _events(_ask(user, content_id))[-1]["type"] == "done"

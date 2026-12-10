@@ -20,9 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
-from app.db.models import ContentItem, PdfContent, SlideDeck, SlideDeckRevision, Summary, UserPreference, WebPageContent
+from app.db.models import ContentItem, SlideDeck, SlideDeckRevision, UserPreference
 from app.db.session import get_user_session
-from app.routes.summaries import _charge_for_source, _segments
+from app.routes.study_common import NOUNS, PINNED_MODELS, charge_for_source, load_source
 from app.schemas.decks import (
     MAX_DECKS_PER_ITEM,
     MAX_REWRITES_PER_DECK,
@@ -35,14 +35,11 @@ from app.schemas.errors import error_payload
 from app.services import analytics
 from app.services.billing.errors import BillingError
 from app.services.billing.metering import ReleaseIfUnstarted, authorize_ai_call
-from app.services.content_store import transcript_for_content, youtube_video_id
+from app.services.content_store import youtube_video_id
 from app.services.decks import (
-    MAX_CHUNK_TOKENS,
-    MAX_CHUNKS,
     MAX_OUTPUT_TOKENS,
     MIN_SLIDES,
     SourceInfo,
-    condensed_transcript,
     deck_messages,
     direction_for,
     json_lines,
@@ -56,8 +53,6 @@ from app.services.decks import (
 )
 from app.services.language import OUTPUT_LANGUAGES
 from app.services.llm.base import LLMProviderError
-from app.services.pdf_documents import split_pages
-from app.services.pdf_summaries import paged_text
 from app.utils.sse import sse_event
 
 logger = logging.getLogger(__name__)
@@ -112,25 +107,6 @@ def _unused_id(slides: list[dict]) -> str:
     return next(f"s{n}" for n in range(len(slides) + 1, len(slides) + 100) if f"s{n}" not in taken)
 
 
-async def _latest_summary(session: AsyncSession, user_id: UUID, content_id: UUID, output_language: str | None) -> str | None:
-    """The newest saved summary in the deck's language, a detailed one first: it gives the deck its structure."""
-    language_match = Summary.output_language == output_language if output_language is not None else Summary.output_language.is_(None)
-    return await session.scalar(
-        select(Summary.summary_text)
-        .where(Summary.user_id == user_id, Summary.content_id == content_id, Summary.scope == "page", language_match)
-        .order_by((Summary.summary_type == "detailed").desc(), Summary.created_at.desc())
-        .limit(1)
-    )
-
-
-# Every slide request runs on these models, in this order: the first, and the next one
-# whenever a model fails or writes something that is not a deck. The user's own model choice
-# is not used here.
-PINNED_MODELS = ("gpt-oss-20b", "gpt-oss-120b", "qwen3.8-27b-fp8")
-
-NOUNS = {"youtube": "video", "webpage": "page", "pdf": "document"}
-
-
 async def _find_content(session: AsyncSession, user: AuthenticatedUser, request: CreateDeckRequest) -> ContentItem:
     if request.content_id is not None:
         content = await session.scalar(select(ContentItem).where(ContentItem.id == request.content_id, ContentItem.user_id == user.id))
@@ -158,36 +134,14 @@ async def create_deck_stream(
         # What the panel shows as the language wins; the saved preference is the fallback.
         output_language = request.language if request.language in OUTPUT_LANGUAGES else (preference.language if preference else None)
         content = await _find_content(session, user, request)
-        kind = content.source_type
-        pages_count: int | None = None
-        segments: list = []
-        source_language: str | None = None
-        if kind == "youtube":
-            transcript, rows = await transcript_for_content(session, content.id, user.id)
-            if transcript is None or not rows:
-                raise HTTPException(status_code=409, detail="Load this video's transcript before making slides.")
-            segments = _segments(rows)
-            source_language = transcript.language
-            text, _ = condensed_transcript(segments, tokens=MAX_CHUNKS * MAX_CHUNK_TOKENS)
-        elif kind == "webpage":
-            body = await session.scalar(select(WebPageContent).where(WebPageContent.content_id == content.id, WebPageContent.user_id == user.id))
-            if body is None:
-                raise HTTPException(status_code=409, detail="Reload the page text before making slides.")
-            text = body.extracted_text
-        else:
-            pdf = await session.scalar(select(PdfContent).where(PdfContent.content_id == content.id, PdfContent.user_id == user.id))
-            if pdf is None:
-                raise HTTPException(status_code=409, detail="Reopen the PDF before making slides.")
-            pages = split_pages(pdf.extracted_text)
-            pages_count = len(pages)
-            text = paged_text(pages)
+        source = await load_source(session, user.id, content, output_language=output_language, making="slides")
+        kind, text, segments, source_language, pages_count = source.kind, source.text, source.segments, source.source_language, source.pages_count
         existing = int(await session.scalar(
             select(func.count(SlideDeck.id)).where(SlideDeck.user_id == user.id, SlideDeck.content_id == content.id)
         ) or 0)
         if existing >= MAX_DECKS_PER_ITEM:
             raise HTTPException(status_code=409, detail=f"This already has {MAX_DECKS_PER_ITEM} slide decks. Delete one to make another.")
-        # A video or PDF that is too big for one request is read through its saved summary.
-        summary_text = await _latest_summary(session, user.id, content.id, output_language) if kind != "webpage" else None
+        summary_text = source.summary
         theme = request.theme or (preference.slide_theme if preference else None) or "aurora"
         length = request.length or (preference.slide_length if preference else None) or "standard"
         # The style picked here is the one the next deck uses without asking.
@@ -205,6 +159,8 @@ async def create_deck_stream(
     if len(text) < MIN_TRANSCRIPT_CHARS and not summary_text:
         problem = f"This {noun} has too little text to make slides from."
         await llm.release()
+    else:
+        await charge_for_source(llm, kind=kind, text=text, summary=summary_text)
 
     async def events():
         if problem:
@@ -235,7 +191,7 @@ async def create_deck_stream(
             messages = deck_messages(
                 title=title, material=prepared.material, summary=prepared.summary, output_language=output_language,
                 source_language=source_language, length=length, kind=kind, anchored=prepared.anchored,
-                material_label=prepared.label,
+                material_label=prepared.label, instructions=request.instructions,
             )
             while True:
                 slides, meta = [], None
@@ -299,6 +255,8 @@ async def create_deck_stream(
                     theme=theme, schema_version=1, slides=slides, labels=meta["labels"], revision=1,
                     model=llm.model_id, rewrites_used=0,
                 )
+                # New slides move the item to the top of the library, like any other new study work.
+                content.updated_at = datetime.now(UTC)
                 session.add(deck)
                 await session.flush()
                 session.add(SlideDeckRevision(
@@ -333,9 +291,16 @@ async def list_decks(
     user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_authenticated_db),
 ) -> dict[str, object]:
-    """The decks of one library item, newest edit first, each with its cover slide only."""
+    """The decks of one library item, or with neither filter all of the user's decks (the newest 100),
+    newest edit first, each with its cover slide only."""
     if content_id is None and not video_id:
-        raise HTTPException(status_code=422, detail="Give content_id or video_id.")
+        rows = (await db.execute(
+            select(SlideDeck, ContentItem)
+            .join(ContentItem, (ContentItem.id == SlideDeck.content_id) & (ContentItem.user_id == SlideDeck.user_id))
+            .where(SlideDeck.user_id == user.id)
+            .order_by(SlideDeck.updated_at.desc()).limit(100)
+        )).all()
+        return {"items": [deck_summary(deck, content) for deck, content in rows]}
     filters = [ContentItem.user_id == user.id]
     filters.append(ContentItem.id == content_id if content_id is not None
                    else (ContentItem.source_type == "youtube") & (ContentItem.source_id == video_id))

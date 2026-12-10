@@ -64,6 +64,17 @@ class WebhookDelivery:
 
 
 @dataclass(frozen=True)
+class CreditPurchase:
+    """A credit pack paid for (`refunded` False) or refunded. `payment_id` is the provider's id
+    of the payment, which makes the credits it adds count once however often it is delivered."""
+
+    payment_id: str
+    pack_id: str | None
+    user_id: uuid.UUID | None
+    refunded: bool = False
+
+
+@dataclass(frozen=True)
 class ResolvedEvent:
     event: SubscriptionEvent
     user_id: uuid.UUID | None  # None: the provider could not say who, look up by the ids below

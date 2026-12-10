@@ -113,15 +113,16 @@ def runtime_database(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_trial_unless_marked(request, monkeypatch):
-    """New accounts start on the Pro trial; most tests here mean a plain Free account, so the
-    trial is off unless a test is marked `trial`."""
+    """New accounts get welcome credits; most tests here mean a plain Free account with only its
+    monthly credits, so the gift is off unless a test is marked `trial`."""
     if request.node.get_closest_marker("trial") is None:
         from app.services.billing import trial
 
-        async def no_trial(*_args, **_kwargs) -> bool:
+        async def no_gift(*_args, **_kwargs) -> bool:
             return False
 
-        monkeypatch.setattr(trial, "start_trial", no_trial)
+        monkeypatch.setattr(trial, "start_trial", no_gift)
+        monkeypatch.setattr(trial, "grant_signup_gift", no_gift)
 
 
 @dataclass
@@ -209,3 +210,27 @@ def set_plan(admin_engine: Engine, user_id: uuid.UUID, plan: str) -> None:
 def scalar(admin_engine: Engine, sql: str, **params):
     with admin_engine.connect() as connection:
         return connection.execute(text(sql), params).scalar()
+
+
+def use_credits(admin_engine: Engine, user_id: uuid.UUID, used: int) -> None:
+    """Marks `used` of the user's plan credits as spent in the current billing window."""
+    import asyncio
+
+    from app.db.session import get_system_session
+    from app.services.billing.quotas import period_start_for, quotas_for
+
+    async def window_start():
+        async with get_system_session(user_id) as session:
+            quotas = await quotas_for(session, user_id)
+            return period_start_for("month", quotas.now, quotas.billing_start)
+
+    start = asyncio.run(window_start())
+    with admin_engine.begin() as connection:
+        connection.execute(text("""
+            INSERT INTO feature_usage (user_id, key, period_start, used) VALUES (:u, 'credits', :s, :n)
+            ON CONFLICT (user_id, key, period_start) DO UPDATE SET used = :n
+        """), {"u": user_id, "s": start, "n": used})
+
+
+def credits_used(admin_engine: Engine, user_id: uuid.UUID) -> int:
+    return scalar(admin_engine, "select coalesce(sum(used), 0) from feature_usage where user_id=:u and key='credits'", u=user_id)
