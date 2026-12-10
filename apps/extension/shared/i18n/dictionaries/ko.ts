@@ -1,4 +1,12 @@
 const dictionary: Record<string, string> = {
+  "Still writing your quiz…": "퀴즈를 아직 작성하고 있어요…",
+  "Still writing your flashcards…": "플래시카드를 아직 작성하고 있어요…",
+  "Still writing your slides…": "슬라이드를 아직 작성하고 있어요…",
+  "Could not check": "확인할 수 없어요",
+  "Could not stop it": "중지할 수 없어요",
+  "Upload a PDF on noetixhub.com": "noetixhub.com에서 PDF 업로드",
+  "Visit a YouTube video or web page, or upload a PDF on noetixhub.com to start studying.": "YouTube 영상이나 웹 페이지를 열거나 noetixhub.com에서 PDF를 업로드해 공부를 시작하세요.",
+  "Upload PDF": "PDF 업로드",
   "/ month": "/ 월",
   "/ {n} summaries left": "/ 요약 {n}개 남음",
   "1 credit a use": "사용 1회당 1크레딧",

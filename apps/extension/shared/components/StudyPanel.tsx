@@ -162,7 +162,7 @@ export function StudyPanel(p: Props) {
       )}
       <div className="seg tabs3" role="tablist">
         {tabs.map((itemTab) => (
-          <button key={itemTab.id} type="button" role="tab" aria-selected={p.tab === itemTab.id} onClick={() => p.onTab(itemTab.id)}>
+          <button key={itemTab.id} type="button" role="tab" aria-selected={p.tab === itemTab.id} onClick={(e) => { p.onTab(itemTab.id); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); }}>
             {itemTab.label}
           </button>
         ))}

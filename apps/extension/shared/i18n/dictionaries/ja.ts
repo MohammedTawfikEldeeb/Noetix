@@ -1,4 +1,12 @@
 const dictionary: Record<string, string> = {
+  "Still writing your quiz…": "クイズを作成中です…",
+  "Still writing your flashcards…": "フラッシュカードを作成中です…",
+  "Still writing your slides…": "スライドを作成中です…",
+  "Could not check": "確認できませんでした",
+  "Could not stop it": "停止できませんでした",
+  "Upload a PDF on noetixhub.com": "noetixhub.comでPDFをアップロード",
+  "Visit a YouTube video or web page, or upload a PDF on noetixhub.com to start studying.": "YouTube動画やWebページを開くか、noetixhub.comでPDFをアップロードして学習を始めましょう。",
+  "Upload PDF": "PDFをアップロード",
   "/ month": "/ 月",
   "/ {n} summaries left": "/ 残り {n} 件の要約",
   "1 credit a use": "1 回 1 クレジット",

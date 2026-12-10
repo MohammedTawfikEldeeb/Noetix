@@ -1,4 +1,12 @@
 const dictionary: Record<string, string> = {
+  "Still writing your quiz…": "仍在编写你的测验…",
+  "Still writing your flashcards…": "仍在编写你的抽认卡…",
+  "Still writing your slides…": "仍在编写你的幻灯片…",
+  "Could not check": "无法检查",
+  "Could not stop it": "无法停止",
+  "Upload a PDF on noetixhub.com": "在 noetixhub.com 上传 PDF",
+  "Visit a YouTube video or web page, or upload a PDF on noetixhub.com to start studying.": "打开 YouTube 视频或网页，或在 noetixhub.com 上传 PDF 开始学习。",
+  "Upload PDF": "上传 PDF",
   "/ month": "/ 月",
   "/ {n} summaries left": "/ 剩余 {n} 次摘要",
   "1 credit a use": "每次使用 1 积分",

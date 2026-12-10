@@ -41,8 +41,18 @@ function webOrigins(env: Record<string, string>, mode: string): string[] {
   return [...new Set(kept)];
 }
 
+/**
+ * `npm run build:store-id`: a local test build that loads unpacked with the Chrome Web Store ID,
+ * so noetixhub.com (which only talks to the store IDs) can sign it in. It carries the store's
+ * public key, read from NOETIX_STORE_PUBLIC_KEY in .env.production, and goes to its own folder:
+ * normal builds and store zips never get a `key`.
+ */
+// @ts-ignore: Node global in a Node-only file.
+const storeIdBuild = globalThis.process?.env?.NOETIX_STORE_ID_BUILD === '1';
+
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
+  ...(storeIdBuild ? { outDirTemplate: 'chrome-mv3-store-id' } : {}),
   alias: { '@noetix/slides': slidesPackage },
   // The dev server may read packages/slides, outside this folder.
   vite: () => ({ server: { fs: { allow: [repoRoot] } } }),
@@ -97,7 +107,8 @@ export default defineConfig({
       name: '__MSG_extName__',
       short_name: 'Noetix',
       description: '__MSG_extDescription__',
-      version: '0.1.11',
+      version: '0.1.12',
+      ...(storeIdBuild ? { key: loadEnv(mode, extensionRoot, 'NOETIX_STORE_').NOETIX_STORE_PUBLIC_KEY } : {}),
       homepage_url: 'https://noetixhub.com',
       // Firefox opens the panel as its sidebar (sidebar_action, added by WXT): no sidePanel API.
       permissions: [...(firefox ? [] : ['sidePanel']), 'activeTab', 'storage', 'scripting', 'contextMenus'],

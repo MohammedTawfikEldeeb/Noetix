@@ -166,6 +166,35 @@ async function readEvents(response: Response, fallback: string, onEvent: (event:
   if (buffer.trim()) line(buffer);
 }
 
+/* ------------------------------------------------------------------ generations that outlive the panel */
+
+/** A quiz, flashcard set or slide deck being made. It keeps going on the server when the panel
+ * closes or reloads; `findRunningJob` finds it again and `resume` follows it. */
+export type JobKind = 'quiz' | 'flashcards' | 'deck';
+export interface JobHandlers { onJob?: (id: string, total: number | null) => void }
+/** Start a new generation (POST `path`) or follow a running one again (`resume` = its id). */
+function generation(path: string, body: Record<string, unknown>, resume?: string): [string, RequestInit] {
+  return resume ? [`/study-jobs/${encodeURIComponent(resume)}/events`, {}] : [path, { method: 'POST', body: JSON.stringify(body) }];
+}
+function jobEvent(e: SseEvent, h: JobHandlers): boolean {
+  if (e.type !== 'job' || typeof e.id !== 'string') return false;
+  h.onJob?.(e.id, typeof e.total === 'number' ? e.total : null);
+  return true;
+}
+/** The newest generation of this kind still running (for this item, when given), if any. */
+export async function findRunningJob(contentId: string | null, kind: JobKind): Promise<string | null> {
+  try {
+    const item = contentId ? `content_id=${encodeURIComponent(contentId)}&` : '';
+    const body = await call<{ items?: { id?: unknown }[] }>(`/study-jobs?${item}kind=${kind}`, {}, 'Could not check');
+    const id = body.items?.[0]?.id;
+    return typeof id === 'string' ? id : null;
+  } catch {
+    return null;
+  }
+}
+/** Cancel: stops the generation on the server too (closing the panel no longer does). */
+export const stopJob = (id: string) => call<void>(`/study-jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Could not stop it').catch(() => undefined);
+
 async function stream(
   path: string,
   init: RequestInit,
@@ -764,8 +793,9 @@ export function readDeck(raw: unknown): SavedDeck {
 
 export async function streamDeck(
   input: { contentId?: string; youtubeUrl?: string; theme?: ThemeId | null; length?: DeckLength; language?: string | null; instructions?: string },
-  h: { onStage?: (m: string) => void; onSlide?: (index: number, slide: Slide) => void },
+  h: { onStage?: (m: string) => void; onSlide?: (index: number, slide: Slide) => void } & JobHandlers,
   signal?: AbortSignal,
+  resume?: string,
 ): Promise<SavedDeck> {
   let saved: SavedDeck | null = null;
   const body: Record<string, unknown> = {
@@ -776,11 +806,13 @@ export async function streamDeck(
   if (input.instructions?.trim()) body.instructions = input.instructions.trim().slice(0, 600);
   if (input.contentId) body.content_id = input.contentId;
   else body.source_url = input.youtubeUrl;
+  const [path, init] = generation('/decks/stream', body, resume);
   await stream(
-    '/decks/stream',
-    { method: 'POST', body: JSON.stringify(body) },
+    path,
+    init,
     'Could not make your slides',
     (e) => {
+      if (jobEvent(e, h)) return;
       if (e.type === 'stage' && typeof e.message === 'string') h.onStage?.(e.message);
       else if (e.type === 'slide' && e.slide) h.onSlide?.(num(e.index), e.slide as Slide);
       else if (e.type === 'deck') saved = readDeck(e);
@@ -1022,17 +1054,20 @@ export function readQuiz(raw: unknown): Quiz {
 
 export async function streamQuiz(
   input: { contentId: string; count: 5 | 10 | 15; difficulty: Difficulty; instructions?: string },
-  h: { onStage?: (m: string) => void; onQuestion?: (index: number, q: QuizQuestion) => void; onReset?: () => void },
+  h: { onStage?: (m: string) => void; onQuestion?: (index: number, q: QuizQuestion) => void; onReset?: () => void } & JobHandlers,
   signal?: AbortSignal,
+  resume?: string,
 ): Promise<Quiz> {
   let saved: Quiz | null = null;
   const body: Record<string, unknown> = { content_id: input.contentId, count: input.count, difficulty: input.difficulty };
   if (input.instructions?.trim()) body.instructions = input.instructions.trim().slice(0, 600);
+  const [path, init] = generation('/quizzes/stream', body, resume);
   await stream(
-    '/quizzes/stream',
-    { method: 'POST', body: JSON.stringify(body) },
+    path,
+    init,
     'Could not make your quiz',
     (e) => {
+      if (jobEvent(e, h)) return;
       if (e.type === 'stage' && typeof e.message === 'string') h.onStage?.(e.message);
       else if (e.type === 'question') h.onQuestion?.(num(e.index), readQuestion(e.question));
       else if (e.type === 'reset') h.onReset?.();
@@ -1130,17 +1165,20 @@ export function readSet(raw: unknown): FlashSet {
 
 export async function streamFlashcards(
   input: { contentId: string; count: 10 | 20 | 30; instructions?: string },
-  h: { onStage?: (m: string) => void; onCard?: (index: number, card: { front: string; back: string }) => void; onReset?: () => void },
+  h: { onStage?: (m: string) => void; onCard?: (index: number, card: { front: string; back: string }) => void; onReset?: () => void } & JobHandlers,
   signal?: AbortSignal,
+  resume?: string,
 ): Promise<FlashSet> {
   let saved: FlashSet | null = null;
   const body: Record<string, unknown> = { content_id: input.contentId, count: input.count };
   if (input.instructions?.trim()) body.instructions = input.instructions.trim().slice(0, 600);
+  const [path, init] = generation('/flashcards/stream', body, resume);
   await stream(
-    '/flashcards/stream',
-    { method: 'POST', body: JSON.stringify(body) },
+    path,
+    init,
     'Could not make your flashcards',
     (e) => {
+      if (jobEvent(e, h)) return;
       if (e.type === 'stage' && typeof e.message === 'string') h.onStage?.(e.message);
       else if (e.type === 'card' && e.card && typeof e.card === 'object') {
         const c = e.card as Record<string, unknown>;

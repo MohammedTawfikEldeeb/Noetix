@@ -1,10 +1,10 @@
 {
   "extName": {
-    "message": "Noetix - YouTube、PDF 和网页的 AI 总结、笔记与幻灯片",
+    "message": "Noetix - YouTube、PDF 和网页的 AI 摘要、测验、抽认卡与幻灯片",
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
   "extDescription": {
-    "message": "总结 YouTube 视频、网页和 PDF，提问、做笔记、高亮标注、制作幻灯片，然后导出。",
+    "message": "总结 YouTube 视频、PDF 和网页，提出问题，再把它们变成测验、抽认卡和幻灯片。笔记可以导出。",
     "description": "Summary in the Chrome Web Store, 132 characters at most."
   }
 }

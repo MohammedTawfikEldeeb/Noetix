@@ -1,10 +1,10 @@
 {
   "extName": {
-    "message": "Noetix - YouTube・PDF・WebページのAI要約・ノート・スライド",
+    "message": "Noetix - YouTube・PDF・Web を AI で要約、クイズ、フラッシュカード、スライドに",
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
   "extDescription": {
-    "message": "YouTube動画、Webページ、PDFを要約。質問、メモ、ハイライト、スライド作成をして、まとめてエクスポートできます。",
+    "message": "YouTube 動画、PDF、Web ページを要約して質問し、クイズ、フラッシュカード、スライドに変換。メモはエクスポートできます。",
     "description": "Summary in the Chrome Web Store, 132 characters at most."
   }
 }

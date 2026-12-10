@@ -1,7 +1,5 @@
 import brandMark from '../../../../assets/n_icon_withoutbackground.png';
 import { VIDEO_HIGHLIGHTS_CHANGED } from '../../features/video/services/video-highlight.messages';
-import { youtubeVideoId } from '../../shared/utils/url';
-import { openHighlightOverlay } from './highlight-overlay';
 
 export default defineContentScript({
   // All of YouTube, not just /watch: YouTube changes pages without loading them again, so a
@@ -21,31 +19,10 @@ export default defineContentScript({
     let hoverCollapseTimer = 0;
 
     let toolbarHost: HTMLElement | null = null;
-    let overlay: ReturnType<typeof openHighlightOverlay> | null = null;
-
-    const openHighlighter = (player: HTMLElement) => {
-      const videoId = youtubeVideoId(location.href);
-      if (!videoId || overlay) return;
-      // A copy left behind by an update can't reach the extension any more.
-      player.querySelectorAll(':scope > [data-noetix-highlighter]').forEach((stale) => stale.remove());
-      if (toolbarHost) toolbarHost.style.display = 'none';
-      overlay = openHighlightOverlay({
-        player,
-        videoId,
-        video: () => getMainVideo(player),
-        openPanel: () => { void chrome.runtime.sendMessage({ type: 'NOETIX_OPEN_PAGE_ACTION', action: 'Transcript' }); },
-        onClose: () => {
-          overlay = null;
-          if (toolbarHost) toolbarHost.style.display = '';
-        },
-      });
-    };
 
     const attachToolbar = () => {
       // A copy left behind by an update or reload can't reach the extension any more.
       if (ctx.isInvalid) return;
-      // The transcript on screen belongs to one video.
-      if (overlay && overlay.videoId !== youtubeVideoId(location.href)) overlay.close();
       // Buttons belong to watch pages only; the player element can outlive the page it was on.
       if (location.pathname !== '/watch') {
         document.querySelectorAll('[data-noetix-toolbar]').forEach((existing) => existing.remove());
@@ -191,7 +168,8 @@ export default defineContentScript({
         if (action === 'Highlight') {
           noteFlow.hidden = true;
           collapse();
-          openHighlighter(player);
+          // Highlighting happens in the side panel's transcript (select text, then Highlight).
+          void chrome.runtime.sendMessage({ type: 'NOETIX_OPEN_PAGE_ACTION', action: 'Transcript' });
           return;
         }
         if (!action || !['Summary', 'Transcript', 'Chat', 'Notes', 'Slides'].includes(action)) return;
@@ -275,8 +253,6 @@ export default defineContentScript({
 
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (message?.type === VIDEO_HIGHLIGHTS_CHANGED) {
-        // Changed in the side panel.
-        if (overlay && overlay.videoId === message.videoId) void overlay.reload();
         sendResponse({ ok: true });
         return;
       }

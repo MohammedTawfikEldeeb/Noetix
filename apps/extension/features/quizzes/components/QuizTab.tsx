@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ApiError,
   deleteQuiz,
+  findRunningJob,
   formatSeconds,
   getQuiz,
   listQuizzes,
+  stopJob,
   streamQuiz,
   submitAttempt,
   type Difficulty,
@@ -85,38 +88,69 @@ export function QuizTab({
   const [formOpen, setFormOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<Quiz | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const jobId = useRef<string | null>(null);
 
   useEffect(() => {
     if (!item) return;
     setQuizzes(null);
     setView({ kind: 'list' });
     listQuizzes(item.id).then(setQuizzes).catch(setError);
-    return () => abort.current?.abort();
+    // A quiz still being made (the panel was closed or reloaded): show its progress again.
+    let live = true;
+    void findRunningJob(item.id, 'quiz').then((id) => {
+      if (id && live) void make(id);
+    });
+    // Leaving only stops watching: the quiz keeps being made and is saved.
+    return () => {
+      live = false;
+      abort.current?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item]);
 
-  const make = async () => {
+  /** Makes a new quiz, or with `resume` follows one already being made. */
+  const make = async (resume?: string) => {
     if (!item) return;
     setError(null);
-    abort.current = new AbortController();
-    setView({ kind: 'making', stage: t('Starting…'), made: 0, total: count });
+    abort.current?.abort();
+    const controller = new AbortController();
+    abort.current = controller;
+    jobId.current = resume ?? null;
+    setView({ kind: 'making', stage: resume ? t('Still writing your quiz…') : t('Starting…'), made: 0, total: resume ? 10 : count });
     try {
       const quiz = await streamQuiz(
         { contentId: item.id, count, difficulty, instructions: wishes },
         {
+          onJob: (id, total) => {
+            jobId.current = id;
+            if (total) setView((v) => (v.kind === 'making' ? { ...v, total } : v));
+          },
           onStage: (m) => setView((v) => (v.kind === 'making' ? { ...v, stage: serverStage(m) } : v)),
           onQuestion: (i) => setView((v) => (v.kind === 'making' ? { ...v, made: i + 1 } : v)),
           onReset: () => setView((v) => (v.kind === 'making' ? { ...v, made: 0 } : v)),
         },
-        abort.current.signal,
+        controller.signal,
+        resume,
       );
-      setQuizzes((list) => [quiz, ...(list ?? [])]);
+      jobId.current = null;
+      setQuizzes((list) => [quiz, ...(list ?? []).filter((q) => q.id !== quiz.id)]);
       setWishes('');
       setFormOpen(false);
       setView({ kind: 'take', quiz, index: 0, choices: quiz.questions.map(() => null) });
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) setError(e);
+      if (controller.signal.aborted) return;
+      // Followed a job that ended while away: its result, if any, is in the list.
+      if (resume && e instanceof ApiError && e.status === 404) listQuizzes(item.id).then(setQuizzes).catch(() => undefined);
+      else setError(e);
       setView({ kind: 'list' });
     }
+  };
+
+  const cancel = () => {
+    abort.current?.abort();
+    if (jobId.current) void stopJob(jobId.current);
+    jobId.current = null;
+    setView({ kind: 'list' });
   };
 
   const open = async (summary: Quiz) => {
@@ -180,7 +214,7 @@ export function QuizTab({
           total={view.total}
           label={(d, n) => t('{done} of {total} questions', { done: d, total: n })}
         />
-        <button type="button" className="btn sm" style={{ alignSelf: 'center' }} onClick={() => abort.current?.abort()}>
+        <button type="button" className="btn sm" style={{ alignSelf: 'center' }} onClick={cancel}>
           {t('Cancel')}
         </button>
       </div>

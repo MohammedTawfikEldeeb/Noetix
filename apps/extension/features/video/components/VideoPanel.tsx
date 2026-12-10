@@ -2,7 +2,6 @@ import type { Session } from '@supabase/supabase-js';
 import { useEffect, useState } from 'react';
 import { getPreferences, type Preferences } from '../../../shared/api/api';
 import { t } from '../../../shared/i18n';
-import { LogoMark, Wordmark } from '../../../shared/ui/Logo';
 import { IconPdf, IconSettings, IconUpload } from '../../../shared/ui/icons';
 import { classifyPage, youtubeVideoId } from '../../../shared/utils/url';
 import { AccountSettings } from '../../auth/components/AccountSettings';
@@ -10,7 +9,7 @@ import { getApiBase } from '../../auth/services/auth.service';
 import { useActivePage } from '../../content/hooks/useActivePage';
 import { CreditMeter } from '../../credits/components/Credits';
 import { PdfPanel } from '../../pdf/components/PdfPanel';
-import { openReaderHome } from '../../pdf/reader/reader-bridge';
+import { openWebPath } from '../../../shared/utils/web-links';
 import { WebPagePanel } from '../../webpage/components/WebPagePanel';
 import { YouTubeWorkspace } from './YouTubeWorkspace';
 
@@ -62,19 +61,16 @@ export function VideoPanel({ session }: { session: Session }) {
   return (
     <div className="ext-sidepanel">
       <header className="ext-topbar">
-        <span className="ext-brand">
-          <LogoMark size={22} />
-          <Wordmark />
-        </span>
         <div className="ext-topbar-actions">
           <button
             type="button"
-            className="icon-btn sm"
-            onClick={() => openReaderHome()}
-            title={t('Open PDF Reader')}
-            aria-label={t('Open PDF Reader')}
+            className="btn sm ext-top-btn"
+            onClick={() => openWebPath('/pdf')}
+            title={t('Upload a PDF on noetixhub.com')}
+            aria-label={t('Upload PDF')}
           >
             <IconUpload size={15} />
+            <span>{t('Upload PDF')}</span>
           </button>
           <button
             type="button"
@@ -93,10 +89,10 @@ export function VideoPanel({ session }: { session: Session }) {
           <IconPdf size={26} />
         </span>
         <h2>{t('Open a video, PDF or page')}</h2>
-        <p>{t('Visit a YouTube video or web page, or drop a PDF into the Noetix PDF Reader to start studying.')}</p>
-        <button type="button" className="btn primary" onClick={() => void openReaderHome()}>
+        <p>{t('Visit a YouTube video or web page, or upload a PDF on noetixhub.com to start studying.')}</p>
+        <button type="button" className="btn primary" onClick={() => openWebPath('/pdf')}>
           <IconUpload size={16} />
-          {t('Open PDF Reader')}
+          {t('Upload PDF')}
         </button>
       </main>
 

@@ -1,4 +1,12 @@
 const dictionary: Record<string, string> = {
+  "Still writing your quiz…": "आपका क्विज़ अभी लिखा जा रहा है…",
+  "Still writing your flashcards…": "आपके फ़्लैशकार्ड अभी लिखे जा रहे हैं…",
+  "Still writing your slides…": "आपकी स्लाइड्स अभी लिखी जा रही हैं…",
+  "Could not check": "जांच नहीं हो सकी",
+  "Could not stop it": "रोका नहीं जा सका",
+  "Upload a PDF on noetixhub.com": "noetixhub.com पर PDF अपलोड करें",
+  "Visit a YouTube video or web page, or upload a PDF on noetixhub.com to start studying.": "पढ़ाई शुरू करने के लिए कोई YouTube वीडियो या वेब पेज खोलें, या noetixhub.com पर PDF अपलोड करें।",
+  "Upload PDF": "PDF अपलोड करें",
   "/ month": "/ महीना",
   "/ {n} summaries left": "/ {n} सारांश बाकी",
   "1 credit a use": "हर इस्तेमाल पर 1 क्रेडिट",

@@ -4,7 +4,6 @@ import { createHighlight, draftPassageNote } from '../../../shared/api/api';
 import { StudyPanel, type AskRequest, type NoteDraft, type PanelTab } from '../../../shared/components/StudyPanel';
 import { SummaryStart } from '../../../shared/components/SummaryStart';
 import { t } from '../../../shared/i18n';
-import { LogoMark, Wordmark } from '../../../shared/ui/Logo';
 import { IconDownload, IconExternal, IconPdf, IconRefresh, IconSettings, IconUpload, PdfMark } from '../../../shared/ui/icons';
 import { ErrorNote, Skeleton, Stage, toast } from '../../../shared/ui/ui';
 import { getActiveTab, getActiveTabId } from '../../../shared/utils/tabs';
@@ -16,6 +15,7 @@ import { ExportDialog } from '../../exports/components/ExportDialog';
 import { subscribeWebpageEvents } from '../../webpage/services/webpage-events';
 import { usePdfStudy } from '../hooks/usePdfStudy';
 import { followReaderSelection, openReaderHome, publishHighlights, READER_GOTO_MESSAGE, readerUrl } from '../reader/reader-bridge';
+import { openWebPath } from '../../../shared/utils/web-links';
 import { PDF_OPEN_MESSAGE } from '../services/pdf-menu';
 import { urlAtPage } from '../utils/pdf-text';
 
@@ -154,43 +154,6 @@ export function PdfPanel({
 
   return (
     <div className="ext-sidepanel">
-      <header className="ext-topbar">
-        <span className="ext-brand">
-          <LogoMark size={22} />
-          <Wordmark />
-        </span>
-        <div className="ext-topbar-actions">
-          <button
-            type="button"
-            className="icon-btn sm"
-            onClick={() => void openReaderHome()}
-            title={t('Open PDF Reader')}
-            aria-label={t('Open PDF Reader')}
-          >
-            <IconUpload size={15} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn sm"
-            disabled={!study.item}
-            onClick={() => setExporting(true)}
-            title={t('Export')}
-            aria-label={t('Export')}
-          >
-            <IconDownload size={15} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn sm"
-            onClick={() => setSettingsOpen(true)}
-            title={t('Preferences')}
-            aria-label={t('Preferences')}
-          >
-            <IconSettings size={15} />
-          </button>
-        </div>
-      </header>
-
       <div className="ext-source">
         <PdfMark size={18} />
         <h1 className="ext-source-title" title={study.title} dir="auto">
@@ -202,6 +165,38 @@ export function PdfPanel({
             {t('Reader')}
           </button>
         )}
+        <div className="ext-topbar-actions">
+          <button
+            type="button"
+            className="btn sm ext-top-btn"
+            onClick={() => openWebPath('/pdf')}
+            title={t('Upload a PDF on noetixhub.com')}
+            aria-label={t('Upload PDF')}
+          >
+            <IconUpload size={15} />
+            <span>{t('Upload PDF')}</span>
+          </button>
+          <button
+            type="button"
+            className="btn sm ext-top-btn"
+            disabled={!study.item}
+            onClick={() => setExporting(true)}
+            title={t('Export')}
+            aria-label={t('Export')}
+          >
+            <IconDownload size={15} />
+            <span>{t('Export')}</span>
+          </button>
+          <button
+            type="button"
+            className="icon-btn sm"
+            onClick={() => setSettingsOpen(true)}
+            title={t('Preferences')}
+            aria-label={t('Preferences')}
+          >
+            <IconSettings size={15} />
+          </button>
+        </div>
       </div>
 
       {study.unread.length > 0 && study.access === 'granted' && (

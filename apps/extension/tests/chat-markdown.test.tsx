@@ -8,13 +8,20 @@ const render = (text: string, onSeek?: (seconds: number) => void, onJumpPage?: (
 describe('Markdown (Web v2 port)', () => {
   it('renders headings, bold, italics, inline code, tables, and safe links', () => {
     const html = render('## Key points\n\nThe **main idea** is *simple*: `fetch()`.\n\n| Plan | Price |\n|---|---|\n| Pro | $9 |\n\n[Docs](https://example.com) and [bad](javascript:alert(1))');
-    expect(html).toContain('<h2>Key points</h2>');
+    expect(html).toContain('<h2 dir="auto">Key points</h2>');
     expect(html).toContain('<strong>main idea</strong>');
     expect(html).toContain('<em>simple</em>');
     expect(html).toContain('<code>fetch()</code>');
     expect(html).toContain('<div class="tbl"><table>');
     expect(html).toContain('href="https://example.com"');
     expect(html).not.toContain('javascript:');
+  });
+
+  it('lets each block find its own direction, so Arabic reads right to left', () => {
+    const html = render('1. أهم النقاط في **Codex**\n2. English line');
+    expect(html).toContain('<div class="md" dir="auto">');
+    expect(html).toContain('<ol dir="auto">');
+    expect(html).toContain('<li dir="auto">');
   });
 
   it('converts LaTeX delimiters without treating single $ currency as math', () => {

@@ -19,7 +19,6 @@ import {
 import { StudyPanel, type AskRequest, type NoteDraft, type PanelTab, type SummaryState } from '../../../shared/components/StudyPanel';
 import { SummaryStart } from '../../../shared/components/SummaryStart';
 import { t } from '../../../shared/i18n';
-import { LogoMark, Wordmark } from '../../../shared/ui/Logo';
 import type { HighlightColor } from '../../../shared/ui/SelectionMenu';
 import { IconDownload, IconRefresh, IconSettings, IconText, IconUpload, YtMark } from '../../../shared/ui/icons';
 import { Skeleton, toast } from '../../../shared/ui/ui';
@@ -30,7 +29,7 @@ import { readContentCache } from '../../content/cache/content-cache.client';
 import { CreditMeter } from '../../credits/components/Credits';
 import { itemChars, refreshCredits } from '../../credits/services/credits.store';
 import { ExportDialog } from '../../exports/components/ExportDialog';
-import { openReaderHome } from '../../pdf/reader/reader-bridge';
+import { openWebPath } from '../../../shared/utils/web-links';
 import { showableVideoSummary, videoResourceKey } from '../cache/video-cache';
 import { subscribePendingSources, SLIDES_ACTION } from '../services/panel-actions';
 import { VIDEO_HIGHLIGHTS_CHANGED } from '../services/video-highlight.messages';
@@ -286,43 +285,6 @@ export function YouTubeWorkspace({
 
   return (
     <div className="ext-sidepanel">
-      <header className="ext-topbar">
-        <span className="ext-brand">
-          <LogoMark size={22} />
-          <Wordmark />
-        </span>
-        <div className="ext-topbar-actions">
-          <button
-            type="button"
-            className="icon-btn sm"
-            onClick={() => void openReaderHome()}
-            title={t('Open PDF Reader')}
-            aria-label={t('Open PDF Reader')}
-          >
-            <IconUpload size={15} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn sm"
-            disabled={!item}
-            onClick={() => setExporting(true)}
-            title={t('Export')}
-            aria-label={t('Export')}
-          >
-            <IconDownload size={15} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn sm"
-            onClick={() => setSettingsOpen(true)}
-            title={t('Preferences')}
-            aria-label={t('Preferences')}
-          >
-            <IconSettings size={15} />
-          </button>
-        </div>
-      </header>
-
       <div className="ext-source">
         <YtMark size={18} />
         <h1 className="ext-source-title" title={title} dir="auto">
@@ -337,6 +299,38 @@ export function YouTubeWorkspace({
           <IconText size={13} />
           {t('Transcript')}
         </button>
+        <div className="ext-topbar-actions">
+          <button
+            type="button"
+            className="btn sm ext-top-btn"
+            onClick={() => openWebPath('/pdf')}
+            title={t('Upload a PDF on noetixhub.com')}
+            aria-label={t('Upload PDF')}
+          >
+            <IconUpload size={15} />
+            <span>{t('Upload PDF')}</span>
+          </button>
+          <button
+            type="button"
+            className="btn sm ext-top-btn"
+            disabled={!item}
+            onClick={() => setExporting(true)}
+            title={t('Export')}
+            aria-label={t('Export')}
+          >
+            <IconDownload size={15} />
+            <span>{t('Export')}</span>
+          </button>
+          <button
+            type="button"
+            className="icon-btn sm"
+            onClick={() => setSettingsOpen(true)}
+            title={t('Preferences')}
+            aria-label={t('Preferences')}
+          >
+            <IconSettings size={15} />
+          </button>
+        </div>
       </div>
 
       {txOpen && (

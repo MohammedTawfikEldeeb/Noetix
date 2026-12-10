@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   addCard,
+  ApiError,
   deleteCard,
   deleteFlashSet,
+  findRunningJob,
   getFlashSet,
   listFlashSets,
   rateCard,
+  stopJob,
   streamFlashcards,
   updateCard,
   type FlashSet,
@@ -58,6 +61,7 @@ export function FlashcardsTab({
   const [formOpen, setFormOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<FlashSet | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const jobId = useRef<string | null>(null);
 
   const reload = useCallback(() => {
     if (!item) return;
@@ -69,32 +73,62 @@ export function FlashcardsTab({
     setSets(null);
     setView({ kind: 'list' });
     reload();
-    return () => abort.current?.abort();
+    // Cards still being made (the panel was closed or reloaded): show their progress again.
+    let live = true;
+    void findRunningJob(item.id, 'flashcards').then((id) => {
+      if (id && live) void make(id);
+    });
+    // Leaving only stops watching: the cards keep being made and are saved.
+    return () => {
+      live = false;
+      abort.current?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item, reload]);
 
-  const make = async () => {
+  /** Makes a new set, or with `resume` follows one already being made. */
+  const make = async (resume?: string) => {
     if (!item) return;
     setError(null);
-    abort.current = new AbortController();
-    setView({ kind: 'making', stage: t('Starting…'), made: 0, total: count });
+    abort.current?.abort();
+    const controller = new AbortController();
+    abort.current = controller;
+    jobId.current = resume ?? null;
+    setView({ kind: 'making', stage: resume ? t('Still writing your flashcards…') : t('Starting…'), made: 0, total: resume ? 20 : count });
     try {
       const set = await streamFlashcards(
         { contentId: item.id, count, instructions: wishes },
         {
+          onJob: (id, total) => {
+            jobId.current = id;
+            if (total) setView((v) => (v.kind === 'making' ? { ...v, total } : v));
+          },
           onStage: (m) => setView((v) => (v.kind === 'making' ? { ...v, stage: serverStage(m) } : v)),
           onCard: (i) => setView((v) => (v.kind === 'making' ? { ...v, made: i + 1 } : v)),
           onReset: () => setView((v) => (v.kind === 'making' ? { ...v, made: 0 } : v)),
         },
-        abort.current.signal,
+        controller.signal,
+        resume,
       );
-      setSets((list) => [set, ...(list ?? [])]);
+      jobId.current = null;
+      setSets((list) => [set, ...(list ?? []).filter((x) => x.id !== set.id)]);
       setWishes('');
       setFormOpen(false);
       setView({ kind: 'study', set });
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) setError(e);
+      if (controller.signal.aborted) return;
+      // Followed a job that ended while away: its result, if any, is in the list.
+      if (resume && e instanceof ApiError && e.status === 404) reload();
+      else setError(e);
       setView({ kind: 'list' });
     }
+  };
+
+  const cancel = () => {
+    abort.current?.abort();
+    if (jobId.current) void stopJob(jobId.current);
+    jobId.current = null;
+    setView({ kind: 'list' });
   };
 
   const remove = async (set: FlashSet) => {
@@ -129,7 +163,7 @@ export function FlashcardsTab({
           total={view.total}
           label={(d, n) => t('{done} of {total} cards', { done: d, total: n })}
         />
-        <button type="button" className="btn sm" style={{ alignSelf: 'center' }} onClick={() => abort.current?.abort()}>
+        <button type="button" className="btn sm" style={{ alignSelf: 'center' }} onClick={cancel}>
           {t('Cancel')}
         </button>
       </div>

@@ -1,7 +1,7 @@
 {
   "name": "@noetix/extension",
   "private": true,
-  "version": "0.1.11",
+  "version": "0.1.12",
   "type": "module",
   "scripts": {
     "dev": "wxt",
@@ -11,7 +11,8 @@
     "zip:firefox": "wxt zip -b firefox --mv3",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build:dev": "wxt build --mode development"
+    "build:dev": "wxt build --mode development",
+    "build:store-id": "node scripts/build-store-id.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.1",

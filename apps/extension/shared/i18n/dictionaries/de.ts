@@ -1,4 +1,12 @@
 const dictionary: Record<string, string> = {
+  "Still writing your quiz…": "Dein Quiz wird noch geschrieben…",
+  "Still writing your flashcards…": "Deine Karteikarten werden noch geschrieben…",
+  "Still writing your slides…": "Deine Folien werden noch geschrieben…",
+  "Could not check": "Prüfung nicht möglich",
+  "Could not stop it": "Konnte nicht gestoppt werden",
+  "Upload a PDF on noetixhub.com": "PDF auf noetixhub.com hochladen",
+  "Visit a YouTube video or web page, or upload a PDF on noetixhub.com to start studying.": "Öffne ein YouTube-Video oder eine Webseite oder lade ein PDF auf noetixhub.com hoch, um loszulernen.",
+  "Upload PDF": "PDF hochladen",
   "/ month": "/ Monat",
   "/ {n} summaries left": "/ noch {n} Zusammenfassungen",
   "1 credit a use": "1 Credit pro Nutzung",

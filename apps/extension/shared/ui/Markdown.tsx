@@ -98,19 +98,28 @@ export function Markdown({
   onJumpPage?: (page: number) => void;
 }) {
   return (
-    <div className="md">
+    <div className="md" dir="auto">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: false }]]}
         rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
         components={{
-          p: ({ children }) => <p>{withStamps(children, onSeek, onJumpPage)}</p>,
-          li: ({ children }) => <li>{withStamps(children, onSeek, onJumpPage)}</li>,
+          // Each block finds its own direction, so Arabic reads right-to-left (with its list numbers
+          // on the right) and an English line inside it stays left-to-right.
+          p: ({ children }) => <p dir="auto">{withStamps(children, onSeek, onJumpPage)}</p>,
+          li: ({ children }) => <li dir="auto">{withStamps(children, onSeek, onJumpPage)}</li>,
+          ul: ({ children }) => <ul dir="auto">{children}</ul>,
+          ol: ({ children, start }) => <ol dir="auto" start={start}>{children}</ol>,
+          h1: ({ children }) => <h1 dir="auto">{children}</h1>,
+          h2: ({ children }) => <h2 dir="auto">{children}</h2>,
+          h3: ({ children }) => <h3 dir="auto">{children}</h3>,
+          h4: ({ children }) => <h4 dir="auto">{children}</h4>,
+          blockquote: ({ children }) => <blockquote dir="auto">{children}</blockquote>,
           table: ({ children }) => (
             <div className="tbl">
               <table>{children}</table>
             </div>
           ),
-          td: ({ children, style }) => <td style={style}>{withStamps(children, onSeek, onJumpPage)}</td>,
+          td: ({ children, style }) => <td style={style} dir="auto">{withStamps(children, onSeek, onJumpPage)}</td>,
           a: ({ href, children }) => (
             <a href={href} target="_blank" rel="noreferrer">
               {children}

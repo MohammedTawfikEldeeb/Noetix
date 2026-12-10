@@ -11,11 +11,14 @@ import {
 } from '@noetix/slides';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ApiError,
   callApi,
+  findRunningJob,
   getDeck,
   getPreferences,
   listDecks,
   saveDeck,
+  stopJob,
   streamDeck,
   type ItemDetail,
   type SavedDeck,
@@ -96,6 +99,7 @@ export function SlidesTab({
   const [busyExport, setBusyExport] = useState<'pdf' | 'pptx' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<SavedDeck | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const jobId = useRef<string | null>(null);
   const frameWrap = useRef<HTMLDivElement>(null);
   const frameWidth = useWidth(frameWrap, 340);
 
@@ -120,21 +124,35 @@ export function SlidesTab({
     setDecks(null);
     setView({ kind: 'list' });
     reload();
-    return () => abort.current?.abort();
+    // Slides still being made (the panel was closed or reloaded): show their progress again.
+    let live = true;
+    void findRunningJob(item.id, 'deck').then((id) => {
+      if (id && live) void make(id);
+    });
+    // Leaving only stops watching: the slides keep being made and are saved.
+    return () => {
+      live = false;
+      abort.current?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item, reload]);
 
   useEffect(() => {
     if (makeTrigger) setFormOpen(true);
   }, [makeTrigger]);
 
-  const make = async () => {
+  /** Makes a new deck, or with `resume` follows one already being made. */
+  const make = async (resume?: string) => {
     if (!item) return;
     setError(null);
-    abort.current = new AbortController();
+    abort.current?.abort();
+    const controller = new AbortController();
+    abort.current = controller;
+    jobId.current = resume ?? null;
     const total = LENGTH_SLIDES[length];
-    setView({ kind: 'making', stage: t('Planning your slides…'), made: 0, total });
+    setView({ kind: 'making', stage: resume ? t('Still writing your slides…') : t('Planning your slides…'), made: 0, total });
     try {
-      const prefs = await getPreferences().catch(() => null);
+      const prefs = resume ? null : await getPreferences().catch(() => null);
       let saved = await streamDeck(
         {
           contentId: item.id,
@@ -144,26 +162,42 @@ export function SlidesTab({
           instructions,
         },
         {
+          onJob: (id, n) => {
+            jobId.current = id;
+            if (n) setView((v) => (v.kind === 'making' ? { ...v, total: n } : v));
+          },
           onStage: (m) => setView((v) => (v.kind === 'making' ? { ...v, stage: serverStage(m) } : v)),
           onSlide: (i) =>
             setView((v) =>
               v.kind === 'making' ? { ...v, made: i + 1, stage: t('Writing slide {n}…', { n: i + 1 }) } : v,
             ),
         },
-        abort.current.signal,
+        controller.signal,
+        resume,
       );
-      if (kit.name.trim() || kit.org.trim() || kit.logo || kit.accent) {
+      jobId.current = null;
+      if (!resume && (kit.name.trim() || kit.org.trim() || kit.logo || kit.accent)) {
         setView((v) => (v.kind === 'making' ? { ...v, stage: t('Adding your logo and details…') } : v));
         saved = await saveDeck(saved, applyBrandKit(saved.deck, kit));
       }
-      setDecks((list) => [saved, ...(list ?? [])]);
+      setDecks((list) => [saved, ...(list ?? []).filter((d) => d.id !== saved.id)]);
       setInstructions('');
       setFormOpen(false);
       setView({ kind: 'deck', saved, index: 0 });
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) setError(e);
+      if (controller.signal.aborted) return;
+      // Followed a job that ended while away: its deck, if any, is in the list.
+      if (resume && e instanceof ApiError && e.status === 404) reload();
+      else setError(e);
       setView({ kind: 'list' });
     }
+  };
+
+  const cancel = () => {
+    abort.current?.abort();
+    if (jobId.current) void stopJob(jobId.current);
+    jobId.current = null;
+    setView({ kind: 'list' });
   };
 
   const openDeck = async (summary: SavedDeck) => {
@@ -230,7 +264,7 @@ export function SlidesTab({
           total={view.total}
           label={(d, total) => t('{done} of about {total} slides', { done: d, total })}
         />
-        <button type="button" className="btn sm" style={{ alignSelf: 'center' }} onClick={() => abort.current?.abort()}>
+        <button type="button" className="btn sm" style={{ alignSelf: 'center' }} onClick={cancel}>
           {t('Cancel')}
         </button>
       </div>

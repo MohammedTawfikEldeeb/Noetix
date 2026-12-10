@@ -1,10 +1,10 @@
 {
   "extName": {
-    "message": "Noetix - Resúmenes, notas y presentaciones con IA para YouTube, PDF y web",
+    "message": "Noetix - Resúmenes, quizzes, tarjetas y diapositivas con IA: YouTube y PDF",
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
   "extDescription": {
-    "message": "Resume vídeos de YouTube, páginas web y PDF, haz preguntas, toma notas, subraya, crea presentaciones y exporta todo.",
+    "message": "Resume videos de YouTube, PDF y páginas web, haz preguntas y conviértelos en quizzes, tarjetas de estudio y diapositivas.",
     "description": "Summary in the Chrome Web Store, 132 characters at most."
   }
 }

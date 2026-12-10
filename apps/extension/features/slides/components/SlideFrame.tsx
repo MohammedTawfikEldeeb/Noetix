@@ -48,33 +48,46 @@ export function SlideFrame({
   );
 }
 
+/**
+ * Follows whatever element `ref` points at. A ref's object never changes, so an effect keyed on it
+ * runs once: if the element appears later (the slide viewer opens after the list), it was never
+ * measured and the slide stayed at the fallback width. This re-checks after every render.
+ */
+function useRefElement(ref: RefObject<HTMLElement | null>): HTMLElement | null {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (ref.current !== element) setElement(ref.current);
+  });
+  return element;
+}
+
 /** The content width of an element, kept current as the panel is resized. */
 export function useWidth(ref: RefObject<HTMLElement | null>, fallback = 380): number {
   const [width, setWidth] = useState(fallback);
+  const element = useRefElement(ref);
   useEffect(() => {
-    const element = ref.current;
     if (!element) return;
     const measure = () => setWidth(Math.max(160, Math.floor(element.clientWidth)));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref]);
+  }, [element]);
   return width;
 }
 
-/** Measures any element via a callback ref, returning `[ref, width]`. */
+/** Measures any element via a ref, returning `[ref, width]`. */
 export function useElementWidth(): [RefObject<HTMLElement | null>, number] {
   const ref = useRef<HTMLElement | null>(null);
   const [width, setWidth] = useState(0);
+  const element = useRefElement(ref);
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => setWidth(Math.floor(el.clientWidth));
+    if (!element) return;
+    const measure = () => setWidth(Math.floor(element.clientWidth));
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(el);
+    observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [element]);
   return [ref, width];
 }
