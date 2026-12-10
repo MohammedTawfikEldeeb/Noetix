@@ -13,6 +13,7 @@ export default defineContentScript({
       { id: 'Summary', label: 'Summary', icon: '<path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-2-5.8L4 11l6-2.2L12 3Z"/><path d="m19 14 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14Z"/>' },
       { id: 'Transcript', label: 'Transcript', icon: '<path d="M6 5h12M6 9h12M6 13h8M6 17h6"/><path d="M4 2h16a2 2 0 0 1 2 2v16l-4-3H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/>' },
       { id: 'Highlight', label: 'Highlight', icon: '<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>' },
+      { id: 'Slides', label: 'Make slides', icon: '<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>' },
       { id: 'Chat', label: 'Chat', icon: '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5 8 8 0 0 1-3.6-.9L4 20l1.6-4.3a7.5 7.5 0 1 1 14.4-4.2Z"/>' },
       { id: 'Notes', label: 'Create note', icon: '<path d="M7 3h8l5 5v12a1 1 0 0 1-1 1H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M15 3v5h5M9 13h6M9 17h6"/>' },
     ];
@@ -191,7 +192,7 @@ export default defineContentScript({
           openHighlighter(player);
           return;
         }
-        if (!action || !['Summary', 'Transcript', 'Chat', 'Notes'].includes(action)) return;
+        if (!action || !['Summary', 'Transcript', 'Chat', 'Notes', 'Slides'].includes(action)) return;
         const video = getMainVideo(player);
         if (action === 'Notes') {
           clickedSeconds = Number.isFinite(video?.currentTime) ? Number(video?.currentTime) : 0;
@@ -226,12 +227,42 @@ export default defineContentScript({
       toolbarHost = host;
     };
 
-    attachToolbar();
-    window.setTimeout(attachToolbar, 500);
+    // A "Make slides" button in the player's own control bar, next to settings and full screen.
+    const attachPlayerButton = () => {
+      if (ctx.isInvalid) return;
+      const controls = document.querySelector<HTMLElement>('#movie_player .ytp-right-controls');
+      document.querySelectorAll('.noetix-ytp-slides').forEach((existing) => {
+        // Keep one live button; a copy from an earlier version of this script is dead.
+        if (location.pathname !== '/watch' || existing.parentElement !== controls || (existing as HTMLElement).dataset.noetixVersion !== 'live') existing.remove();
+      });
+      if (location.pathname !== '/watch' || !controls || controls.querySelector('.noetix-ytp-slides')) return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ytp-button noetix-ytp-slides';
+      button.dataset.noetixVersion = 'live';
+      button.setAttribute('aria-label', 'Make slides with Noetix');
+      button.setAttribute('data-tooltip-title', 'Make slides with Noetix');
+      button.title = 'Make slides with Noetix';
+      button.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:48px;height:100%;padding:0;border:0;background:none;cursor:pointer;opacity:.92';
+      button.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/><path d="m10 8.5 4 1.5-4 1.5z" fill="#fff"/></svg>';
+      button.addEventListener('mouseenter', () => { button.style.opacity = '1'; });
+      button.addEventListener('mouseleave', () => { button.style.opacity = '.92'; });
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        void chrome.runtime.sendMessage({ type: 'NOETIX_OPEN_PAGE_ACTION', action: 'Slides' });
+      });
+      controls.insertBefore(button, controls.firstChild);
+    };
+
+    const attachAll = () => { attachToolbar(); attachPlayerButton(); };
+    attachAll();
+    window.setTimeout(attachAll, 500);
+    window.setTimeout(attachAll, 2000);
     document.addEventListener('yt-navigate-finish', () => {
-      attachToolbar();
+      attachAll();
       // The player may still be building right after an in-page navigation.
-      window.setTimeout(attachToolbar, 500);
+      window.setTimeout(attachAll, 500);
+      window.setTimeout(attachAll, 2000);
     });
 
     const getMainVideo = (root: ParentNode = document): HTMLVideoElement | null =>

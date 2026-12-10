@@ -1,10 +1,10 @@
 {
   "extName": {
-    "message": "Noetix - YouTube, PDF और वेब पेज के लिए AI सारांश और नोट्स",
+    "message": "Noetix - YouTube, PDF और वेब पेज के लिए AI सारांश, नोट्स और स्लाइड",
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
   "extDescription": {
-    "message": "YouTube वीडियो, वेब पेज और PDF का सारांश पाएं, सवाल पूछें, नोट्स और हाइलाइट बनाएं, फिर एक्सपोर्ट करें।",
+    "message": "YouTube वीडियो, वेब पेज और PDF का सारांश पाएं, सवाल पूछें, नोट्स और हाइलाइट बनाएं, स्लाइड बनाएं, फिर एक्सपोर्ट करें।",
     "description": "Summary in the Chrome Web Store, 132 characters at most."
   }
 }

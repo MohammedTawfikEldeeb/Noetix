@@ -14,6 +14,7 @@ import '../../styles/settings.css';
 import '../../styles/export.css';
 import '../../styles/unified.css';
 import '../../styles/pdf.css';
+import '../../styles/slides.css';
 
 attachExtensionErrorHandlers('sidepanel');
 

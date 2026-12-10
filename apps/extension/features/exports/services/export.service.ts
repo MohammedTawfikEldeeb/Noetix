@@ -1,9 +1,9 @@
 import { ensureOk, readJson } from '../../../infrastructure/api/api-errors';
 import { authenticatedFetch } from '../../auth/services/auth.service';
-import { flatFileName, type ExportPlan } from './export-plan';
+import { flatFileName, sanitizeExportName, type ExportDocument, type ExportPlan } from './export-plan';
 import type { ExportKind, ExportScope } from './markdown-export';
 
-/** Export side effects: Notion via the backend; Obsidian, Markdown and TXT locally. */
+/** Export side effects: Notion via the backend; Obsidian, PDF, Word, Markdown and TXT locally. */
 
 export type ExportResult = { message: string; url?: string; linkLabel?: string };
 
@@ -17,6 +17,7 @@ export type ExportGesture = { downloadsPermission: Promise<boolean> | null };
 export function beginExportGesture(destination: ExportPlan['destination']): ExportGesture {
   // Obsidian/Notion: never open a blank tab up front. It takes focus from the side panel,
   // and Chrome refuses a clipboard write from a page without focus.
+  // PDF and Word are one file each: they download at once, without asking for anything.
   const saves = destination === 'markdown' || destination === 'txt';
   return { downloadsPermission: saves ? requestDownloadsPermission() : null };
 }
@@ -100,9 +101,14 @@ function openLink(url: string): void {
   link.remove();
 }
 
-/** Browser download of one file into the Downloads folder (flat name). */
+/** Browser download of one text file into the Downloads folder (flat name). */
 export function downloadFile(filename: string, content: string, mimeType = 'text/markdown;charset=utf-8'): void {
-  const blobUrl = URL.createObjectURL(new Blob([content], { type: mimeType }));
+  downloadBlob(filename, new Blob([content], { type: mimeType }));
+}
+
+/** Browser download of one file into the Downloads folder (flat name). */
+function downloadBlob(filename: string, blob: Blob): void {
+  const blobUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = blobUrl;
   link.download = filename;
@@ -117,20 +123,46 @@ export function downloadFile(filename: string, content: string, mimeType = 'text
  * exports. Without the `downloads` permission, folders cannot be created, so
  * each file is saved with its path flattened into the name.
  */
-async function saveFiles(plan: ExportPlan, permitted: boolean): Promise<string> {
+async function saveFiles(folder: string[], files: Array<{ path: string; blob: Blob }>, permitted: boolean): Promise<string> {
   if (!permitted || typeof chrome.downloads?.download !== 'function') {
-    for (const document of plan.documents) downloadFile(flatFileName(document.path), document.content, document.mimeType);
+    for (const file of files) downloadBlob(flatFileName(file.path), file.blob);
     return 'your Downloads folder';
   }
-  for (const document of plan.documents) {
-    const blobUrl = URL.createObjectURL(new Blob([document.content], { type: document.mimeType }));
+  for (const file of files) {
+    const blobUrl = URL.createObjectURL(file.blob);
     try {
-      await chrome.downloads.download({ url: blobUrl, filename: document.path, conflictAction: 'overwrite', saveAs: false });
+      await chrome.downloads.download({ url: blobUrl, filename: file.path, conflictAction: 'overwrite', saveAs: false });
     } finally {
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10_000);
     }
   }
-  return `Downloads/${plan.folder.join('/')}`;
+  return `Downloads/${folder.join('/')}`;
+}
+
+const permittedDownloads = (gesture: ExportGesture) => gesture.downloadsPermission ?? Promise.resolve(false);
+
+/** Whether `downloads` was granted earlier (a Markdown export asks for it), checked without asking. */
+async function hasDownloadsPermission(): Promise<boolean> {
+  try {
+    return typeof chrome.downloads?.download === 'function' && await chrome.permissions.contains({ permissions: ['downloads'] });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Saves one PDF or Word document. With `downloads` already granted it joins the
+ * `Downloads/Noetix/…` folders; otherwise it downloads at once under its own name.
+ */
+async function saveDocument(plan: ExportPlan, document: ExportDocument, blob: Blob): Promise<string> {
+  const extension = document.path.slice(document.path.lastIndexOf('.'));
+  if (await hasDownloadsPermission()) {
+    const where = await saveFiles(plan.folder, [{ path: document.path, blob }], true);
+    return `“${document.path.split('/').pop()}” to ${where}`;
+  }
+  const name = `${sanitizeExportName(document.title, plan.name)}${extension}`;
+  downloadBlob(name, blob);
+  return `“${name}” to your Downloads folder`;
 }
 
 /** Runs a planned export. */
@@ -140,9 +172,19 @@ export async function runExport(plan: ExportPlan, context: { apiBase: string; co
   switch (plan.destination) {
     case 'markdown':
     case 'txt': {
-      const where = await saveFiles(plan, await (gesture.downloadsPermission ?? Promise.resolve(false)));
+      const files = plan.documents.map((document) => ({ path: document.path, blob: new Blob([document.content], { type: document.mimeType }) }));
+      const where = await saveFiles(plan.folder, files, await permittedDownloads(gesture));
       const count = plan.documents.length;
       return { message: `Saved ${count} ${plan.destination === 'txt' ? 'text' : 'Markdown'} file${count > 1 ? 's' : ''} to ${where}.` };
+    }
+    case 'word':
+    case 'pdf': {
+      const document = plan.documents[0]!;
+      // Each writer is only downloaded by people who export to that format.
+      const blob = plan.destination === 'word'
+        ? await (await import('./word-export')).wordDocumentBlob(document)
+        : await (await import('./pdf-export')).pdfDocumentBlob(document);
+      return { message: `Saved ${await saveDocument(plan, document, blob)}.` };
     }
     case 'obsidian': {
       await trackObsidianExport(context.apiBase, { contentId: context.contentId, scope: plan.scope });

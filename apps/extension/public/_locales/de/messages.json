@@ -1,10 +1,10 @@
 {
   "extName": {
-    "message": "Noetix - KI-Notizen und Zusammenfassungen für YouTube, PDF und Web",
+    "message": "Noetix - KI-Notizen, Zusammenfassungen und Folien für YouTube, PDF und Web",
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
   "extDescription": {
-    "message": "YouTube-Videos, Webseiten und PDFs zusammenfassen, Fragen stellen, Notizen machen, markieren und exportieren.",
+    "message": "YouTube-Videos, Webseiten und PDFs zusammenfassen, Fragen stellen, Notizen machen, markieren, Folien erstellen und exportieren.",
     "description": "Summary in the Chrome Web Store, 132 characters at most."
   }
 }

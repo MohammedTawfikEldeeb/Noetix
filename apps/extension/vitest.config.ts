@@ -1,6 +1,8 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  resolve: { alias: { '@noetix/slides': fileURLToPath(new URL('../../packages/slides/src', import.meta.url)) } },
   define: {
     'import.meta.env.VITE_SUPABASE_URL': JSON.stringify('https://noetix-test.supabase.co'),
     'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify('sb_publishable_test_only'),

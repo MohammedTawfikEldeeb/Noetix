@@ -1,10 +1,10 @@
 {
   "extName": {
-    "message": "Noetix - ملخصات وملاحظات بالذكاء الاصطناعي ليوتيوب وPDF والويب",
+    "message": "Noetix - ملخصات وملاحظات وشرائح عرض بالذكاء الاصطناعي ليوتيوب وPDF والويب",
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
   "extDescription": {
-    "message": "لخّص فيديوهات يوتيوب وصفحات الويب وملفات PDF، واسأل، ودوّن الملاحظات، وظلّل النصوص، ثم صدّرها.",
+    "message": "لخّص فيديوهات يوتيوب وصفحات الويب وملفات PDF، واسأل، ودوّن الملاحظات، وظلّل النصوص، واصنع شرائح عرض، ثم صدّرها.",
     "description": "Summary in the Chrome Web Store, 132 characters at most."
   }
 }

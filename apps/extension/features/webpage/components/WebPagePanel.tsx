@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Download, FileText, Highlighter, MessageCircle, RefreshCw, Send, StickyNote, WandSparkles, Trash2, Settings2, ArrowRight, X, Quote, Sparkles, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
@@ -23,6 +23,7 @@ import { streamWebpageSummary } from '../../summaries/services/summary.api';
 import { latestConversation } from '../../content/cache/content-cache.selectors';
 import { SummaryLanguageNotice } from '../../summaries/components/SummaryLanguageNotice';
 import { ExportDialog } from '../../exports/components/ExportDialog';
+import { useSlides } from '../../slides/components/useSlides';
 import type { ExportData } from '../../exports/services/export-plan';
 import type { ExportResult } from '../../exports/services/export.service';
 import type { ExportDestination, ExportScope } from '../../exports/services/markdown-export';
@@ -38,7 +39,7 @@ import { StartState } from '../../../shared/components/StartState';
 import { errorMessage } from '../../../shared/utils/guards';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
 import { UpgradeDialog } from '../../models/components/UpgradeDialog';
-import { ModelChip } from '../../models/components/ModelChip';
+import { ModelBar } from '../../models/components/ModelBar';
 import { containsArabic } from '../../../shared/utils/text';
 import { canonicalUrl } from '../../../shared/utils/url';
 import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
@@ -551,6 +552,10 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
   } : null;
   const exportUrl = data?.url;
   const openExport = (scope: ExportScope) => { setExportNotice(null); setExportRequest({ scope }); };
+  const slides = useSlides({
+    apiBase, userId: session.user.id, kind: 'webpage', outputLanguage, contentId: data?.id || null, url: pageUrl,
+    title: data?.title || page.title || pageUrl, previewLanguage: containsArabic(data?.title || page.title || '') ? 'ar' : 'en',
+  });
 
   // Reopens an export the user left to connect Notion.
   useEffect(() => {
@@ -558,11 +563,20 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
     void takePendingExport(exportUrl).then((intent) => { if (intent) setExportRequest(intent); });
   }, [session.user.id, data?.id, exportUrl]);
 
+  // What "Auto" writes in: the page's own text.
+  const languageSample = useMemo(() => (data?.extracted_text || (summaryLanguage === 'auto' ? summary : '') || '').slice(0, 4000),
+    [data?.extracted_text, summary, summaryLanguage]);
+
+  // A new output language (Settings or the language chip): reload the page's summary for it.
+  const reloadForLanguage = () => {
+    if (data) void refreshPage({ resetSummary: true }).catch((error: unknown) => setStatus(errorMessage(error, 'Could not refresh this page.')));
+  };
+
   const Icon = ICON[tab];
   // Chat needs the page saved in the account.
   const canChat = Boolean(data?.id);
   return <main className="shell webpage-shell">
-    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}><Settings2 size={17}/></button><button className="profile-button" title={`Account: ${session.user.email || 'Noetix'}`} onClick={() => setSettingsOpen(true)}>{session.user.email?.[0]?.toUpperCase() || 'N'}</button></div></header>
+    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/>{slides.button}<button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}><Settings2 size={17}/></button><button className="profile-button" title={`Account: ${session.user.email || 'Noetix'}`} onClick={() => setSettingsOpen(true)}>{session.user.email?.[0]?.toUpperCase() || 'N'}</button></div></header>
     <SourceHeader origin={new URL(page.url).hostname.replace(/^www\./, '')} title={data?.title || page.title}>
       <p>{status || 'Select text on this page to highlight it, summarize it, take a note, or ask Noetix.'}</p><UpgradeNotice error={aiError}/>{!enabled && busy && <span className="webpage-connect-state"><i className="button-spinner"/> Preparing this page…</span>}
     </SourceHeader>
@@ -769,7 +783,8 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       </div>}
     </section>}
     <UpgradeDialog error={aiError}/>
-    <ModelChip apiBase={apiBase} userId={session.user.id}/>
+    <ModelBar apiBase={apiBase} userId={session.user.id} language={outputLanguage} languageSource="page" languageSample={languageSample} onLanguageChange={reloadForLanguage}/>
+    {slides.sheet}
     {exportRequest && exportData && <ExportDialog
       data={exportData}
       initialScope={exportRequest.scope}
@@ -781,6 +796,6 @@ export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryTy
       onClose={() => setExportRequest(null)}
       onExported={setExportNotice}
     />}
-    {settingsOpen && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void refreshPage({ resetSummary: true }).catch((error: unknown) => setStatus(errorMessage(error, 'Could not refresh this page.'))); }}/>}
+    {settingsOpen && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={reloadForLanguage}/>}
   </main>;
 }

@@ -9,12 +9,15 @@ import type { Segment } from '../../transcripts/types/transcript.types';
  * combined document can nest them under a `#` section heading.
  */
 
-export type ExportDestination = 'notion' | 'obsidian' | 'markdown' | 'txt';
+export type ExportDestination = 'notion' | 'obsidian' | 'pdf' | 'word' | 'markdown' | 'txt';
 export type ExportKind = 'summary' | 'transcript' | 'notes' | 'highlights';
 export type ExportScope = ExportKind | 'all';
 export type ExportSourceType = 'youtube' | 'webpage' | 'pdf';
 
-export const EXPORT_DESTINATIONS: readonly ExportDestination[] = ['notion', 'obsidian', 'markdown', 'txt'];
+export const EXPORT_DESTINATIONS: readonly ExportDestination[] = ['notion', 'obsidian', 'pdf', 'word', 'markdown', 'txt'];
+
+/** Destinations that produce one formatted document (PDF, Word) rather than notes or plain files. */
+export const DOCUMENT_DESTINATIONS: readonly ExportDestination[] = ['pdf', 'word'];
 
 const LIST_ITEM = /^\s*(?:[-*+]\s+|\d+[.)]\s+)/;
 
@@ -128,13 +131,18 @@ export function highlightsBody(input: { highlights: readonly Highlight[]; url?: 
     .join('\n\n');
 }
 
+/** Where an export came from. A PDF from this computer has no address anyone could open: only a label is kept. */
+export function sourceReference(source: ExportSourceType, url: string): { label: string; url: string | null } {
+  if (source === 'youtube') return { label: 'Watch on YouTube', url };
+  if (source === 'webpage') return { label: 'Open the page', url };
+  return url.startsWith('file:') ? { label: 'PDF file on this computer', url: null } : { label: 'Open the PDF', url };
+}
+
 /** YAML front matter + source link for Markdown/Obsidian files. */
 export function withFrontMatter(input: { source: ExportSourceType; url: string; title: string; contentType: ExportScope; body: string }): string {
   const sourceTag = input.source;
-  // A PDF from this computer has no address anyone could open: only its name is kept.
-  const sourceLabel = input.source === 'youtube' ? `[Watch on YouTube](${input.url})`
-    : input.source === 'webpage' ? `[Open the page](${input.url})`
-      : input.url.startsWith('file:') ? 'PDF file on this computer' : `[Open the PDF](${input.url})`;
+  const reference = sourceReference(input.source, input.url);
+  const sourceLabel = reference.url ? `[${reference.label}](${reference.url})` : reference.label;
   return `---\ntitle: ${JSON.stringify(input.title)}\ntags:\n  - ${sourceTag}\n  - noetix\ncontent_type: ${input.contentType}\nsource_url: ${JSON.stringify(input.url)}\n---\n\n> [!info] Source\n> ${sourceLabel}\n\n${input.body}\n`;
 }
 
@@ -172,4 +180,17 @@ export function markdownToPlainText(markdown: string): string {
     out.push(line);
   }
   return `${out.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
+}
+
+/**
+ * Export Markdown made ready for a formatted document (PDF, Word): Obsidian callouts
+ * (`> [!tip] Label`) become a quote whose first paragraph is the bold label.
+ */
+export function calloutsAsQuotes(markdown: string): string {
+  return markdown.replace(/\r/g, '').split('\n').flatMap((line) => {
+    const callout = line.match(/^>\s*\[!\w+\]\s*(.*)$/);
+    if (!callout) return [line];
+    const title = callout[1]!.trim();
+    return title ? [`> **${title}**`, '>'] : [];
+  }).join('\n');
 }

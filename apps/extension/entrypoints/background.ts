@@ -214,7 +214,7 @@ export default defineBackground(() => {
 
     if (message.type !== 'NOETIX_OPEN_PAGE_ACTION') return false;
     const action = message.action;
-    if (typeof action !== 'string' || !['Summary', 'Transcript', 'Chat', 'Notes'].includes(action) || sender.tab?.id === undefined) return false;
+    if (typeof action !== 'string' || !['Summary', 'Transcript', 'Chat', 'Notes', 'Slides'].includes(action) || sender.tab?.id === undefined) return false;
     let pageUrl: URL;
     try { pageUrl = new URL(sender.tab.url || ''); } catch { return false; }
     if (pageUrl.hostname !== 'www.youtube.com' || !pageUrl.pathname.startsWith('/watch')) return false;

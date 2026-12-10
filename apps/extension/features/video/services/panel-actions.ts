@@ -11,7 +11,7 @@ export type PendingSource = {
   url?: string;
   title?: string;
   autoProcess?: boolean;
-  action?: PanelTab;
+  action?: PanelTab | typeof SLIDES_ACTION;
   timestamp?: number | null;
   actionId?: string;
   noteMode?: 'ai' | 'manual' | null;
@@ -47,6 +47,9 @@ export function subscribePendingSources(onSource: (source: PendingSource & { url
     chrome.runtime.onMessage.removeListener(onMessage);
   };
 }
+
+/** The toolbar's "Make slides" button: not a tab, it opens the slides sheet. */
+export const SLIDES_ACTION = 'Slides';
 
 export function normalizePanelAction(action: unknown): PanelTab | undefined {
   return action === 'Summary' || action === 'Transcript' || action === 'Highlights' || action === 'Chat' || action === 'Notes' ? action : undefined;

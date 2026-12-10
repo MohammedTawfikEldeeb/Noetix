@@ -8,5 +8,6 @@ export * from './utils/error-action';
 export * from './hooks/useModelPicker';
 export * from './components/ModelSelect';
 export * from './components/ModelChip';
+export * from './components/ModelBar';
 export * from './components/UsageMeter';
 export * from './components/UpgradeNotice';

@@ -6,6 +6,8 @@ import type {
   NotionSnapshot,
   OutputLanguage,
   PreferencesSnapshot,
+  SlideLength,
+  SlideTheme,
   UserPreferences,
   VideoSummaryType,
   WebpageSummaryType,
@@ -20,6 +22,8 @@ export const OUTPUT_LANGUAGES: readonly OutputLanguage[] = ['auto', 'en', 'ar', 
 export const VIDEO_SUMMARY_TYPES: readonly VideoSummaryType[] = ['quick', 'detailed', 'transcript'];
 export const WEBPAGE_SUMMARY_TYPES: readonly WebpageSummaryType[] = ['quick', 'detailed'];
 const DEFAULT_TABS: readonly DefaultTab[] = ['summary', 'transcript', 'notes', 'chat'];
+export const SLIDE_THEMES: readonly SlideTheme[] = ['aurora', 'editorial', 'bold', 'swiss', 'sunset', 'notebook', 'forest', 'ocean', 'terminal', 'royal'];
+export const SLIDE_LENGTHS: readonly SlideLength[] = ['short', 'standard', 'detailed'];
 
 /** Same defaults the backend applies when no `user_preferences` row exists. */
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -28,6 +32,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   webpage_summary_type: 'detailed',
   auto_open_youtube: true,
   default_tab: 'summary',
+  slide_theme: null,
+  slide_length: 'standard',
 };
 
 const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
@@ -44,6 +50,8 @@ export function normalizePreferences(raw: unknown, base: UserPreferences = DEFAU
     webpage_summary_type: pick(value.webpage_summary_type, WEBPAGE_SUMMARY_TYPES, base.webpage_summary_type),
     auto_open_youtube: bool(value.auto_open_youtube, base.auto_open_youtube),
     default_tab: pick(value.default_tab, DEFAULT_TABS, base.default_tab),
+    slide_theme: value.slide_theme === null ? null : (SLIDE_THEMES as readonly string[]).includes(value.slide_theme as string) ? value.slide_theme as SlideTheme : base.slide_theme,
+    slide_length: pick(value.slide_length, SLIDE_LENGTHS, base.slide_length),
   };
 }
 

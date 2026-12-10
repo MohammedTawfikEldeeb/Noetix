@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, Search, Download, FileText, FileUp, ListVideo, MessageCircle, StickyNote, Highlighter, RotateCw, Play, ChevronDown, WandSparkles, Settings2, Send, Check, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountSettings } from '../../auth/components/AccountSettings';
@@ -26,6 +26,10 @@ import { streamYoutubeTranscript } from '../../transcripts/services/transcript.a
 import type { Segment } from '../../transcripts/types/transcript.types';
 import { transcriptContextAt } from '../../transcripts/utils/transcript.utils';
 import { WebPagePanel } from '../../webpage/components/WebPagePanel';
+import { SlidesSheet } from '../../slides/components/SlidesSheet';
+import { SlidesTopButton } from '../../slides/components/SlidesTopButton';
+import { listDecks } from '../../slides/services/slides.api';
+import type { SlideLength, SlideTheme } from '../../preferences/types/preferences.types';
 import { PdfPanel } from '../../pdf/components/PdfPanel';
 import { openReaderHome, readerUrl } from '../../pdf/reader/reader-bridge';
 import { saveLocalPdf } from '../../pdf/services/local-pdf.store';
@@ -50,7 +54,7 @@ import { ApiRequestError, billingErrorCode } from '../../../infrastructure/api/a
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
 import { UpgradeDialog } from '../../models/components/UpgradeDialog';
 import { errorAction } from '../../models/utils/error-action';
-import { ModelChip } from '../../models/components/ModelChip';
+import { ModelBar } from '../../models/components/ModelBar';
 import { containsArabic, formatTimestamp } from '../../../shared/utils/text';
 import { getActiveTabId } from '../../../shared/utils/tabs';
 import { canonicalUrl, classifyPage, displayVideoTitle, uploadedPdfUrl, youtubeVideoId } from '../../../shared/utils/url';
@@ -127,6 +131,10 @@ export function VideoPanel({ session }: { session: Session }) {
   const [outputLanguageReady, setOutputLanguageReady] = useState(initialPreferences !== null);
   const [summary, setSummary] = useState('');
   const [summaryBusy, setSummaryBusy] = useState(false);
+  // What "Auto" writes in: the transcript's language, or a summary written in it.
+  const languageSample = useMemo(() => transcript.length
+    ? transcript.slice(0, 80).map((segment) => segment.text).join(' ')
+    : summaryLanguage === 'auto' ? summary.slice(0, 4000) : '', [transcript, summary, summaryLanguage]);
   const [summaryPreparing, setSummaryPreparing] = useState(false);
   const [summaryError, setSummaryError] = useState('');
   const [summaryCause, setSummaryCause] = useState<unknown>(null);
@@ -139,6 +147,10 @@ export function VideoPanel({ session }: { session: Session }) {
   const [webpageSummaryType, setWebpageSummaryType] = useState(initialPreferences?.webpage_summary_type ?? 'detailed');
   const [exportNotice, setExportNotice] = useState<{ message: string; url?: string; linkLabel?: string } | null>(null);
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [slidesSheet, setSlidesSheet] = useState<{ mode: 'make' | 'browse'; theme: SlideTheme | null; length: SlideLength } | null>(null);
+  const [decksCount, setDecksCount] = useState(0);
+  // Set by the player's "Make slides" button; opens the sheet once this video is ready.
+  const [slidesRequest, setSlidesRequest] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState('');
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const transcriptLoadPromise = useRef<Promise<Segment[] | null> | null>(null);
@@ -230,6 +242,8 @@ export function VideoPanel({ session }: { session: Session }) {
     const unsubscribe = subscribePendingSources(async (pendingSource) => {
       const url = pendingSource.url;
       const action = normalizePanelAction(pendingSource.action);
+      // "Make slides" in the player's toolbar: open the slides as soon as the video is in the library.
+      if (pendingSource.action === 'Slides') setSlidesRequest(url);
       const timestamp = typeof pendingSource.timestamp === 'number' && Number.isFinite(pendingSource.timestamp)
         ? Math.max(0, pendingSource.timestamp) : null;
       if (action) {
@@ -931,6 +945,28 @@ export function VideoPanel({ session }: { session: Session }) {
   const shownTranscript = transcript.map((segment, index) => ({ segment, index }))
     .filter(({ segment }) => segment.text.toLowerCase().includes(searchTerm.toLowerCase()));
   const currentVideoId = youtubeVideoId(page?.url);
+
+  // The slides badge: how many decks this video has, once it is in the library.
+  useEffect(() => {
+    setDecksCount(0);
+    if (!currentVideoId || !contentId) return;
+    let cancelled = false;
+    void listDecks(apiBase, { videoId: currentVideoId }).then((items) => { if (!cancelled) setDecksCount(items.length); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [apiBase, currentVideoId, contentId]);
+
+  useEffect(() => {
+    if (!slidesRequest || !contentId || !currentVideoId || page?.url !== slidesRequest) return;
+    setSlidesRequest(null);
+    void openSlides('browse');
+    // openSlides only reads state that is already settled here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slidesRequest, contentId, currentVideoId, page?.url]);
+
+  async function openSlides(mode: 'make' | 'browse') {
+    const preferences = getCachedPreferencesSync(session.user.id) ?? (await loadPreferences(apiBase, session.user.id)).preferences;
+    setSlidesSheet({ mode, theme: preferences.slide_theme, length: preferences.slide_length });
+  }
   const thumbnailVariant = currentVideoId ? (thumbnailFallbacks[currentVideoId] ?? 0) : 2;
   const currentVideoThumbnail = currentVideoId && thumbnailVariant < 2
     ? `https://i.ytimg.com/vi/${currentVideoId}/${thumbnailVariant === 0 ? 'maxresdefault' : 'hqdefault'}.jpg`
@@ -969,7 +1005,7 @@ export function VideoPanel({ session }: { session: Session }) {
     {settingsOpen && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => undefined}/>}
   </main>;
   return <main className="shell webpage-shell">
-    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}><Settings2 size={17}/></button><button className="profile-button" title={`Account: ${session.user.email || 'Noetix'}`} onClick={() => setSettingsOpen(true)}>{session.user.email?.[0]?.toUpperCase() || 'N'}</button></div></header>
+    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/><SlidesTopButton count={decksCount} title={decksCount ? `Slides (${decksCount})` : 'Make slides'} disabled={!canUseVideo || !currentVideoId} onClick={() => void openSlides('browse')}/><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}><Settings2 size={17}/></button><button className="profile-button" title={`Account: ${session.user.email || 'Noetix'}`} onClick={() => setSettingsOpen(true)}>{session.user.email?.[0]?.toUpperCase() || 'N'}</button></div></header>
     <SourceHeader
       origin={transcript.length ? `YouTube · ${formatTimestamp(transcript[transcript.length - 1]!.start_seconds)}` : 'YouTube'}
       title={page ? displayVideoTitle(page.title) : 'Open a YouTube video'}
@@ -992,7 +1028,7 @@ export function VideoPanel({ session }: { session: Session }) {
             : <StartState title={<>No <mark>summary</mark> yet</>} action={savedLoadFailed ? <button type="button" className="primary-action" onClick={() => void openSummary()}><RotateCw size={13}/>Try again</button> : undefined}>{summaryError || (page?.type === 'youtube' ? 'We couldn’t create a summary for this video. Try again in a moment.' : 'Open a YouTube video to create a summary.')}</StartState>
           ) : <>
             {summaryError && <div className="summary-error" role="alert"><strong>{savedLoadFailed ? 'Couldn’t load summary' : 'Couldn’t generate summary'}</strong><span>{summaryError}</span>{savedLoadFailed ? <button type="button" className="primary-action" onClick={() => void openSummary()}><RotateCw size={13}/>Try again</button> : errorAction(summaryCause) ? <UpgradeNotice error={summaryCause}/> : <small>Please try again in a moment.</small>}</div>}
-            {summary && !summaryBusy && <div className="webpage-export-row"><button type="button" className="export-open-button" onClick={() => openExport('summary')}><Download size={13}/>Export</button></div>}
+            {summary && !summaryBusy && <div className="webpage-export-row summary-actions-row"><button type="button" className="export-open-button" onClick={() => openExport('summary')}><Download size={13}/>Export</button></div>}
             {summary && !summaryBusy && <SummaryLanguageNotice summaryLanguage={summaryLanguage} language={outputLanguage} onSummarize={() => void generateSummary(transcript, false)}/>}
             {summary || summaryBusy
               ? <SummaryResponseCard type="video" text={summary} isStreaming={summaryBusy} onTimestamp={(seconds) => void jumpToTimestamp(seconds)} onRegenerate={() => void generateSummary(transcript, true)}/>
@@ -1043,7 +1079,8 @@ export function VideoPanel({ session }: { session: Session }) {
     <UpgradeDialog error={summaryCause}/>
     <UpgradeDialog error={chatCause}/>
     <UpgradeDialog error={noteCause?.cause}/>
-    <ModelChip apiBase={apiBase} userId={session.user.id}/>
+    {/* The new language reaches this panel through `subscribeToPreferences`. */}
+    <ModelBar apiBase={apiBase} userId={session.user.id} language={outputLanguage} languageSource="video" languageSample={languageSample}/>
     {exportRequest && exportData && <ExportDialog
       data={exportData}
       initialScope={exportRequest.scope}
@@ -1054,6 +1091,20 @@ export function VideoPanel({ session }: { session: Session }) {
       userId={session.user.id}
       onClose={() => setExportRequest(null)}
       onExported={setExportNotice}
+    />}
+    {slidesSheet && page && currentVideoId && <SlidesSheet
+      apiBase={apiBase}
+      userId={session.user.id}
+      source={{ kind: 'youtube', videoId: currentVideoId, contentId, url: page.url }}
+      videoTitle={displayVideoTitle(page.title)}
+      outputLanguage={outputLanguage}
+      previewLanguage={containsArabic(page.title) ? 'ar' : 'en'}
+      mode={slidesSheet.mode}
+      theme={slidesSheet.theme}
+      length={slidesSheet.length}
+      onClose={() => setSlidesSheet(null)}
+      onDecksChanged={setDecksCount}
+      onSeek={(seconds) => void jumpToTimestamp(seconds)}
     />}
     {settingsOpen && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => {
       // The saved preference reaches this panel through `subscribeToPreferences`,

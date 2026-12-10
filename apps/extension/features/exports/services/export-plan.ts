@@ -3,10 +3,12 @@ import type { Highlight } from '../../highlights/types/highlight.types';
 import type { Note } from '../../notes/types/note.types';
 import type { Segment } from '../../transcripts/types/transcript.types';
 import {
+  calloutsAsQuotes,
   formatSummaryForExport,
   highlightsBody,
   markdownToPlainText,
   notesBody,
+  sourceReference,
   transcriptMarkdown,
   webpageSummaryBody,
   withFrontMatter,
@@ -25,6 +27,10 @@ export const EXPORT_ROOT = 'Noetix';
 export const SECTION_FOR: Record<ExportSourceType, string> = { youtube: 'YouTube', webpage: 'Web Pages', pdf: 'PDFs' };
 export const KIND_TITLE: Record<ExportKind, string> = { summary: 'Summary', transcript: 'Transcript', notes: 'Notes', highlights: 'Highlights' };
 const MAX_NAME_LENGTH = 120;
+const DOCUMENT_FORMAT = {
+  pdf: { extension: '.pdf', mimeType: 'application/pdf' },
+  word: { extension: '.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+} as const;
 
 /** Everything an item can export, as currently shown in the panel. */
 export type ExportData = {
@@ -38,14 +44,25 @@ export type ExportData = {
   selectionSummaries: ReadonlyArray<{ selected_text: string; text: string }>;
 };
 
+/** Title block of a formatted document (PDF, Word). */
+export type DocumentCover = {
+  title: string;
+  /** e.g. `YouTube`, `Web Pages`. */
+  section: string;
+  source: { label: string; url: string | null };
+  exportedAt: string;
+};
+
 export type ExportDocument = {
-  /** `all` only for Obsidian's single combined note. */
+  /** `all` for a combined document: Obsidian's single note, or a PDF/Word document of several sections. */
   kind: ExportKind | 'all';
   title: string;
   /** Path relative to the destination root, e.g. `Noetix/YouTube/My video/Notes.md`. */
   path: string;
   content: string;
   mimeType: string;
+  /** PDF and Word only: the title block printed above the content. */
+  cover?: DocumentCover;
 };
 
 export type ExportPlan = {
@@ -119,14 +136,43 @@ function render(destination: ExportDestination, data: ExportData, title: string,
 /**
  * Builds the documents for one export. Notion, Markdown and TXT get one
  * document per kind; Obsidian's "everything" is a single combined note,
- * because Obsidian accepts one note per link.
+ * because Obsidian accepts one note per link. PDF and Word are always one
+ * document, read from start to end, with a `#` heading per section.
  */
-export function buildExportPlan(input: { data: ExportData; name: string; scope: ExportScope; destination: ExportDestination }): ExportPlan {
+export function buildExportPlan(input: { data: ExportData; name: string; scope: ExportScope; destination: ExportDestination; now?: Date }): ExportPlan {
   const { data, scope, destination } = input;
   const name = sanitizeExportName(input.name, defaultExportName(data));
   const folder = exportFolder(data.source, name);
   const kinds = kindsForScope(data, scope);
   const base = folder.join('/');
+
+  if (destination === 'pdf' || destination === 'word') {
+    if (!kinds.length) return { name, folder, scope, destination, documents: [] };
+    const format = DOCUMENT_FORMAT[destination];
+    const single = scope !== 'all' && kinds.length === 1;
+    const title = single ? `${name} · ${KIND_TITLE[kinds[0]!]}` : name;
+    const fileName = single ? KIND_TITLE[kinds[0]!] : name;
+    // The cover keeps the name as written (a colon, say); only the file name has to be file-safe.
+    // The dialog fills in the file-safe default name: unchanged, it stands for the title itself.
+    const typed = input.name.replace(/\s+/g, ' ').trim();
+    const original = (data.source === 'youtube' ? displayVideoTitle(data.title) : data.title).trim();
+    const displayName = (typed && typed !== defaultExportName(data) ? typed : original) || name;
+    const content = kinds.map((kind) => {
+      // The section heading already names the kind: drop a body heading that repeats it (the transcript's).
+      const body = bodyFor(data, kind).replace(new RegExp(`^##\\s+${KIND_TITLE[kind]}\\s*\\n+`), '');
+      return `# ${KIND_TITLE[kind]}\n\n${calloutsAsQuotes(body)}`;
+    }).join('\n\n');
+    const cover: DocumentCover = {
+      title: single ? `${displayName} · ${KIND_TITLE[kinds[0]!]}` : displayName,
+      section: SECTION_FOR[data.source],
+      source: sourceReference(data.source, data.url),
+      exportedAt: (input.now ?? new Date()).toISOString(),
+    };
+    return {
+      name, folder, scope, destination,
+      documents: [{ kind: single ? kinds[0]! : 'all', title, path: `${base}/${fileName}${format.extension}`, content, mimeType: format.mimeType, cover }],
+    };
+  }
 
   if (destination === 'obsidian' && scope === 'all' && kinds.length > 1) {
     const body = kinds.map((kind) => `# ${KIND_TITLE[kind]}\n\n${bodyFor(data, kind)}`).join('\n\n');

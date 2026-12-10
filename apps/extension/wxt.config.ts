@@ -1,11 +1,16 @@
-// @ts-expect-error This file runs in Node; the extension itself has no Node types.
+// This file runs in Node. The extension declares no Node types, though the `docx` package's
+// typings bring them in, so these imports may or may not type-check: ignore either way.
+// @ts-ignore
 import { readdirSync } from 'node:fs';
-// @ts-expect-error Same.
+// @ts-ignore
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
 import { defineConfig } from 'wxt';
 
 const extensionRoot = fileURLToPath(new URL('./', import.meta.url));
+// The shared slide renderer (packages/slides), plain TypeScript bundled into the extension.
+const slidesPackage = fileURLToPath(new URL('../../packages/slides/src', import.meta.url));
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 /**
  * The same VITE_* values the extension code is built with: `.env`, then `.env.<mode>`
@@ -38,10 +43,18 @@ function webOrigins(env: Record<string, string>, mode: string): string[] {
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
+  alias: { '@noetix/slides': slidesPackage },
+  // The dev server may read packages/slides, outside this folder.
+  vite: () => ({ server: { fs: { allow: [repoRoot] } } }),
   // Firefox (addons.mozilla.org) needs the source code of the bundled build. `.env.production` holds
   // only public values (URLs, the Supabase publishable key, the Sentry DSN), all of them in the bundle too,
   // and a reviewer needs it to rebuild the same files. See SOURCE_CODE_REVIEW.md.
-  zip: { includeSources: ['**/*', '.env.production'] },
+  // The sources archive starts at the repository root so it also carries packages/slides,
+  // which the extension bundles. Only these two folders go in; see SOURCE_CODE_REVIEW.md.
+  zip: {
+    sourcesRoot: repoRoot,
+    includeSources: ['apps/extension/**/*', 'apps/extension/.env.production', 'packages/slides/**/*'],
+  },
   hooks: {
     // The data files pdf.js loads at run time in the Noetix PDF reader.
     'build:publicAssets': (_wxt, assets) => {
@@ -84,7 +97,7 @@ export default defineConfig({
       name: '__MSG_extName__',
       short_name: 'Noetix',
       description: '__MSG_extDescription__',
-      version: '0.1.10',
+      version: '0.1.11',
       homepage_url: 'https://noetixhub.com',
       // Firefox opens the panel as its sidebar (sidebar_action, added by WXT): no sidePanel API.
       permissions: [...(firefox ? [] : ['sidePanel']), 'activeTab', 'storage', 'scripting', 'contextMenus'],

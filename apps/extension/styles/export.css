@@ -129,6 +129,8 @@
 
 .export-destination.is-notion .export-destination-icon { background: #1c1c19; color: #fff; }
 .export-destination.is-obsidian .export-destination-icon { background: #f1ecff; color: #6c4ad1; }
+.export-destination.is-pdf .export-destination-icon { background: #fff1ef; color: #b4392b; }
+.export-destination.is-word .export-destination-icon { background: #e8f0fe; color: #1d4ed8; }
 .export-destination.is-markdown .export-destination-icon { background: #eef3ff; color: #2563eb; }
 .export-destination.is-txt .export-destination-icon { background: #f3f0ea; color: #5b5c56; }
 

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, useCallback, type ReactNode } from 'react';
-import { ExternalLink, FileText, FileType2, FolderOpen, Layers, Lock, X } from 'lucide-react';
+import { ExternalLink, FileDown, FilePen, FileText, FileType2, FolderOpen, Layers, Lock, X } from 'lucide-react';
 import { errorMessage } from '../../../shared/utils/guards';
 import { fetchNotionConnection, subscribeToNotionConnection, syncNotionConnectionCache } from '../../preferences/services/preferences.service';
 import { fetchEntitlements } from '../../models/services/models.service';
@@ -35,6 +35,8 @@ const ObsidianIcon = () => (
 const DESTINATION_META: Record<ExportDestination, { label: string; hint: string; icon: ReactNode }> = {
   notion: { label: 'Notion', hint: 'Pages in your workspace', icon: <NotionIcon /> },
   obsidian: { label: 'Obsidian', hint: 'Notes in your vault', icon: <ObsidianIcon /> },
+  pdf: { label: 'PDF', hint: '.pdf document', icon: <FileDown size={15} aria-hidden="true" /> },
+  word: { label: 'Word', hint: '.docx document', icon: <FilePen size={15} aria-hidden="true" /> },
   markdown: { label: 'Markdown', hint: '.md files', icon: <FileText size={15} aria-hidden="true" /> },
   txt: { label: 'Text', hint: '.txt files', icon: <FileType2 size={15} aria-hidden="true" /> },
 };
@@ -79,7 +81,7 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
     void fetchEntitlements(apiBase).then(setEntitlements).catch(() => undefined);
   }, [apiBase, userId]);
 
-  // Notion and Obsidian share one allowance; Markdown and text are always included.
+  // Notion and Obsidian share one allowance; PDF, Word, Markdown and text are always included.
   const lockedPlan = (option: ExportDestination) => {
     if ((option !== 'obsidian' && option !== 'notion') || !entitlements) return undefined;
     const quota = entitlements.quotas.find((entry) => entry.key === 'exports');
@@ -99,6 +101,11 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
   const dialogRef = useRef<HTMLDivElement>(null);
 
   const plan = useMemo(() => buildExportPlan({ data, name, scope, destination }), [data, name, scope, destination]);
+
+  // Get the PDF writer and its fonts ready while the user is still choosing.
+  useEffect(() => {
+    if (destination === 'pdf') void import('../services/pdf-export').then((module) => module.preparePdfExport()).catch(() => undefined);
+  }, [destination]);
   const preview = exportPathPreview(data.source, plan.name, scope);
 
   useEffect(() => {
@@ -259,6 +266,7 @@ export function ExportDialog({ data, initialScope, initialDestination, initialNa
               })}
             </div>
             {scope === 'all' && destination === 'obsidian' && <p className="export-help">Obsidian receives one combined note with every section.</p>}
+            {scope === 'all' && (destination === 'pdf' || destination === 'word') && <p className="export-help">One document, each section starting on a new page.</p>}
           </fieldset>
 
           <div className="export-field">

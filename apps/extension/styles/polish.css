@@ -734,3 +734,20 @@ body,button,input,textarea,select{font-family:var(--font-ui)}
   margin-left: 14px !important;
   margin-right: 14px !important;
 }
+
+/* Topbar actions: Make slides is the one solid ink button; Upload PDF is a dashed drop-zone outline. */
+.topbar-pill{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px 0 10px;border:1px solid #1c1c19;border-radius:8px;background:#1c1c19;color:#fdfcf8;font:inherit;font-size:12.5px;font-weight:600;letter-spacing:-.005em;white-space:nowrap;cursor:pointer;transition:background-color .15s ease,color .15s ease,border-color .15s ease}
+.topbar-pill:hover:not(:disabled){background:#34342f;border-color:#34342f}
+.topbar-pill:active:not(:disabled){background:#000}
+.topbar-pill:disabled{opacity:.4;cursor:not-allowed}
+.topbar-pill:focus-visible{outline:2px solid #2458d3;outline-offset:2px}
+.topbar-pill-glyph{flex:none}
+.topbar-pill-slides .topbar-pill-glyph rect:first-of-type{stroke:#fdfcf8}
+.topbar-pill-slides .topbar-pill-glyph rect:last-of-type{fill:#fdfcf8;stroke:#fdfcf8}
+.topbar-pill-slides .topbar-pill-glyph path{stroke:#1c1c19}
+.topbar-pill-count{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#ffe58a;color:#1c1c19;font-size:10px;font-weight:700}
+.topbar-pill-pdf{background:transparent;color:#1c1c19;border:1.5px dashed #9a9a92;padding:0 12px 0 9px}
+.topbar-pill-pdf:hover:not(:disabled){background:#f1efe9;border-color:#1c1c19}
+.topbar-pill-pdf:active:not(:disabled){background:#e7e4dc}
+@media (max-width:440px){.topbar-pill-pdf-label{display:none}}
+@media (max-width:360px){.topbar-pill-slides span:not(.topbar-pill-count){display:none}}

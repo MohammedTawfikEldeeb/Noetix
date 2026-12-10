@@ -868,3 +868,16 @@ button.upgrade-dialog-cta { border: 0; font-family: var(--font-ui); cursor: poin
 .model-speed { display: inline-flex; flex: none; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 999px; font: 600 9px/1.6 var(--font-ui); }
 .model-speed.is-fast { background: #e6f6ec; color: #17704a; }
 .model-speed.is-thinking { background: #efeafc; color: #5b3fb0; }
+
+/* Model and language side by side in the bar (features/models/components/ModelBar.tsx).
+   Both pickers are unpositioned, so their lists open across the full bar. */
+.model-bar { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.model-picker { display: flex; min-width: 0; flex: 0 1 auto; }
+.language-picker { display: flex; flex: 0 0 auto; min-width: 0; max-width: 52%; }
+.language-chip { min-width: 0; }
+.language-chip .model-chip-name { max-width: 128px; }
+.language-chip-detected { min-width: 0; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1.5px 6px; border: 1px solid rgba(29, 78, 216, 0.2); border-radius: 4px; background: rgba(29, 78, 216, 0.08); color: #1d4ed8; font-size: 9.5px; font-weight: 600; }
+.language-chip .button-spinner,
+.language-pop .button-spinner { width: 11px; height: 11px; border-color: #c9c3b6; border-top-color: #1d4ed8; }
+.language-pop-intro { margin: -2px 0 8px; color: #73736d; font-size: 10.5px; line-height: 1.45; }
+.language-pop .model-pop-option:disabled { cursor: wait; }

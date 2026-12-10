@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, BookOpen, Check, Download, FileText, FileUp, FolderOpen, Highlighter, MessageCircle, Plus, RefreshCw, Send, Settings2, Sparkles, StickyNote, WandSparkles, Trash2, Quote, X } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { ColorFiltered } from '../../highlights/components/ColorFiltered';
@@ -14,6 +14,7 @@ import type { Note } from '../../notes/types/note.types';
 import { NoteCard } from '../../notes/components/NoteCard';
 import { NoteComposer } from '../../notes/components/NoteComposer';
 import { ExportDialog } from '../../exports/components/ExportDialog';
+import { useSlides } from '../../slides/components/useSlides';
 import type { ExportData } from '../../exports/services/export-plan';
 import type { ExportResult } from '../../exports/services/export.service';
 import type { ExportScope } from '../../exports/services/markdown-export';
@@ -23,7 +24,7 @@ import { followReaderSelection, openReaderHome, publishHighlights, READER_GOTO_M
 import { SummaryLanguageNotice } from '../../summaries/components/SummaryLanguageNotice';
 import { UpgradeNotice } from '../../models/components/UpgradeNotice';
 import { UpgradeDialog } from '../../models/components/UpgradeDialog';
-import { ModelChip } from '../../models/components/ModelChip';
+import { ModelBar } from '../../models/components/ModelBar';
 import { SourceHeader } from '../../../shared/components/SourceHeader';
 import { StartState } from '../../../shared/components/StartState';
 import { PageCitation, PageJumpContext } from '../../../shared/components/PageCitation';
@@ -456,6 +457,10 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
     selectionSummaries: selectionSummaries.filter((item) => !item.id.startsWith('pending-')),
   } : null;
   const openExport = (scope: ExportScope) => { setExportNotice(null); setExportScope(scope); };
+  const slides = useSlides({
+    apiBase, userId: session.user.id, kind: 'pdf', outputLanguage, contentId: data?.id || null, url: page.url,
+    title: title, previewLanguage: containsArabic(title) ? 'ar' : 'en',
+  });
 
   const origin = isUploaded
     ? 'PDF · uploaded'
@@ -468,9 +473,20 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
     || (reading ? (reading.total ? `Reading page ${reading.done} of ${reading.total}…` : 'Opening the PDF…') : '')
     || (pageCount ? `${pageCount.toLocaleString()} ${pageCount === 1 ? 'page' : 'pages'}` : '');
 
+  // What "Auto" writes in: the document's own text, or a summary written in it.
+  const languageSample = useMemo(() => {
+    const text = local?.pages.slice(0, 5).join(' ').trim();
+    return (text || (summaryLanguage === 'auto' ? summary : '')).slice(0, 4000);
+  }, [local, summary, summaryLanguage]);
+
+  // A new output language (Settings or the language chip): show the saved summary for it, if any.
+  const reloadForLanguage = () => {
+    if (data) void getPdf(apiBase, data.pdf_id).then((fresh) => { if (fresh) { setSummary(fresh.summary?.text ?? ''); applySaved(fresh); } });
+  };
+
   return <PageJumpContext.Provider value={jumpToPage}>
     <main className="shell webpage-shell pdf-shell">
-      <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/><button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}><Settings2 size={17}/></button><button className="profile-button" title={`Account: ${session.user.email || 'Noetix'}`} onClick={() => setSettingsOpen(true)}>{session.user.email?.[0]?.toUpperCase() || 'N'}</button></div></header>
+      <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/>{slides.button}<button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}><Settings2 size={17}/></button><button className="profile-button" title={`Account: ${session.user.email || 'Noetix'}`} onClick={() => setSettingsOpen(true)}>{session.user.email?.[0]?.toUpperCase() || 'N'}</button></div></header>
       <SourceHeader origin={origin} title={title}>
         <p>{statusLine}</p>
         {indexStatus === 'indexing' && <span className="pdf-index-pill indexing"><i className="button-spinner"/>Indexing for deep Q&amp;A…</span>}
@@ -632,9 +648,10 @@ export function PdfPanel({ page, session, apiBase, outputLanguage, summaryType }
         </section>
       </>}
       <UpgradeDialog error={aiError}/>
+      {slides.sheet}
       {exportScope && exportData && <ExportDialog data={exportData} initialScope={exportScope} apiBase={apiBase} contentId={data?.id || null} userId={session.user.id} onClose={() => setExportScope(null)} onExported={setExportNotice}/>}
-      <ModelChip apiBase={apiBase} userId={session.user.id}/>
-      {settingsOpen && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={() => { if (data) void getPdf(apiBase, data.pdf_id).then((fresh) => { if (fresh) { setSummary(fresh.summary?.text ?? ''); applySaved(fresh); } }); }}/>}
+      <ModelBar apiBase={apiBase} userId={session.user.id} language={outputLanguage} languageSource="pdf" languageSample={languageSample} onLanguageChange={reloadForLanguage}/>
+      {settingsOpen && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={reloadForLanguage}/>}
     </main>
   </PageJumpContext.Provider>;
 }

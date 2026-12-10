@@ -7,7 +7,7 @@ import { UsageMeter } from './UsageMeter';
 import { ModelSpeed } from './ModelSpeed';
 
 /**
- * A slim bar above the panel footer: the model in use and what is left of the allowance it
+ * In the bar above the panel footer (ModelBar): the model in use and what is left of the allowance it
  * spends. Opening it lists every model for switching on the spot, with locked ones pointing at
  * the plan that unlocks them.
  *
@@ -42,7 +42,7 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
   // placeholder while the list loads and a retry if the list could not be loaded.
   if (!catalog) {
     return (
-      <div className="model-bar" ref={rootRef}>
+      <div className="model-picker" ref={rootRef}>
         <button type="button" className="model-chip" onClick={() => void refresh(true)} aria-label={failed ? 'AI models unavailable. Retry' : 'Loading AI models'}>
           <Sparkles size={12} aria-hidden="true" />
           <span className="model-chip-name">{failed ? 'Models unavailable · Retry' : 'AI model'}</span>
@@ -73,7 +73,7 @@ export function ModelChip({ apiBase, userId }: { apiBase: string; userId?: strin
   };
 
   return (
-    <div className="model-bar" ref={rootRef} onKeyDown={onKeyDown}>
+    <div className="model-picker" ref={rootRef} onKeyDown={onKeyDown}>
       <button
         type="button"
         className={`model-chip${open ? ' is-open' : ''}`}
