@@ -4,6 +4,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { Toaster } from './components/ui';
 import { useAuth } from './lib/auth';
+import { useExtensionSync } from './lib/extension';
 import { match, useRouter } from './lib/router';
 import { HomePage } from './pages/HomePage';
 import { LibraryPage } from './pages/LibraryPage';
@@ -32,6 +33,8 @@ function Gate({ children }: { children: ReactNode }) {
 
 export function App() {
   const { path } = useRouter();
+  const { session } = useAuth();
+  useExtensionSync(session, path !== '/login');
   useEffect(() => {
     const hit = TITLES.find(([re]) => re.test(path));
     document.title = hit ? `${hit[1]} · Noetix` : t('Noetix — Study with anything');

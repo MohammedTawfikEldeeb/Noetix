@@ -2,7 +2,9 @@ import { WelcomeOffer } from '../components/Credits';
 import { t } from '../i18n';
 import { useEffect, useState } from 'react';
 import { LogoMark, Wordmark } from '../components/Logo';
+import { connectNotion, getNotion } from '../lib/api';
 import { signInWithGoogle, useAuth } from '../lib/auth';
+import { connectExtension, notifyExtensionNotionStatus } from '../lib/extension';
 import { Link, useRouter } from '../lib/router';
 import { supabaseConfigured } from '../lib/supabase';
 
@@ -14,35 +16,116 @@ export function LoginPage({ next, embedded = false }: { next?: string; embedded?
   const { session, ready } = useAuth();
   const { search, navigate } = useRouter();
   const target = next ?? safeNext(search.get('next'));
+  const handoff = !embedded && search.get('handoff') === '1';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [handoffStatus, setHandoffStatus] = useState('');
+  const [complete, setComplete] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!embedded && ready && session) navigate(target, { replace: true });
-  }, [embedded, ready, session, target, navigate]);
+    if (!embedded && !handoff && ready && session) navigate(target, { replace: true });
+  }, [embedded, handoff, ready, session, target, navigate]);
+
+  useEffect(() => {
+    if (!handoff || !ready || !session || complete) return;
+    let active = true;
+    const wantsNotion = search.get('destination') === 'notion';
+    setError('');
+    setHandoffStatus(t('Connecting the extension…'));
+
+    async function completeHandoff() {
+      await connectExtension(session!, { returnToOrigin: !wantsNotion });
+      if (!active) return;
+
+      if (wantsNotion) {
+        setHandoffStatus(t('Checking your Notion connection…'));
+        try {
+          const notion = await getNotion();
+          if (!active) return;
+          if (notion.connected) {
+            await notifyExtensionNotionStatus(session!.user.id, notion, true);
+            if (active) {
+              setHandoffStatus('');
+              setComplete(true);
+            }
+            return;
+          }
+          setHandoffStatus(t('Continuing to Notion to connect your workspace…'));
+          const { authorize_url } = await connectNotion();
+          if (authorize_url) {
+            window.location.assign(authorize_url);
+            return;
+          }
+        } catch {
+          // Sign-in already succeeded; fall back to returning to the extension.
+        }
+      }
+
+      if (active) {
+        setHandoffStatus('');
+        setComplete(true);
+      }
+    }
+
+    void completeHandoff().catch((cause: unknown) => {
+      if (!active) return;
+      setHandoffStatus('');
+      setError(cause instanceof Error ? cause.message : t('Could not connect to the extension.'));
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [handoff, ready, session, complete, search, attempt]);
 
   const go = async () => {
     setBusy(true);
     setError('');
     try {
-      await signInWithGoogle(target);
+      await signInWithGoogle(target, handoff ? window.location.search : undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('Could not open Google sign-in.'));
       setBusy(false);
     }
   };
 
+  const title = complete
+    ? t('You’re signed in.')
+    : handoffStatus
+      ? t('Almost there…')
+      : embedded
+        ? t('Sign in to keep going')
+        : t('Welcome to Noetix');
+
+  const copy = handoffStatus
+    || (complete
+      ? (search.get('destination')
+          ? t('Return to the extension to finish your export.')
+          : t('Noetix in your browser is connected. You can close this tab and return to the extension.'))
+      : handoff
+        ? t('Sign in to connect the Noetix extension to your account.')
+        : t("Your summaries, notes and slides are saved to your account, so they’re here every time you come back."));
+
   const card = (
     <div className="auth-card">
       <span style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ink)' }}><LogoMark size={34} /><Wordmark /></span>
-      <h1>{embedded ? t('Sign in to keep going') : t('Welcome to Noetix')}</h1>
-      <p>{t("Your summaries, notes and slides are saved to your account, so they’re here every time you come back.")}</p>
+      <h1>{title}</h1>
+      <p>{copy}</p>
       {!supabaseConfigured && <div className="alert">{t("Sign-in isn’t set up in this build: add the Supabase URL and key to")} <code>.env.development</code>.</div>}
       {error && <div className="alert" role="alert">{error}</div>}
-      <button className="google-btn" onClick={() => void go()} disabled={busy || !supabaseConfigured}>
-        <GoogleMark />{busy ? t('Opening Google…') : t('Continue with Google')}
-      </button>
-      <WelcomeOffer variant="box" />
+      {complete ? (
+        <Link className="btn primary" style={{ width: '100%', justifyContent: 'center' }} to="/">{t('Back to Noetix')}</Link>
+      ) : handoff && session && error ? (
+        <button type="button" className="btn primary" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setAttempt((a) => a + 1)}>
+          {t('Try again')}
+        </button>
+      ) : (
+        <button className="google-btn" onClick={() => void go()} disabled={busy || Boolean(handoffStatus) || !supabaseConfigured}>
+          <GoogleMark />{busy ? t('Opening Google…') : handoffStatus ? t('Connecting…') : t('Continue with Google')}
+        </button>
+      )}
+      {!handoff && !complete && <WelcomeOffer variant="box" />}
       <small style={{ color: 'var(--muted-2)' }}>{t("By continuing you agree to the")} <Link to="/terms">{t("Terms")}</Link> and <Link to="/privacy">{t("Privacy Policy")}</Link>.</small>
     </div>
   );

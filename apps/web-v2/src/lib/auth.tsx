@@ -36,8 +36,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export const useAuth = () => useContext(AuthCtx);
 
-export async function signInWithGoogle(next: string) {
-  const redirectTo = `${window.location.origin}/login?next=${encodeURIComponent(next)}`;
+export async function signInWithGoogle(next: string, handoffSearch?: string) {
+  const query = handoffSearch
+    ? (handoffSearch.startsWith('?') ? handoffSearch : `?${handoffSearch}`)
+    : `?next=${encodeURIComponent(next)}`;
+  const redirectTo = `${window.location.origin}/login${query}`;
   const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, queryParams: { prompt: 'select_account' } } });
   if (error) throw error;
 }

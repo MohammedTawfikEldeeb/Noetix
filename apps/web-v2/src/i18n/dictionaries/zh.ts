@@ -892,7 +892,18 @@ const dictionary: Record<string, string> = {
   "Notion opens in a small window to ask for access, then the export goes out. You only do this once.": "Notion 会在小窗口中请求访问权限，然后开始导出。只需操作一次。",
   "Waiting for Notion…": "正在等待 Notion…",
   "Notion is connected. Export any summary or notes to it.": "Notion 已连接。可将任何摘要或笔记导出到其中。",
-  "The Notion connection was cancelled.": "Notion 连接已取消。"
+  "The Notion connection was cancelled.": "Notion 连接已取消。",
+  "Almost there…": "即将完成…",
+  "Connecting the extension…": "正在连接扩展程序…",
+  "Connecting…": "正在连接…",
+  "You’re signed in.": "已登录。",
+  "Noetix in your browser is connected. You can close this tab and return to the extension.": "浏览器中的 Noetix 已连接。你可以关闭此标签页并返回扩展程序。",
+  "Return to the extension to finish your export.": "返回扩展程序完成导出。",
+  "Sign in to connect the Noetix extension to your account.": "登录以将 Noetix 扩展程序连接到你的账号。",
+  "Back to Noetix": "返回 Noetix",
+  "Checking your Notion connection…": "正在检查你的 Notion 连接…",
+  "Continuing to Notion to connect your workspace…": "正在前往 Notion 连接你的工作区…",
+  "Could not connect to the extension.": "无法连接到扩展程序。"
 };
 
 export default dictionary;

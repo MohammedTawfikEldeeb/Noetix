@@ -3,7 +3,7 @@ import { formatDate, formatNumber, t } from '../i18n';
 import { LanguagePicker } from '../components/LanguagePicker';
 import { THEME_INFO, THEMES, LENGTHS, LENGTH_SLIDES, type ThemeId } from '@noetix/slides';
 import { InstallButton } from '../components/InstallButton';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { forgetPlan } from '../components/Sidebar';
 import { CreditHistory, CreditPacks, creditsText } from '../components/Credits';
 import { refreshCredits, useCredits } from '../lib/credits';
@@ -13,7 +13,7 @@ import {
   DEFAULT_PREFERENCES, type BillingMe, type NotionInfo, type Preferences,
 } from '../lib/api';
 import { avatarUrl, displayName, signOut, useAuth } from '../lib/auth';
-import { useExtensionInstalled } from '../lib/extension';
+import { notifyExtensionNotionStatus, notifyExtensionPreferences, useExtensionInstalled } from '../lib/extension';
 import { LANGUAGES } from '../lib/languages';
 import { Link, useRouter } from '../lib/router';
 import { useTheme, type ThemeChoice } from '../lib/theme';
@@ -47,18 +47,45 @@ export function PreferencesPage() {
   const [confirm, setConfirm] = useState<'cancel' | 'delete' | null>(null);
   const [typed, setTyped] = useState('');
   const installed = useExtensionInstalled();
+  const notionHandoffHandled = useRef(false);
 
   useEffect(() => {
     getPreferences().then((p) => { setPrefs(p); setLoaded(true); }).catch((e) => { setError(e); setLoaded(true); });
     getBillingMe().then(setMe).catch(() => undefined);
     void refreshCredits();
-    getNotion().then(setNotion).catch(() => setNotion({ connected: false }));
-    // Back from Notion's consent screen (when it could not open in a small window).
-    const notionBack = new URLSearchParams(window.location.search);
-    if (notionBack.get('notion_connected')) toast(t('Notion is connected. Export any summary or notes to it.'));
-    else if (notionBack.get('notion_error')) toast(t('The Notion connection was cancelled.'));
+    const params = new URLSearchParams(window.location.search);
+    const isHandoff = params.get('handoff') === '1';
+    const wantsNotionConnect = params.get('connect') === 'notion';
+    const notionConnected = params.get('notion_connected');
+    const notionError = params.get('notion_error');
+
+    if (notionConnected) toast(t('Notion is connected. Export any summary or notes to it.'));
+    else if (notionError) toast(t('The Notion connection was cancelled.'));
+
+    getNotion()
+      .then((info) => {
+        setNotion(info);
+        if (notionConnected || notionError) {
+          if (session?.user.id) void notifyExtensionNotionStatus(session.user.id, info, isHandoff);
+          return;
+        }
+        if (wantsNotionConnect && isHandoff && !notionHandoffHandled.current) {
+          notionHandoffHandled.current = true;
+          if (info.connected) {
+            if (session?.user.id) void notifyExtensionNotionStatus(session.user.id, info, true);
+          } else {
+            void connectNotion()
+              .then((r) => {
+                if (r.authorize_url) window.location.assign(r.authorize_url);
+              })
+              .catch((e) => setError(e));
+          }
+        }
+      })
+      .catch(() => setNotion({ connected: false }));
+
     // Back from Whop's checkout: the webhook may land a moment after the buyer does.
-    const back = new URLSearchParams(window.location.search).get('checkout');
+    const back = params.get('checkout');
     if (back) {
       toast(back === 'credits' ? t('Thanks! Your credits are on the way.') : t('Thanks! Your plan is being set up.'));
       forgetPlan();
@@ -78,7 +105,9 @@ export function PreferencesPage() {
     const next = { ...prefs, ...patch };
     setPrefs(next);
     try {
-      setPrefs({ ...DEFAULT_PREFERENCES, ...(await savePreferences(next)) });
+      const saved = { ...DEFAULT_PREFERENCES, ...(await savePreferences(next)) };
+      setPrefs(saved);
+      if (session?.user.id) void notifyExtensionPreferences(session.user.id, saved);
       toast('Saved');
     } catch (e) {
       setPrefs(before);
@@ -104,7 +133,12 @@ export function PreferencesPage() {
   };
   const doNotion = async () => {
     try {
-      if (notion?.connected) { await disconnectNotion(); setNotion({ connected: false }); return; }
+      if (notion?.connected) {
+        await disconnectNotion();
+        setNotion({ connected: false });
+        if (session?.user.id) void notifyExtensionNotionStatus(session.user.id, { connected: false }, false);
+        return;
+      }
       const r = await connectNotion();
       if (r.authorize_url) window.location.assign(r.authorize_url);
     } catch (e) { setError(e); }

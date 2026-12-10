@@ -892,7 +892,18 @@ const dictionary: Record<string, string> = {
   "Notion opens in a small window to ask for access, then the export goes out. You only do this once.": "يفتح Notion في نافذة صغيرة لطلب الإذن، ثم يتم التصدير. تفعل هذا مرة واحدة فقط.",
   "Waiting for Notion…": "في انتظار Notion…",
   "Notion is connected. Export any summary or notes to it.": "تم ربط Notion. صدّر إليه أي ملخص أو ملاحظات.",
-  "The Notion connection was cancelled.": "تم إلغاء ربط Notion."
+  "The Notion connection was cancelled.": "تم إلغاء ربط Notion.",
+  "Almost there…": "اقتربنا من الانتهاء…",
+  "Connecting the extension…": "جارٍ ربط الإضافة…",
+  "Connecting…": "جارٍ الربط…",
+  "You’re signed in.": "تم تسجيل دخولك.",
+  "Noetix in your browser is connected. You can close this tab and return to the extension.": "تم ربط إضافة Noetix في متصفحك. يمكنك إغلاق هذه الصفحة والعودة إلى الإضافة.",
+  "Return to the extension to finish your export.": "عُد إلى الإضافة لإكمال التصدير.",
+  "Sign in to connect the Noetix extension to your account.": "سجّل الدخول لربط إضافة Noetix بحسابك.",
+  "Back to Noetix": "العودة إلى Noetix",
+  "Checking your Notion connection…": "جارٍ التحقق من ربط Notion…",
+  "Continuing to Notion to connect your workspace…": "جارٍ الانتقال إلى Notion لربط مساحة عملك…",
+  "Could not connect to the extension.": "تعذّر الاتصال بالإضافة."
 };
 
 export default dictionary;

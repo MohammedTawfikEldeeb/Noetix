@@ -892,7 +892,18 @@ const dictionary: Record<string, string> = {
   "Notion opens in a small window to ask for access, then the export goes out. You only do this once.": "Notion이 작은 창에서 접근 권한을 요청한 뒤 내보내기가 진행돼요. 한 번만 하면 돼요.",
   "Waiting for Notion…": "Notion 기다리는 중…",
   "Notion is connected. Export any summary or notes to it.": "Notion이 연결됐어요. 요약이나 노트를 내보내 보세요.",
-  "The Notion connection was cancelled.": "Notion 연결이 취소됐어요."
+  "The Notion connection was cancelled.": "Notion 연결이 취소됐어요.",
+  "Almost there…": "거의 다 됐어요…",
+  "Connecting the extension…": "확장 프로그램을 연결하는 중…",
+  "Connecting…": "연결 중…",
+  "You’re signed in.": "로그인되었어요.",
+  "Noetix in your browser is connected. You can close this tab and return to the extension.": "브라우저의 Noetix가 연결되었어요. 이 탭을 닫고 확장 프로그램으로 돌아갈 수 있어요.",
+  "Return to the extension to finish your export.": "내보내기를 마치려면 확장 프로그램으로 돌아가세요.",
+  "Sign in to connect the Noetix extension to your account.": "Noetix 확장 프로그램을 계정에 연결하려면 로그인하세요.",
+  "Back to Noetix": "Noetix로 돌아가기",
+  "Checking your Notion connection…": "Notion 연결 상태를 확인하는 중…",
+  "Continuing to Notion to connect your workspace…": "워크스페이스를 연결하러 Notion으로 이동하는 중…",
+  "Could not connect to the extension.": "확장 프로그램에 연결하지 못했어요."
 };
 
 export default dictionary;
