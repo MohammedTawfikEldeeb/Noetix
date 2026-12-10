@@ -8,7 +8,7 @@ import { ErrorNote, Modal, toast } from './ui';
 import { apiBase } from '../lib/supabase';
 
 /** Brand-colored marks for each destination. Notion and Obsidian are simplified marks of their apps. */
-const MARKS: Record<ExportDestination, ReactNode> = {
+export const MARKS: Record<ExportDestination, ReactNode> = {
   pdf: <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#fff" stroke="#e5484d" strokeWidth="1.6" /><path d="M14 2v5h5" fill="none" stroke="#e5484d" strokeWidth="1.6" /><rect x="3" y="12" width="13" height="7" rx="1.6" fill="#e5484d" /><text x="9.5" y="17.6" textAnchor="middle" fontSize="5.4" fontWeight="800" fill="#fff" fontFamily="Inter, sans-serif">{t("PDF")}</text></svg>,
   word: <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 2h10l4 4v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#dbe8ff" /><rect x="2" y="6" width="13" height="12" rx="2" fill="#185abd" /><path d="M4.6 9l1.3 6 1.6-4.4L9.1 15l1.3-6" fill="none" stroke="#fff" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" /><path d="M17 9h3M17 12h3M17 15h3" stroke="#185abd" strokeWidth="1.4" strokeLinecap="round" /></svg>,
   markdown: <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="1.5" y="5" width="21" height="14" rx="3" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M5 15.5v-7l2.5 3 2.5-3v7M15.5 8.5v6.5M13 12.8l2.5 2.6 2.5-2.6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>,

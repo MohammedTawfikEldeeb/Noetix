@@ -4,7 +4,7 @@ import { apiBase, supabase } from './supabase';
 import { setTokenGetter } from './api';
 
 type AuthState = { session: Session | null; ready: boolean };
-const AuthCtx = createContext<AuthState>({ session: null, ready: false });
+export const AuthCtx = createContext<AuthState>({ session: null, ready: false });
 
 setTokenGetter(async () => (await supabase.auth.getSession()).data.session?.access_token ?? null);
 
