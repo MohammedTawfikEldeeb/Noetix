@@ -47,7 +47,7 @@ export function videoHighlightHandlers(cache: ContentCacheCoordinator): Record<s
           if (!loaded) throw new Error('Could not load this transcript.');
           await cache.patchArtifacts(userId, videoResourceKey(videoId), [{ op: 'setTranscript', transcript: { language: loaded.result.language ?? null, segments: loaded.segments } }]);
         } catch (error) {
-          if (billingErrorCode(error)) return { status: 'limit', message: errorMessage(error, 'You’ve reached your transcript limit.') };
+          if (billingErrorCode(error)) return { status: 'limit', message: errorMessage(error, 'You have no credits left.') };
           if (error instanceof ApiRequestError && error.code === 'TRANSCRIPT_UNAVAILABLE') return { status: 'no_transcript' };
           throw error;
         }

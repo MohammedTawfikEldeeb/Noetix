@@ -21,8 +21,8 @@
         position: fixed;
         z-index: 2147483647;
         display: none;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
-        color: #1e293b;
+        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        color: #222326;
         -webkit-font-smoothing: antialiased;
         pointer-events: auto;
       }
@@ -36,10 +36,10 @@
         align-items: center;
         gap: 3px;
         padding: 4px 6px;
-        background: rgba(255, 255, 255, 0.96);
-        border: 1px solid rgba(226, 232, 240, 0.95);
-        border-radius: 12px;
-        box-shadow: 0 12px 28px -4px rgba(15, 23, 42, 0.12), 0 4px 10px -2px rgba(15, 23, 42, 0.05);
+        background: rgba(255, 255, 255, 0.98);
+        border: 1px solid #e9e5dc;
+        border-radius: 999px;
+        box-shadow: 0 14px 30px -12px rgba(34, 35, 38, 0.3), 0 4px 10px -2px rgba(34, 35, 38, 0.08);
         backdrop-filter: blur(16px);
         -webkit-backdrop-filter: blur(16px);
         white-space: nowrap;
@@ -55,29 +55,29 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 0 9px;
+        padding: 0 10px;
         border: 1px solid transparent;
-        border-radius: 8px;
+        border-radius: 999px;
         background: transparent;
-        color: #475569;
+        color: #3a3a40;
         font-family: inherit;
-        font-size: 11.5px;
+        font-size: 12px;
         font-weight: 500;
         letter-spacing: -0.01em;
         cursor: pointer;
         transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
       }
       .btn:hover {
-        background: #f1f5f9;
-        color: #0f172a;
+        background: #f5f2eb;
+        color: #1a1b1e;
       }
       .btn:active {
         transform: scale(0.97);
       }
       .btn.active {
-        background: #eff6ff;
-        color: #2563eb;
-        border-color: rgba(37, 99, 235, 0.18);
+        background: #eef3ff;
+        color: #1f4fd6;
+        border-color: #bfd0fa;
         font-weight: 600;
       }
       .btn svg {
@@ -99,7 +99,7 @@
         gap: 5px;
         padding-left: 6px;
         margin-left: 2px;
-        border-left: 1px solid #e2e8f0;
+        border-left: 1px solid #e9e5dc;
         animation: noetixPop 0.14s ease;
       }
       .palette.open {
@@ -110,13 +110,17 @@
         height: 17px;
         border-radius: 50%;
         border: 1.5px solid #ffffff;
-        box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
+        box-shadow: 0 0 0 1px rgba(34, 35, 38, 0.14);
         cursor: pointer;
         transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease;
         padding: 0;
       }
       .swatch:hover {
         transform: scale(1.22);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .bar, .palette { animation: none; }
+        .btn, .swatch { transition: none; }
       }
       .swatch.blue { background: #60a5fa; }
       .swatch.blue:hover { box-shadow: 0 0 0 1.5px #fff, 0 2px 7px rgba(59, 130, 246, 0.45); }

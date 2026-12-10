@@ -62,38 +62,40 @@ export default defineContentScript({
       const shadow = host.attachShadow({ mode: 'open' });
       shadow.innerHTML = `
         <style>
-          :host{position:absolute;z-index:90;top:50%;right:0;transform:translateY(-50%);font-family:Arial,Helvetica,sans-serif;color:#222;pointer-events:none}
+          :host{position:absolute;z-index:90;top:50%;right:0;transform:translateY(-50%);font-family:Inter,system-ui,sans-serif;color:#222326;pointer-events:none}
           *{box-sizing:border-box}
-          .toolbar{position:absolute;z-index:2;top:50%;right:43px;width:164px;padding:9px;border:1px solid #ffffffa8;border-radius:13px;background:#fcf9f4f2;box-shadow:0 8px 26px #0003;backdrop-filter:blur(14px);opacity:0;visibility:hidden;transform:translate(18px,-50%);transition:opacity .22s ease,transform .32s cubic-bezier(.2,.75,.25,1),visibility 0s linear .32s;pointer-events:none}
+          .toolbar{position:absolute;z-index:2;top:50%;right:43px;width:168px;padding:10px;border:1px solid #e9e5dc;border-radius:16px;background:#faf8f3f5;box-shadow:0 14px 30px -12px rgba(34,35,38,0.28);backdrop-filter:blur(14px);opacity:0;visibility:hidden;transform:translate(18px,-50%);transition:opacity .22s ease,transform .32s cubic-bezier(.2,.75,.25,1),visibility 0s linear .32s;pointer-events:none}
           :host([data-expanded="true"]) .toolbar{opacity:1;visibility:visible;transform:translate(0,-50%);transition-delay:0s;pointer-events:auto}
-          .brand{height:23px;display:flex;align-items:center;gap:6px;margin-bottom:7px;padding:0 2px;color:#333;font-size:9px;font-weight:700;letter-spacing:.08em}
+          .brand{height:24px;display:flex;align-items:center;gap:6px;margin-bottom:7px;padding:0 2px;color:#222326;font-size:10px;font-weight:700;letter-spacing:.08em}
           .mark{width:17px;height:17px;object-fit:contain}
           .actions{display:grid;grid-template-columns:1fr;gap:3px}
-          button{height:36px;min-width:0;display:flex;align-items:center;justify-content:flex-start;gap:9px;padding:0 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:#39404d;font:500 10px Arial,Helvetica,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
-          button:hover{border-color:#dbe4f7;background:#fff;color:#1649bd}
-          button:focus-visible{outline:2px solid #2458d3;outline-offset:1px}
-          button svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-          .collapse{width:23px;height:23px;justify-content:center;margin-left:auto;padding:0;border:0;background:#f1eee9;color:#6a6d73;font-size:16px}
-          .launcher{position:absolute;z-index:1;top:50%;right:0;width:39px;height:43px;justify-content:center;transform:translateY(-50%);padding:0;border:1px solid #ffffffa8;border-radius:12px 0 0 12px;background:#fcf9f4f2;box-shadow:0 5px 18px #0003;backdrop-filter:blur(12px);pointer-events:auto}
+          button{height:36px;min-width:0;display:flex;align-items:center;justify-content:flex-start;gap:9px;padding:0 10px;border:1px solid transparent;border-radius:10px;background:transparent;color:#3a3a40;font:500 11.5px Inter,system-ui,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+          button:hover{border-color:#bfd0fa;background:#eef3ff;color:#1f4fd6}
+          button:focus-visible{outline:2px solid #1f5ff3;outline-offset:1px}
+          button svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+          .collapse{width:24px;height:24px;justify-content:center;margin-left:auto;padding:0;border:1px solid #e2ddd1;border-radius:8px;background:#ffffff;color:#55555b;font-size:15px}
+          .launcher{position:absolute;z-index:1;top:50%;right:0;width:39px;height:43px;justify-content:center;transform:translateY(-50%);padding:0;border:1px solid #e9e5dc;border-radius:14px 0 0 14px;background:#faf8f3f5;box-shadow:0 8px 22px rgba(34,35,38,0.2);backdrop-filter:blur(12px);pointer-events:auto}
           .launcher img{width:20px;height:20px;object-fit:contain}
-          .status{min-height:12px;margin-top:5px;color:#73736d;font-size:8px;line-height:1.35;text-align:center}
+          .status{min-height:12px;margin-top:5px;color:#6b6b70;font-size:9px;line-height:1.35;text-align:center}
           .toolbar[data-busy="true"] button{opacity:.58;pointer-events:none}
-          @media(max-width:520px){.toolbar{width:144px;padding:7px;right:38px}.actions{gap:2px}button{height:34px;font-size:9px}.launcher{width:34px;height:40px}}
-          .note-flow{position:absolute;z-index:3;top:50%;right:calc(100% + 9px);width:278px;transform:translateY(-50%);padding:12px;border:1px solid #ffffffa8;border-radius:13px;background:#fcf9f4f5;box-shadow:0 8px 26px #0003;backdrop-filter:blur(14px);pointer-events:auto}
+          @media(max-width:520px){.toolbar{width:144px;padding:7px;right:38px}.actions{gap:2px}button{height:34px;font-size:10px}.launcher{width:34px;height:40px}}
+          .note-flow{position:absolute;z-index:3;top:50%;right:calc(100% + 9px);width:278px;transform:translateY(-50%);padding:12px;border:1px solid #e9e5dc;border-radius:16px;background:#faf8f3fa;box-shadow:0 14px 30px -12px rgba(34,35,38,0.3);backdrop-filter:blur(14px);pointer-events:auto}
           .note-flow[hidden]{display:none}
-          .note-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;color:#292a2c;font-size:12px;font-weight:600}
-          .note-head small{color:#626b79;font-size:10px;font-weight:400}
-          .close{width:24px;height:24px;border:0;border-radius:7px;background:#f1eee9;color:#555;font-size:16px;cursor:pointer}
+          .note-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;color:#222326;font-size:12.5px;font-weight:600}
+          .note-head small{color:#6b6b70;font-size:10.5px;font-weight:400}
+          .close{width:24px;height:24px;border:1px solid #e2ddd1;border-radius:7px;background:#ffffff;color:#55555b;font-size:16px;cursor:pointer}
           .mode-list{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:9px}
-          .mode{height:34px;border:1px solid #e5e1da;border-radius:8px;background:#fff;color:#414753;font:500 10px Arial,Helvetica,sans-serif;cursor:pointer}
-          .mode[aria-pressed="true"]{border-color:#b9c9f4;background:#f1f5ff;color:#1749b8}
-          .note-field{display:block;margin:0 0 9px;color:#596171;font-size:9px;line-height:1.4}
+          .mode{height:34px;border:1px solid #e2ddd1;border-radius:10px;background:#ffffff;color:#3a3a40;font:500 11px Inter,system-ui,sans-serif;cursor:pointer}
+          .mode[aria-pressed="true"]{border-color:#bfd0fa;background:#eef3ff;color:#1f4fd6}
+          .note-field{display:block;margin:0 0 9px;color:#55555b;font-size:10.5px;line-height:1.4}
           .note-field[hidden]{display:none}
-          .note-field textarea{width:100%;min-height:49px;margin-top:4px;padding:8px;border:1px solid #e3e0da;border-radius:8px;background:#fff;color:#24272d;font:10px/1.45 Arial,Helvetica,sans-serif;resize:vertical}
-          .note-submit{width:100%;height:34px;border:0;border-radius:8px;background:#2458d3;color:#fff;font:600 10px Arial,Helvetica,sans-serif;cursor:pointer}
+          .note-field textarea{width:100%;min-height:49px;margin-top:4px;padding:8px;border:1px solid #e2ddd1;border-radius:10px;background:#ffffff;color:#222326;font:11.5px/1.45 Inter,system-ui,sans-serif;resize:vertical}
+          .note-submit{width:100%;height:34px;border:0;border-radius:999px;background:#1f5ff3;color:#fff;font:600 11.5px Inter,system-ui,sans-serif;cursor:pointer}
+          .note-submit:hover{background:#1747c2}
           .note-submit:disabled{opacity:.5;cursor:not-allowed}
-          .note-hint{margin:6px 0 0;color:#707782;font-size:9px;text-align:center}
+          .note-hint{margin:6px 0 0;color:#6b6b70;font-size:10px;text-align:center}
           @media(max-width:520px){.note-flow{width:min(278px,calc(100vw - 176px));min-width:200px}}
+          @media(prefers-reduced-motion:reduce){.toolbar,button{transition:none}}
         </style>
         <section class="toolbar" aria-label="Noetix video actions">
           <div class="brand"><img class="mark" src="${brandMark}" alt=""/><span>NOETIX</span><button type="button" class="collapse" aria-label="Collapse Noetix actions" title="Collapse">›</button></div>

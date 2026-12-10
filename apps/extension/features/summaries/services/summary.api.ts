@@ -1,6 +1,6 @@
 import { readTextStream } from '../../../infrastructure/api/sse';
 import { apiFetch, authenticatedFetch } from '../../auth/services/auth.service';
-import { withSelectedModel } from '../../models/services/model-request';
+import { withSelectedModel } from '../../../shared/api/api';
 
 /**
  * POST /summaries/stream — video summary. Returns the full text.

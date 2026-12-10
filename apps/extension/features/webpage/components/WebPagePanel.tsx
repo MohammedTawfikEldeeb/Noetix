@@ -1,801 +1,434 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Download, FileText, Highlighter, MessageCircle, RefreshCw, Send, StickyNote, WandSparkles, Trash2, Settings2, ArrowRight, X, Quote, Sparkles, Plus } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
-import { AccountSettings } from '../../auth/components/AccountSettings';
-import { UploadPdfButton } from '../../../shared/components/UploadPdfButton';
-import { ChatMessageRow, ChatThinkingRow } from '../../chat/components/ChatMessage';
-import { ChatStarterList, PAGE_STARTERS } from '../../chat/components/ChatStarters';
-import { AskAnything } from '../../chat/components/AskAnything';
-import * as chatApi from '../../chat/services/chat.api';
-import type { ChatMessageItem } from '../../chat/types/chat.types';
-import { cacheInBackground, patchContentUserData, readContentCache } from '../../content/cache/content-cache.client';
-import { getWebpage, saveAndLoadWebpage, type WebpageContent } from '../../content/services/content.api';
-import { ColorFiltered } from '../../highlights/components/ColorFiltered';
-import * as highlightsApi from '../../highlights/services/highlights.api';
-import type { Highlight, TextAnchor } from '../../highlights/types/highlight.types';
-import { isSameHighlightTarget } from '../../highlights/utils/highlight.utils';
-import * as notesApi from '../../notes/services/notes.api';
-import type { Note } from '../../notes/types/note.types';
-import { NoteCard } from '../../notes/components/NoteCard';
-import { NoteComposer } from '../../notes/components/NoteComposer';
-import { SummaryResponseCard } from '../../summaries/components/SummaryResponse';
-import { streamWebpageSummary } from '../../summaries/services/summary.api';
-import { latestConversation } from '../../content/cache/content-cache.selectors';
-import { SummaryLanguageNotice } from '../../summaries/components/SummaryLanguageNotice';
-import { ExportDialog } from '../../exports/components/ExportDialog';
-import { useSlides } from '../../slides/components/useSlides';
-import type { ExportData } from '../../exports/services/export-plan';
-import type { ExportResult } from '../../exports/services/export.service';
-import type { ExportDestination, ExportScope } from '../../exports/services/markdown-export';
-import { takePendingExport } from '../../exports/services/pending-export.store';
-import { showablePageSummary, cachedSelectionSummaries, cacheWebpageContent, isCachedPageCurrent, webpageContentHash, webpageIdentity, webpageResourceKey } from '../cache/webpage-cache';
-import { extractActivePage, followPageSelection, hasSiteAccess, restorePageHighlights, SiteAccessError, TextCaptureError } from '../services/page-agent.client';
-import { subscribeWebpageEvents } from '../services/webpage-events';
-import { isPdfResponse } from '../../pdf/services/pdf-access';
-import { openReaderHome } from '../../pdf/reader/reader-bridge';
-import type { WebPage } from '../types/webpage.types';
-import { SourceHeader } from '../../../shared/components/SourceHeader';
-import { StartState } from '../../../shared/components/StartState';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ApiError,
+  createHighlight,
+  draftPassageNote,
+  getItem,
+  saveWebpage,
+  streamWebpageSummary,
+  type Highlight,
+  type ItemDetail,
+  type Note,
+} from '../../../shared/api/api';
+import { StudyPanel, type AskRequest, type NoteDraft, type PanelTab, type SummaryState } from '../../../shared/components/StudyPanel';
+import { SummaryStart } from '../../../shared/components/SummaryStart';
+import { t } from '../../../shared/i18n';
+import { LogoMark, Wordmark } from '../../../shared/ui/Logo';
+import type { HighlightColor } from '../../../shared/ui/SelectionMenu';
+import { IconDownload, IconGlobe, IconRefresh, IconSettings, IconUpload, WebMark } from '../../../shared/ui/icons';
+import { ErrorNote, Skeleton, Stage, toast } from '../../../shared/ui/ui';
 import { errorMessage } from '../../../shared/utils/guards';
-import { UpgradeNotice } from '../../models/components/UpgradeNotice';
-import { UpgradeDialog } from '../../models/components/UpgradeDialog';
-import { ModelBar } from '../../models/components/ModelBar';
-import { containsArabic } from '../../../shared/utils/text';
 import { canonicalUrl } from '../../../shared/utils/url';
-import brandWordmark from '../../../../../assets/fullword_notix_withoutbackground.png';
+import { AccountSettings } from '../../auth/components/AccountSettings';
+import { readContentCache } from '../../content/cache/content-cache.client';
+import { CreditMeter } from '../../credits/components/Credits';
+import { itemChars, refreshCredits } from '../../credits/services/credits.store';
+import { ExportDialog } from '../../exports/components/ExportDialog';
+import { openReaderHome } from '../../pdf/reader/reader-bridge';
+import { isPdfResponse } from '../../pdf/services/pdf-access';
+import { showablePageSummary, webpageContentHash, webpageIdentity, webpageResourceKey } from '../cache/webpage-cache';
+import { extractActivePage, hasSiteAccess, restorePageHighlights, SiteAccessError, TextCaptureError } from '../services/page-agent.client';
+import { subscribeWebpageEvents } from '../services/webpage-events';
+import type { WebPage } from '../types/webpage.types';
 
-type Tab = 'Highlights' | 'Summary' | 'Notes' | 'Chat';
-type Anchor = TextAnchor;
-type Message = ChatMessageItem;
-type WebData = WebpageContent;
+const quoteFor = (text: string) => (text.length > 600 ? `${text.slice(0, 600)}…` : text);
 
-const TABS: Tab[] = ['Summary', 'Highlights', 'Notes', 'Chat'];
-const ICON = { Highlights: Highlighter, Summary: FileText, Notes: StickyNote, Chat: MessageCircle };
-
-export function WebPagePanel({ page, session, apiBase, outputLanguage, summaryType, onPdfDetected }: { page: Pick<WebPage, 'url' | 'title'>; session: Session; apiBase: string; outputLanguage: string; summaryType: string; onPdfDetected?: () => void }) {
-  const [exportRequest, setExportRequest] = useState<{ scope: ExportScope; destination?: ExportDestination; name?: string } | null>(null);
-  const [exportNotice, setExportNotice] = useState<ExportResult | null>(null);
-  const [tab, setTab] = useState<Tab>('Summary');
+export function WebPagePanel({
+  page,
+  session,
+  summaryType,
+  outputLanguage,
+  onPdfDetected,
+}: {
+  page: Pick<WebPage, 'url' | 'title'>;
+  session: Session;
+  apiBase?: string;
+  outputLanguage: string;
+  summaryType: string;
+  onPdfDetected?: () => void;
+}) {
+  const [tab, setTab] = useState<PanelTab>('summary');
   const [busy, setBusy] = useState(false);
-  const [aiError, setAiError] = useState<unknown>(null);
-  const [status, setStatus] = useState('');
-  const [enabled, setEnabled] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [textCaptureFailed, setTextCaptureFailed] = useState(false);
-  const [data, setData] = useState<WebData | null>(null);
-  const [summary, setSummary] = useState('');
-  /** The output language the shown summary was written in ('auto' = the source's own). */
-  const [summaryLanguage, setSummaryLanguage] = useState(outputLanguage);
-  const [selectionSummaries, setSelectionSummaries] = useState<WebData['selection_summaries']>([]);
+  const [error, setError] = useState<unknown>(null);
+  const [item, setItem] = useState<ItemDetail | null>(null);
+  const [title, setTitle] = useState(page.title);
+  const [summary, setSummary] = useState<SummaryState>({ text: '', busy: false, stage: '', error: null });
+  const [sumStyle, setSumStyle] = useState<'quick' | 'detailed'>(summaryType === 'quick' ? 'quick' : 'detailed');
   const [notes, setNotes] = useState<Note[]>([]);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
-  const [selectedText, setSelectedText] = useState('');
-  const [anchor, setAnchor] = useState<Anchor | null>(null);
-  const [chatPrompt, setChatPrompt] = useState('');
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [noteBody, setNoteBody] = useState('');
-  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
-  const [noteComposer, setNoteComposer] = useState(false);
-  const [noteSource, setNoteSource] = useState('');
-  const [noteInstruction, setNoteInstruction] = useState('');
-  const [noteDraftBusy, setNoteDraftBusy] = useState(false);
-  const [noteDraftError, setNoteDraftError] = useState('');
-  const [summaryBusy, setSummaryBusy] = useState(false);
-  const [summaryDraft, setSummaryDraft] = useState('');
-  const [chatBusy, setChatBusy] = useState(false);
+  const [ask, setAsk] = useState<AskRequest>(null);
+  const [noteDraft, setNoteDraft] = useState<NoteDraft>(null);
+  const [slidesTrigger, setSlidesTrigger] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [deferredAction, setDeferredAction] = useState<{ action?: string; selectedText?: string; anchorData?: Anchor; color?: Highlight['color']; actionId?: string } | null>(null);
-  const processedActionIds = useRef(new Set<string>());
-  const savingHighlightsRef = useRef(new Set<string>());
-  const webpageScrollRef = useRef<HTMLElement>(null);
-  const summaryBottomRef = useRef<HTMLDivElement>(null);
-  const scrollToSelectionRef = useRef(false);
-  const chatBottomRef = useRef<HTMLDivElement>(null);
-  const activeUrlRef = useRef<string>('');
-  const activeUserRef = useRef<string | null>(null);
-  const inFlightRef = useRef<Promise<void> | null>(null);
-  const inFlightUserRef = useRef<string | null>(null);
-  /** Locally extracted text and its hash: the cached copy and change detection use these. */
-  const extractedRef = useRef<{ text: string; contentHash: string } | null>(null);
-  const loadedConversationId = useRef<string | null>(null);
+  const tabIdRef = useRef<number | undefined>(undefined);
+  const startedSummaryRef = useRef(false);
+  const processedActions = useRef(new Set<string>());
 
-  const pageUrl = (() => { try { return canonicalUrl(page.url); } catch { return page.url; } })();
+  const pageUrl = (() => {
+    try {
+      return canonicalUrl(page.url);
+    } catch {
+      return page.url;
+    }
+  })();
 
   useEffect(() => {
-    if (tab === 'Summary' && scrollToSelectionRef.current) return;
-    webpageScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [tab]);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void refreshCredits();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
 
-  useEffect(() => {
-    if (tab !== 'Summary' || !scrollToSelectionRef.current) return;
-    scrollToSelectionRef.current = false;
-    const frame = requestAnimationFrame(() => {
-      summaryBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [tab, selectionSummaries]);
-
-  useEffect(() => {
-    if (tab === 'Chat') {
-      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [messages, chatBusy, tab]);
-
-  /** Shows a backend page response and mirrors it into the local cache. */
-  // The last page the backend confirmed. Mutations patch this copy with what their own
-  // response returned instead of re-downloading the whole page (text included) every time.
-  const savedPageRef = useRef<WebpageContent | null>(null);
-
-  function applySavedPage(saved: WebpageContent, options: { resetSummary?: boolean } = {}) {
-    savedPageRef.current = saved;
-    setData(saved);
-    if (saved.summary?.text) {
-      setSummary(saved.summary.text);
-      if (saved.summary.output_language !== undefined) setSummaryLanguage(saved.summary.output_language ?? 'auto');
-    } else if (options.resetSummary) setSummary('');
-    setSelectionSummaries(saved.selection_summaries);
-    setNotes(saved.notes);
-    setHighlights(saved.highlights);
-    const extracted = extractedRef.current;
-    if (extracted) {
-      cacheInBackground(cacheWebpageContent(session.user.id, saved, {
-        summaryType, language: outputLanguage, contentHash: extracted.contentHash, extractedText: extracted.text,
-      }), 'webpage');
-    }
-  }
-
-  const activate = useCallback(async (force = false, skipPermissionCheck = false) => {
-    const normalizedTarget = canonicalUrl(pageUrl);
-    const targetUser: string = session.user.id;
-    if (!force && activeUrlRef.current === normalizedTarget && activeUserRef.current === targetUser && data?.id) {
-      return;
-    }
-    if (inFlightRef.current) {
-      if (!force && inFlightUserRef.current === targetUser && activeUrlRef.current === normalizedTarget) {
-        return inFlightRef.current;
-      }
-      await inFlightRef.current.catch(() => undefined);
-    }
-
-    const execute = async () => {
-      let loadedFromCache = false;
-      setBusy(true); setStatus('Requesting access to this site…'); setPermissionDenied(false); setTextCaptureFailed(false);
+  const activate = useCallback(
+    async (force = false, skipPermissionCheck = false) => {
+      if (busy && !force) return;
+      setBusy(true);
+      setError(null);
+      setPermissionDenied(false);
+      setTextCaptureFailed(false);
       try {
         const { tabId, page: extracted } = await extractActivePage(page.url, { skipPermissionCheck });
-        setEnabled(true); setStatus('');
-        const title = extracted.title || page.title;
+        tabIdRef.current = tabId;
+        const pageTitle = extracted.title || page.title;
+        setTitle(pageTitle);
         const [{ url: normalized, pageId }, contentHash] = await Promise.all([
           webpageIdentity(extracted.url || pageUrl),
           webpageContentHash(extracted.text),
         ]);
-        activeUrlRef.current = normalized;
-        activeUserRef.current = targetUser;
-        extractedRef.current = { text: extracted.text, contentHash };
 
-        // 1. Instant first paint from the local cache.
+        // Instant paint from local cache while backend revalidates.
         const cache = await readContentCache(session.user.id, webpageResourceKey(pageId)).catch(() => null);
         const artifacts = cache?.artifacts?.value;
         const userData = cache?.userData?.value;
-        const pageCurrent = isCachedPageCurrent(artifacts, contentHash);
         if (artifacts?.webpage || userData) {
-          loadedFromCache = true;
-          const cachedHighlights = userData?.highlights ?? [];
-          const shown = showablePageSummary(artifacts, { summaryType, language: outputLanguage });
-          const cachedSummary = shown?.text ?? '';
-          if (shown) setSummaryLanguage(shown.language);
-          const cachedSelections = cachedSelectionSummaries(artifacts, outputLanguage);
-          setData({
-            id: artifacts?.metadata.contentId || userData?.contentId || '', page_id: pageId, url: normalized,
-            title: artifacts?.metadata.title || title, extracted_text: artifacts?.webpage?.text ?? extracted.text, text_sha256: '',
-            summary: cachedSummary ? { id: '', text: cachedSummary } : null, selection_summaries: cachedSelections,
-            notes: userData?.notes ?? [], highlights: cachedHighlights, conversations: userData?.conversations ?? [],
-          });
-          setSummary(cachedSummary); setSelectionSummaries(cachedSelections); setNotes(userData?.notes ?? []); setHighlights(cachedHighlights);
-          const conversation = latestConversation(userData);
-          if (conversation) { setConversationId(conversation.id); setMessages(conversation.messages); }
-          await restorePageHighlights(cachedHighlights, tabId);
-          setStatus(pageCurrent && !cache?.artifacts?.stale ? '' : 'Showing saved content while it refreshes…');
-        }
-
-        // 2. Revalidate with the backend, the source of truth. Page text is
-        // re-uploaded only when it is new or has changed since it was cached.
-        let saved = pageCurrent ? await getWebpage(apiBase, pageId) : null;
-        if (!saved) saved = await saveAndLoadWebpage(apiBase, { url: normalized, title, extractedText: extracted.text });
-        applySavedPage(saved);
-        const latest = saved.conversations[0];
-        if (latest) {
-          setConversationId(latest.id);
-          const recent = userData?.recentMessages[latest.id];
-          if (recent?.length) setMessages(recent);
-        } else { setConversationId(null); setMessages([]); }
-        await restorePageHighlights(saved.highlights, tabId);
-        setStatus('');
-      } catch (error) {
-        if (error instanceof SiteAccessError) setPermissionDenied(true);
-        if (error instanceof TextCaptureError) {
-          // A PDF served without a .pdf URL shows Chrome's viewer, which has no page text.
-          if (onPdfDetected) void isPdfResponse(page.url).then((isPdf) => { if (isPdf) onPdfDetected(); });
-          setTextCaptureFailed(true);
-          setEnabled(true);
-          setStatus('');
-        } else if (!loadedFromCache) {
-          setStatus(errorMessage(error, 'Could not read this webpage.'));
-        } else {
-          setStatus('');
-        }
-      }
-      finally { setBusy(false); }
-    };
-
-    const task = execute();
-    inFlightRef.current = task;
-    inFlightUserRef.current = targetUser;
-    try {
-      await task;
-    } finally {
-      if (inFlightRef.current === task) {
-        inFlightRef.current = null;
-        inFlightUserRef.current = null;
-      }
-    }
-  }, [page.url, page.title, pageUrl, session, apiBase, outputLanguage, summaryType, data?.id, data?.page_id]);
-
-  const activateRef = useRef(activate);
-  activateRef.current = activate;
-
-  useEffect(() => {
-    let cancelled = false;
-    void hasSiteAccess(page.url).then((granted) => {
-      if (granted && !cancelled) void activateRef.current(false, true);
-    });
-    return () => { cancelled = true; };
-  }, [page.url, session.user.id]);
-
-  // Chat history is fetched lazily, when the Chat tab is opened.
-  useEffect(() => {
-    if (tab !== 'Chat' || !conversationId || chatBusy || loadedConversationId.current === conversationId) return;
-    const requestedId = conversationId;
-    const pageId = data?.page_id;
-    loadedConversationId.current = requestedId;
-    void chatApi.getConversationMessages(apiBase, requestedId).then((history) => {
-      if (loadedConversationId.current !== requestedId) return;
-      setMessages(history);
-      if (pageId) cacheInBackground(patchContentUserData(session.user.id, webpageResourceKey(pageId), [{ op: 'setMessages', conversationId: requestedId, messages: history }]), 'chat history');
-    }).catch((error: unknown) => {
-      if (loadedConversationId.current === requestedId) loadedConversationId.current = null;
-      setStatus(errorMessage(error, 'Could not load this conversation.'));
-    });
-  }, [tab, conversationId, chatBusy, session.user.id, apiBase, data?.page_id]);
-
-  useEffect(() => {
-    const applySelectionAction = (message: { url?: string; action?: string; selectedText?: string; anchorData?: Anchor; color?: Highlight['color']; actionId?: string }) => {
-      if (message.actionId && processedActionIds.current.has(message.actionId)) return;
-      if (typeof message.selectedText === 'string') {
-        if (!data?.id) {
-          if (message.action === 'summary' && textCaptureFailed) {
-            if (message.actionId) processedActionIds.current.add(message.actionId);
-            setSelectedText(message.selectedText); setAnchor(message.anchorData || null);
-            void summarizeSelection(message.selectedText);
-            return;
+          const shown = showablePageSummary(artifacts, { summaryType: sumStyle, language: outputLanguage });
+          if (shown?.text && !startedSummaryRef.current) {
+            setSummary((s) => (s.text ? s : { ...s, text: shown.text }));
           }
-          setDeferredAction(message);
-          setSelectedText(message.selectedText);
-          if (message.action === 'summary') setTab('Summary');
-          if (message.action === 'note') setTab('Notes');
-          if (message.action === 'chat') { setTab('Chat'); setChatPrompt('Explain this in detail'); }
-          return;
+          if (userData) {
+            setNotes(userData.notes);
+            setHighlights(userData.highlights);
+            await restorePageHighlights(userData.highlights, tabId);
+          }
         }
-        if (message.actionId) processedActionIds.current.add(message.actionId);
-        setSelectedText(message.selectedText); setAnchor(message.anchorData || null);
-        if (message.action === 'summary') { void summarizeSelection(message.selectedText); }
-        else if (message.action === 'note') { setNoteSource(message.selectedText); setNoteBody(''); setNoteComposer(true); setTab('Notes'); }
-        else if (message.action === 'chat') { setChatPrompt(''); setTab('Chat'); }
-        else if (message.action === 'highlight' && message.color) void saveHighlight(message.selectedText, message.color, message.anchorData || null);
-      }
-    };
-    const sameOrigin = (url?: string) => { try { return Boolean(url) && new URL(url!).origin === new URL(pageUrl).origin; } catch { return false; } };
-    return subscribeWebpageEvents(pageUrl, {
-      onSelectionAction: applySelectionAction,
-      onActivated: (url) => { if (sameOrigin(url)) void activate(false, true); },
-      onPermissionDenied: (url) => { if (sameOrigin(url)) { setPermissionDenied(true); setStatus('Site access was not granted. Click the Noetix toolbar button to try again.'); } },
-    });
-  }, [data, session, anchor, selectedText, conversationId, pageUrl, textCaptureFailed]);
 
-  // While a new note is open, the text selected on the page is its source passage.
-  useEffect(() => {
-    if (tab !== 'Notes' || !noteComposer || editingNoteId) return;
-    return followPageSelection(pageUrl, setNoteSource);
-  }, [tab, noteComposer, editingNoteId, pageUrl]);
+        const existing = await getItem('webpage', pageId).catch((e) => {
+          if (e instanceof ApiError && e.status === 404) return null;
+          throw e;
+        });
+        const saved =
+          existing && artifacts?.webpage?.contentHash === contentHash
+            ? existing
+            : await saveWebpage({ url: normalized, title: pageTitle, extractedText: extracted.text });
 
-  useEffect(() => { setNoteDraftError(''); }, [noteComposer]);
-
-  function closeNoteComposer() {
-    setNoteComposer(false);
-    setEditingNoteId(null);
-    setNoteBody('');
-    setNoteSource('');
-  }
-
-  async function refreshPage(options: { resetSummary?: boolean } = {}) {
-    if (!data) return null;
-    const saved = await getWebpage(apiBase, data.page_id);
-    if (!saved) throw new Error('Could not refresh this page.');
-    applySavedPage(saved, options);
-    return saved;
-  }
-
-  /** Applies a change the backend already confirmed to the saved page, with no extra request.
-   *  Falls back to a full reload only when there is no confirmed copy to patch yet. */
-  async function updateSavedPage(change: (page: WebpageContent) => WebpageContent): Promise<WebpageContent | null> {
-    const current = savedPageRef.current;
-    if (!current || current.page_id !== data?.page_id) return refreshPage();
-    const next = change(current);
-    applySavedPage(next);
-    return next;
-  }
-
-  async function runSummary(selection?: string, force = false) {
-    let contentId = data?.id;
-    if (!contentId) {
-      if (!selection?.trim()) {
-        setTextCaptureFailed(true);
-        return;
-      }
-      setSummaryBusy(true); setAiError(null);
-      try {
-        const saved = await saveAndLoadWebpage(apiBase, { url: pageUrl, title: page.title || pageUrl, extractedText: selection });
-        savedPageRef.current = saved;
-        setData(saved);
-        contentId = saved.id;
-      } catch (error) {
-        setSummaryBusy(false);
-        setStatus(errorMessage(error, 'Could not summarize this text.'));
-        setAiError(error);
-        return;
-      }
-    }
-    setSummaryBusy(true); setAiError(null);
-    if (selection) {
-      scrollToSelectionRef.current = true;
-      setSelectionSummaries((rows) => [...rows.filter((row) => row.selected_text !== selection), { id: `pending-${Date.now()}`, selected_text: selection, text: '' }]);
-    } else {
-      setSummaryDraft('');
-    }
-    try {
-      const result = await streamWebpageSummary(apiBase, { contentId, selectionText: selection, summaryType, forceRegenerate: force, userId: session.user.id }, (delta) => selection
-        ? setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, text: row.text + delta } : row))
-        : setSummaryDraft((current) => current + delta));
-      const savedId = `saved-${Date.now()}`;
-      if (selection) setSelectionSummaries((rows) => rows.map((row) => row.id.startsWith('pending-') && row.selected_text === selection ? { ...row, id: savedId, text: result } : row));
-      else { setSummary(result); setSummaryLanguage(outputLanguage); setSummaryDraft(''); }
-      setSummaryBusy(false);
-      await updateSavedPage((page) => selection
-        ? { ...page, selection_summaries: [...page.selection_summaries.filter((row) => row.selected_text !== selection), { id: savedId, selected_text: selection, text: result }] }
-        : { ...page, summary: { id: page.summary?.id ?? savedId, text: result, output_language: outputLanguage === 'auto' ? null : outputLanguage } });
-    } catch (error) {
-      // A failed passage must not leave its placeholder card loading forever.
-      if (selection) setSelectionSummaries((rows) => rows.filter((row) => !(row.id.startsWith('pending-') && row.selected_text === selection)));
-      setSummaryDraft(''); setStatus(errorMessage(error, 'Could not summarize this text.')); setAiError(error);
-    }
-    finally { setSummaryBusy(false); }
-  }
-  const summarizeSelection = (selection: string) => { scrollToSelectionRef.current = true; setTab('Summary'); void runSummary(selection); };
-  // Hides the card in this panel only; the backend keeps the saved selection summary.
-  const removeSelectionSummary = (id: string) => { setSelectionSummaries((rows) => rows.filter((item) => item.id !== id)); };
-
-  async function saveHighlight(text: string, color: Highlight['color'], anchorData: Anchor | null) {
-    if (!data) { setStatus('Open this page in Noetix before saving a highlight.'); return; }
-    const targetKey = `${text}\0${JSON.stringify(anchorData ?? null)}`;
-    if (savingHighlightsRef.current.has(targetKey)) return;
-    savingHighlightsRef.current.add(targetKey);
-    try {
-      const currentHighlights = savedPageRef.current?.highlights ?? highlights;
-      const existingHighlight = currentHighlights.find((item) => isSameHighlightTarget(item, text, anchorData));
-      if (existingHighlight?.color === color) { setStatus('This passage is already highlighted.'); return; }
-      if (!data.id) { setStatus('This page is still being saved. Try again in a moment.'); await restorePageHighlights(highlights); return; }
-      // POST upserts by text + anchor, so it also persists color changes.
-      const highlight = await highlightsApi.saveHighlight(apiBase, data.id, { selected_text: text, color, anchor_data: anchorData });
-      const saved = await updateSavedPage((page) => {
-        const matchIndex = page.highlights.findIndex((item) =>
-          item.id === highlight.id || isSameHighlightTarget(item, highlight.selected_text, highlight.anchor_data));
-        const nextHighlights = matchIndex >= 0
-          ? page.highlights.map((item, idx) => (idx === matchIndex ? highlight : item))
-            .filter((item, idx, list) => list.findIndex((candidate) =>
-              candidate.id === item.id || isSameHighlightTarget(candidate, item.selected_text, item.anchor_data)) === idx)
-          : [...page.highlights, highlight];
-        return { ...page, highlights: nextHighlights };
-      });
-      if (saved) await restorePageHighlights(saved.highlights);
-    } catch (error) { setStatus(errorMessage(error, 'Could not save highlight.')); setAiError(error); }
-    finally { savingHighlightsRef.current.delete(targetKey); }
-  }
-
-  async function deleteHighlight(id: string) {
-    try {
-      await highlightsApi.deleteHighlight(apiBase, id);
-      const saved = await updateSavedPage((page) => ({ ...page, highlights: page.highlights.filter((item) => item.id !== id) }));
-      if (saved) await restorePageHighlights(saved.highlights);
-    } catch (error) { setStatus(errorMessage(error, 'Could not remove highlight.')); }
-  }
-
-  async function saveNote(bodyOverride?: string, sourceOverride?: string, savedContentId?: string) {
-    const source = sourceOverride !== undefined ? sourceOverride : noteSource;
-    // A new note may be just its passage: the backend needs a body, so the passage is it.
-    const body = (bodyOverride ?? noteBody).trim() || (editingNoteId ? '' : source.trim());
-    if (!data || !body) return;
-    const contentId = savedContentId || data.id;
-    // A page shown from the cache may not have its account id yet: keep the draft until it does.
-    if (!contentId) { setStatus('This page is still being saved. Try again in a moment.'); return; }
-
-    if (editingNoteId) {
-      const noteId = editingNoteId;
-      setEditingNoteId(null);
-      setNoteComposer(false);
-      setNoteBody('');
-      setNoteSource('');
-
-      setBusy(true);
-      try {
-        const updated = await notesApi.updateNote(apiBase, noteId, body);
-        await updateSavedPage((page) => ({ ...page, notes: page.notes.map((note) => (note.id === noteId ? { ...note, ...updated } : note)) }));
-        setStatus('Note updated.');
-      } catch (error) {
-        setStatus(errorMessage(error, 'Could not update note.'));
+        setItem(saved);
+        setNotes(saved.notes);
+        setHighlights(saved.highlights);
+        if (saved.summary?.text && !startedSummaryRef.current) {
+          setSummary((s) => ({ ...s, text: saved.summary!.text }));
+        }
+        await restorePageHighlights(saved.highlights, tabId);
+      } catch (cause) {
+        if (cause instanceof SiteAccessError) {
+          setPermissionDenied(true);
+        } else if (cause instanceof TextCaptureError) {
+          if (onPdfDetected) {
+            void isPdfResponse(page.url).then((isPdf) => {
+              if (isPdf) onPdfDetected();
+            });
+          }
+          setTextCaptureFailed(true);
+        } else {
+          setError(cause);
+        }
       } finally {
         setBusy(false);
       }
+    },
+    [busy, page.url, page.title, pageUrl, session.user.id, sumStyle, outputLanguage, onPdfDetected],
+  );
+
+  useEffect(() => {
+    startedSummaryRef.current = false;
+    setItem(null);
+    setNotes([]);
+    setHighlights([]);
+    setSummary({ text: '', busy: false, stage: '', error: null });
+    setTitle(page.title);
+    let cancelled = false;
+    void hasSiteAccess(page.url).then((granted) => {
+      if (cancelled) return;
+      if (granted) void activate(true, true);
+      else setPermissionDenied(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page.url, session.user.id]);
+
+  const summarize = async (force: boolean, style = sumStyle, selectedText?: string) => {
+    if (!item) return;
+    startedSummaryRef.current = true;
+    setSumStyle(style);
+    setTab('summary');
+    if (selectedText) {
+      setTab('chat');
+      setAsk({
+        id: Date.now(),
+        text: t('Explain this part simply:\n\n“{text}”', { text: quoteFor(selectedText) }),
+      });
       return;
     }
-
-    setBusy(true);
+    setSummary({ text: '', busy: true, stage: t('Reading the page…'), error: null });
     try {
-      const created = await notesApi.createNote(apiBase, contentId, { body, source_text: source || null });
-      setNoteBody('');
-      setNoteSource('');
-      setNoteComposer(false);
-      await updateSavedPage((page) => ({ ...page, notes: [...page.notes, { created_at: new Date().toISOString(), ...created }] }));
-      setStatus('Note saved.');
-    } catch (error) {
-      setStatus(errorMessage(error, 'Could not save note.')); setAiError(error);
-    } finally {
-      setBusy(false);
+      await streamWebpageSummary(
+        { contentId: item.id, type: style, force },
+        {
+          onDelta: (d) => setSummary((s) => ({ ...s, text: s.text + d })),
+          onStage: (m) => setSummary((s) => ({ ...s, stage: m })),
+        },
+      );
+      setSummary((s) => ({ ...s, busy: false }));
+    } catch (cause) {
+      setSummary((s) => ({ ...s, busy: false, error: cause }));
     }
-  }
-
-  async function draftNoteWithAi() {
-    setNoteDraftError('');
-    if (!data) return;
-    setNoteDraftBusy(true); setAiError(null);
-    setStatus('Drafting note with AI…');
-    try {
-      let contentId = data.id;
-      if (!contentId) {
-        // The page is not in the account yet (its first save has not finished or failed): save it now.
-        const saved = await saveAndLoadWebpage(apiBase, { url: pageUrl, title: data.title || page.title || pageUrl, extractedText: extractedRef.current?.text || noteSource });
-        applySavedPage(saved);
-        contentId = saved.id;
-      }
-      const result = await notesApi.draftWebpageNote(apiBase, { contentId, selectedText: noteSource, instruction: noteInstruction.trim() });
-      await saveNote(result.body, result.source_text, contentId);
-      setStatus('AI note drafted and saved.');
-    } catch (error) {
-      const message = errorMessage(error, 'Could not draft this note.');
-      setStatus(message);
-      setNoteDraftError(message);
-      setAiError(error);
-    } finally {
-      setNoteDraftBusy(false);
-    }
-  }
-
-  async function deleteNote(noteId: string) {
-    if (!data) return;
-    const previous = notes;
-    setNotes(notes.filter((note) => note.id !== noteId));
-    try {
-      await notesApi.deleteNote(apiBase, noteId);
-      await updateSavedPage((page) => ({ ...page, notes: page.notes.filter((note) => note.id !== noteId) }));
-      setStatus('Note deleted.');
-    } catch (error) {
-      setNotes(previous); // The backend still has it; do not show it as deleted.
-      setStatus(errorMessage(error, 'Could not delete note.'));
-    }
-  }
-
-  async function sendChat(body = chatPrompt) {
-    if (!data?.id || !body.trim() || chatBusy) return;
-    const question = selectedText ? `Selected passage:\n> ${selectedText}\n\nQuestion: ${body.trim()}` : body.trim();
-    const visibleQuestion = selectedText ? `“${selectedText}”\n\n${body.trim()}` : body.trim();
-    setMessages((rows) => [...rows, { role: 'user', body: visibleQuestion }]); setChatPrompt(''); setChatBusy(true); setAiError(null);
-    try {
-      const { answer, conversationId: resolvedId } = await chatApi.sendChatMessage(apiBase, { contentId: data.id, conversationId, body: question, userId: session.user.id }, (delta) =>
-        setMessages((rows) => rows[rows.length - 1]?.role === 'assistant' ? [...rows.slice(0, -1), { role: 'assistant', body: rows[rows.length - 1]!.body + delta }] : [...rows, { role: 'assistant', body: delta }]));
-      if (resolvedId) loadedConversationId.current = resolvedId;
-      setConversationId(resolvedId);
-      if (resolvedId) {
-        cacheInBackground(patchContentUserData(session.user.id, webpageResourceKey(data.page_id), [{
-          op: 'appendMessages', conversationId: resolvedId, title: question.slice(0, 120),
-          messages: [{ role: 'user', body: question }, { role: 'assistant', body: answer }],
-        }]), 'chat messages');
-      }
-      if (!answer) setStatus('The assistant returned an empty response.');
-    } catch (error) { setStatus(errorMessage(error, 'Chat is temporarily unavailable.')); setAiError(error); }
-    finally { setChatBusy(false); setSelectedText(''); }
-  }
-
-  useEffect(() => {
-    if (!data?.id || !deferredAction || !deferredAction.selectedText) return;
-    const action = deferredAction;
-    const text = action.selectedText;
-    if (!text) return;
-    setDeferredAction(null);
-    if (action.actionId && processedActionIds.current.has(action.actionId)) return;
-    if (action.actionId) processedActionIds.current.add(action.actionId);
-    setSelectedText(text); setAnchor(action.anchorData || null);
-    if (action.action === 'summary') void summarizeSelection(text);
-    else if (action.action === 'note') { setNoteSource(text); setNoteBody(''); setNoteComposer(true); setTab('Notes'); }
-    else if (action.action === 'chat') { setChatPrompt(''); setTab('Chat'); }
-    else if (action.action === 'highlight' && action.color) void saveHighlight(text, action.color, action.anchorData || null);
-  }, [data?.id, data?.page_id, session, deferredAction]);
-
-  /** Everything this page can export; lands in Noetix/Web Pages/<name>/. */
-  const exportData: ExportData | null = data ? {
-    source: 'webpage',
-    url: data.url,
-    title: data.title || page.title,
-    summary,
-    transcript: [],
-    notes,
-    highlights,
-    selectionSummaries: selectionSummaries.filter((item) => !item.id.startsWith('pending-')),
-  } : null;
-  const exportUrl = data?.url;
-  const openExport = (scope: ExportScope) => { setExportNotice(null); setExportRequest({ scope }); };
-  const slides = useSlides({
-    apiBase, userId: session.user.id, kind: 'webpage', outputLanguage, contentId: data?.id || null, url: pageUrl,
-    title: data?.title || page.title || pageUrl, previewLanguage: containsArabic(data?.title || page.title || '') ? 'ar' : 'en',
-  });
-
-  // Reopens an export the user left to connect Notion.
-  useEffect(() => {
-    if (!data?.id || !exportUrl) return;
-    void takePendingExport(exportUrl).then((intent) => { if (intent) setExportRequest(intent); });
-  }, [session.user.id, data?.id, exportUrl]);
-
-  // What "Auto" writes in: the page's own text.
-  const languageSample = useMemo(() => (data?.extracted_text || (summaryLanguage === 'auto' ? summary : '') || '').slice(0, 4000),
-    [data?.extracted_text, summary, summaryLanguage]);
-
-  // A new output language (Settings or the language chip): reload the page's summary for it.
-  const reloadForLanguage = () => {
-    if (data) void refreshPage({ resetSummary: true }).catch((error: unknown) => setStatus(errorMessage(error, 'Could not refresh this page.')));
   };
 
-  const Icon = ICON[tab];
-  // Chat needs the page saved in the account.
-  const canChat = Boolean(data?.id);
-  return <main className="shell webpage-shell">
-    <header className="topbar"><div className="brand-line"><span className="brand-wordmark"><img src={brandWordmark} alt="Noetix"/></span></div><div className="topbar-tools"><UploadPdfButton onClick={() => void openReaderHome(true)}/>{slides.button}<button className="icon-button" title="Export everything" aria-label="Export everything" disabled={!exportData} onClick={() => openExport('all')}><Download size={17}/></button><button className="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}><Settings2 size={17}/></button><button className="profile-button" title={`Account: ${session.user.email || 'Noetix'}`} onClick={() => setSettingsOpen(true)}>{session.user.email?.[0]?.toUpperCase() || 'N'}</button></div></header>
-    <SourceHeader origin={new URL(page.url).hostname.replace(/^www\./, '')} title={data?.title || page.title}>
-      <p>{status || 'Select text on this page to highlight it, summarize it, take a note, or ask Noetix.'}</p><UpgradeNotice error={aiError}/>{!enabled && busy && <span className="webpage-connect-state"><i className="button-spinner"/> Preparing this page…</span>}
-    </SourceHeader>
-    {enabled && <nav className="tabs webpage-tabs" aria-label="Webpage workspace">{TABS.map((item) => { const ItemIcon = ICON[item]; return <button key={item} className={tab === item ? 'tab active' : 'tab'} onClick={() => setTab(item)}><ItemIcon size={14}/>{item}</button>; })}</nav>}
-    {exportNotice && <div className="export-notice" role="status">{exportNotice.message}{exportNotice.url && <a href={exportNotice.url} target="_blank" rel="noreferrer">{exportNotice.linkLabel ?? 'Open page'}</a>}</div>}
-    {permissionDenied && <div className="status-card"><span className="status-dot"/>Grant site access in Chrome’s extension settings, then try again.</div>}
-    {enabled && <section ref={webpageScrollRef} className="content-view webpage-content">
-      {tab === 'Summary' && <div className="webpage-workspace">
-        {(summary || selectionSummaries.some((item) => item.text)) && !summaryBusy && (
-          <div className="webpage-export-row">
-            <button type="button" className="export-open-button" onClick={() => openExport('summary')}><Download size={13}/>Export</button>
-          </div>
-        )}
-        {!(summary || summaryDraft) && !selectionSummaries.length && (
-          textCaptureFailed ? (
-            <StartState title={<>Point us to the <mark>text</mark></>} action={<button type="button" className="primary-action" onClick={() => void activate(true)} disabled={busy}><RefreshCw size={13}/>{busy ? 'Checking page…' : 'Try again'}</button>}>
-              We couldn’t read this website automatically. Select the text you want on the page and press <strong>Summarize</strong>.
-            </StartState>
-          ) : (
-            <StartState busy={summaryBusy} title={<>Get the <mark>point</mark> of this page</>} action={
-              <button type="button" className="primary-action summary-empty-cta" onClick={() => void runSummary(undefined, false)} disabled={summaryBusy || (busy && !data?.id)}>
-                {summaryBusy ? <><span className="button-spinner"/>Summarizing…</> : <><WandSparkles size={14}/>Summarize page</>}
-              </button>}>
-              An overview and the takeaways, from this page’s own text.
-            </StartState>
-          )
-        )}
+  useEffect(() => {
+    const sameOrigin = (url?: string) => {
+      try {
+        return Boolean(url) && new URL(url!).origin === new URL(pageUrl).origin;
+      } catch {
+        return false;
+      }
+    };
+    return subscribeWebpageEvents(pageUrl, {
+      onSelectionAction: (msg) => {
+        if (msg.actionId && processedActions.current.has(msg.actionId)) return;
+        if (msg.actionId) processedActions.current.add(msg.actionId);
+        const text = msg.selectedText ?? '';
+        if (!text || !item) return;
+        if (msg.action === 'summary') {
+          void summarize(false, sumStyle, text);
+        } else if (msg.action === 'note') {
+          setTab('notes');
+          setNoteDraft({ id: Date.now(), quote: text, at: null });
+        } else if (msg.action === 'chat') {
+          setTab('chat');
+          setAsk({
+            id: Date.now(),
+            text: t('About this part: “{text}”\n\nWhat does it mean, and why does it matter here?', {
+              text: quoteFor(text),
+            }),
+          });
+        } else if (msg.action === 'highlight' && msg.color) {
+          void createHighlight(item.id, text, (msg.anchorData as Record<string, string>) ?? {}, msg.color)
+            .then((h) => {
+              const next = [h, ...highlights.filter((x) => x.id !== h.id)];
+              setHighlights(next);
+              if (tabIdRef.current !== undefined) {
+                void restorePageHighlights(next, tabIdRef.current);
+              }
+              toast(t('Highlighted.'));
+            })
+            .catch((cause) => toast(errorMessage(cause, t('Could not save the highlight'))));
+        }
+      },
+      onActivated: (url) => {
+        if (sameOrigin(url)) void activate(true, true);
+      },
+      onPermissionDenied: (url) => {
+        if (sameOrigin(url)) setPermissionDenied(true);
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageUrl, item, highlights, sumStyle]);
 
-        {summary && !summaryBusy && <SummaryLanguageNotice summaryLanguage={summaryLanguage} language={outputLanguage} onSummarize={() => void runSummary(undefined, false)}/>}
-        {(summary || summaryDraft) && (
-          <SummaryResponseCard
-            type="page"
-            text={(summaryBusy && summaryDraft) || summary || summaryDraft}
-            isStreaming={summaryBusy && !selectionSummaries.some((row) => row.id.startsWith('pending-'))}
-            onRegenerate={() => void runSummary(undefined, true)}
-          />
-        )}
+  const onHighlightsChange = useCallback((next: Highlight[]) => {
+    setHighlights(next);
+    if (tabIdRef.current !== undefined) {
+      void restorePageHighlights(next, tabIdRef.current);
+    }
+  }, []);
 
-        {selectionSummaries.map((item) => (
-          <SummaryResponseCard
-            key={item.id}
-            type="selection"
-            selectedText={item.selected_text}
-            text={item.text}
-            isStreaming={item.id.startsWith('pending-') || (!item.text && summaryBusy)}
-            onDelete={() => removeSelectionSummary(item.id)}
-          />
-        ))}
-        {!summaryBusy && Boolean(summary || selectionSummaries.some((item) => item.text)) && <AskAnything language={outputLanguage} sample={summary || selectionSummaries.map((item) => item.text).join(' ')} onOpen={() => setTab('Chat')}/>}
-        <div ref={summaryBottomRef} />
-      </div>}
-      {tab === 'Highlights' && <div className="webpage-workspace"><div className="summary-heading"><h2>Highlights <small>{highlights.length}</small></h2><button type="button" className="export-open-button" disabled={!highlights.length} onClick={() => openExport('highlights')}><Download size={13}/>Export</button></div>{highlights.length ? <ColorFiltered highlights={highlights}>{(shown) => shown.map((item, index) => <article className={`webpage-card highlight-card ${item.color}`} style={{ '--i': Math.min(index, 6) } as CSSProperties} key={item.id}><span className="webpage-highlight-quote" dir={containsArabic(item.selected_text) ? 'rtl' : 'ltr'}><mark>{item.selected_text}</mark></span><button title="Remove highlight" onClick={() => void deleteHighlight(item.id)}><Trash2 size={14}/></button></article>)}</ColorFiltered> : <StartState title={<>Mark what’s <mark>worth keeping</mark></>}>Select a passage on the page, press <strong>Highlight</strong> and pick a color.</StartState>}</div>}
-      {tab === 'Notes' && (
-        <div className="webpage-workspace webpage-notes-workspace">
-          <div className="summary-heading">
-            <h2>
-              Notes {notes.length > 0 && <small>{notes.length}</small>}
-            </h2>
-            <div className="webpage-heading-actions">
-            <button type="button" className="export-open-button" disabled={!notes.some((note) => note.body.trim())} onClick={() => openExport('notes')}><Download size={13}/>Export</button>
-            {!noteComposer && (
-              <button
-                className="note-secondary-action"
-                onClick={() => {
-                  setEditingNoteId(null);
-                  setNoteSource('');
-                  setNoteBody('');
-                  setNoteInstruction('');
-                  setNoteComposer(true);
-                }}
-              >
-                <Plus size={13} />
-                <span>New note</span>
-              </button>
-            )}
-            </div>
-          </div>
-
-          {noteComposer && (
-            <NoteComposer
-              editing={Boolean(editingNoteId)}
-              source={noteSource}
-              onRemoveSource={() => setNoteSource('')}
-              body={noteBody}
-              onBodyChange={setNoteBody}
-              instruction={noteInstruction}
-              onInstructionChange={setNoteInstruction}
-              sourceNoun="page"
-              onDraft={() => void draftNoteWithAi()}
-              drafting={noteDraftBusy}
-              draftError={noteDraftError}
-              onSave={() => void saveNote()}
-              saving={busy}
-              onClose={closeNoteComposer}
-            />
-          )}
-
-          {notes.length > 0 ? (
-            <div className="notes-list">
-              {[...notes].reverse().map((note, index) => (
-                <NoteCard
-                  key={note.id}
-                  note={note}
-                  quote={note.source_text}
-                  index={index}
-                  onEdit={() => {
-                    setEditingNoteId(note.id);
-                    setNoteBody(note.body);
-                    setNoteSource(note.source_text || '');
-                    setNoteComposer(true);
-                  }}
-                  onDelete={() => void deleteNote(note.id)}
-                />
-              ))}
-            </div>
-          ) : (
-            !noteComposer && (
-              <StartState title={<>Write it in <mark>your words</mark></>} action={
-                <button type="button" className="primary-action" onClick={() => { setEditingNoteId(null); setNoteSource(''); setNoteBody(''); setNoteInstruction(''); setNoteComposer(true); }}><Plus size={13}/><span>New note</span></button>}>
-                Select text on the page first to attach it, or start with a blank note.
-              </StartState>
-            )
-          )}
-        </div>
-      )}
-      {tab === 'Chat' && <div className="webpage-workspace webpage-chat webpage-chat-workspace">
-        <div className="chat-history-scroll">
-          {!messages.length && <div className="chat-start">
-            <h2>{selectedText ? 'Ask about your selection' : <>Don’t just read it.<br/>Question it.</>}</h2>
-            {selectedText ? <blockquote dir="auto">{selectedText}</blockquote> : (
-              <>
-                <ChatStarterList items={PAGE_STARTERS}/>
-                <p className="chat-start-tip">To ask about one passage, select it on the page and press <strong>Ask</strong>.</p>
-              </>
-            )}
-          </div>}
-          {messages.map((message, index) => (
-            <ChatMessageRow
-              key={`${index}-${message.role}`}
-              message={message}
-              session={session}
-            />
-          ))}
-          {chatBusy && messages[messages.length - 1]?.role !== 'assistant' && (
-            <ChatThinkingRow />
-          )}
-          <div ref={chatBottomRef} />
-        </div>
-
-        {selectedText && (
-          <div className="chat-attached-context">
-            <div className="chat-attached-label">
-              <Quote size={10} />
-              <span>CONTEXT</span>
-            </div>
-            <span className="chat-attached-text" title={selectedText}>“{selectedText}”</span>
-            <button
-              type="button"
-              className="chat-attached-clear"
-              title="Remove context"
-              onClick={() => setSelectedText('')}
-            >
-              <X size={12} />
-            </button>
-          </div>
-        )}
-
-        {selectedText && (
+  return (
+    <div className="ext-sidepanel">
+      <header className="ext-topbar">
+        <span className="ext-brand">
+          <LogoMark size={22} />
+          <Wordmark />
+        </span>
+        <div className="ext-topbar-actions">
           <button
             type="button"
-            className="webpage-quick-prompt"
-            onClick={() => void sendChat('Explain this in detail')}
-            disabled={chatBusy || !canChat}
+            className="icon-btn sm"
+            onClick={() => void openReaderHome()}
+            title={t('Open PDF Reader')}
+            aria-label={t('Open PDF Reader')}
           >
-            <span className="webpage-quick-prompt-icon"><WandSparkles size={14}/></span>
-            <span><strong>Explain this in detail</strong><small>Ask Noetix about the selected passage</small></span>
-            <ArrowRight size={14}/>
+            <IconUpload size={15} />
           </button>
-        )}
-
-        <form
-          className="webpage-chat-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void sendChat();
-          }}
-        >
-          <span className="chat-input-sparkle"><Sparkles size={14}/></span>
-          <input
-            aria-label="Ask about this webpage"
-            placeholder={selectedText ? 'Ask about the selected passage…' : 'Ask a question about this page…'}
-            value={chatPrompt}
-            onChange={(event) => setChatPrompt(event.target.value)}
-            disabled={chatBusy || !canChat}
-          />
           <button
-            type="submit"
-            aria-label="Send message"
-            disabled={chatBusy || !chatPrompt.trim()}
+            type="button"
+            className="icon-btn sm"
+            disabled={!item}
+            onClick={() => setExporting(true)}
+            title={t('Export')}
+            aria-label={t('Export')}
           >
-            <Send size={13}/>
+            <IconDownload size={15} />
           </button>
-        </form>
-      </div>}
-    </section>}
-    <UpgradeDialog error={aiError}/>
-    <ModelBar apiBase={apiBase} userId={session.user.id} language={outputLanguage} languageSource="page" languageSample={languageSample} onLanguageChange={reloadForLanguage}/>
-    {slides.sheet}
-    {exportRequest && exportData && <ExportDialog
-      data={exportData}
-      initialScope={exportRequest.scope}
-      initialDestination={exportRequest.destination}
-      initialName={exportRequest.name}
-      apiBase={apiBase}
-      contentId={data?.id || null}
-      userId={session.user.id}
-      onClose={() => setExportRequest(null)}
-      onExported={setExportNotice}
-    />}
-    {settingsOpen && <AccountSettings apiBase={apiBase} userId={session.user.id} initialOutputLanguage={outputLanguage} onClose={() => setSettingsOpen(false)} onOutputLanguageChange={reloadForLanguage}/>}
-  </main>;
+          <button
+            type="button"
+            className="icon-btn sm"
+            onClick={() => setSettingsOpen(true)}
+            title={t('Preferences')}
+            aria-label={t('Preferences')}
+          >
+            <IconSettings size={15} />
+          </button>
+        </div>
+      </header>
+
+      <div className="ext-source">
+        <WebMark size={18} />
+        <h1 className="ext-source-title" title={title} dir="auto">
+          {title || page.url}
+        </h1>
+        <button
+          type="button"
+          className="icon-btn sm"
+          disabled={busy}
+          onClick={() => void activate(true, false)}
+          title={t('Refresh')}
+          aria-label={t('Refresh')}
+        >
+          <IconRefresh size={14} />
+        </button>
+      </div>
+
+      {permissionDenied ? (
+        <main className="ext-empty-state">
+          <span className="study-icon">
+            <IconGlobe size={26} />
+          </span>
+          <h2>{t('Allow Noetix on this site')}</h2>
+          <p>{t('Click below to let Noetix read this page, highlight passages, and generate study tools.')}</p>
+          <button type="button" className="btn primary" onClick={() => void activate(true, false)} disabled={busy}>
+            {busy ? <Stage text={t('Reading the page…')} /> : t('Read this page')}
+          </button>
+        </main>
+      ) : textCaptureFailed ? (
+        <main className="ext-empty-state">
+          <span className="study-icon">
+            <IconGlobe size={26} />
+          </span>
+          <h2>{t('Could not read this page')}</h2>
+          <p>{t('This page did not expose readable text. If it is a PDF, open it in the Noetix PDF Reader.')}</p>
+          <button type="button" className="btn primary" onClick={() => void openReaderHome()}>
+            <IconUpload size={16} />
+            {t('Open PDF Reader')}
+          </button>
+        </main>
+      ) : (
+        <StudyPanel
+          embedded
+          item={item}
+          tab={tab}
+          onTab={setTab}
+          sourceWord="webpage"
+          notes={notes}
+          onNotes={setNotes}
+          onDraftAbout={async (text) => (item ? (await draftPassageNote(item.id, text)).body : '')}
+          ask={ask}
+          onMakeSlides={() => {
+            setTab('slides');
+            setSlidesTrigger((n) => n + 1);
+          }}
+          slidesMakeTrigger={slidesTrigger}
+          noteDraft={noteDraft}
+          highlights={highlights}
+          onHighlights={onHighlightsChange}
+          onAskAbout={(text) => {
+            setTab('chat');
+            setAsk({
+              id: Date.now(),
+              text: t('About this part: “{text}”\n\nWhat does it mean, and why does it matter here?', { text: quoteFor(text) }),
+            });
+          }}
+          onNoteAbout={(text) => {
+            setTab('notes');
+            setNoteDraft({ id: Date.now(), quote: text, at: null });
+          }}
+          summary={summary}
+          summaryTools={
+            !summary.busy && (
+              <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                <div className="chips tight">
+                  {(['quick', 'detailed'] as const).map((k) => (
+                    <button key={k} type="button" className={`chip sm${sumStyle === k ? ' on' : ''}`} onClick={() => void summarize(true, k)}>
+                      {k === 'quick' ? t('Quick') : t('Detailed')}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  aria-label={t('Write the summary again')}
+                  title={t('Write it again')}
+                  onClick={() => void summarize(true)}
+                >
+                  <IconRefresh size={15} />
+                </button>
+              </div>
+            )
+          }
+          summaryEmpty={
+            error ? (
+              <div style={{ padding: 12 }}>
+                <ErrorNote error={error} />
+              </div>
+            ) : !item ? (
+              <Skeleton shape="text" count={4} />
+            ) : (
+              <SummaryStart
+                title={t('Summarize this page')}
+                text={t('The main points, structured cleanly so you can review and test yourself.')}
+                styles={[
+                  { id: 'quick', label: t('Quick'), hint: t('The main ideas in brief') },
+                  { id: 'detailed', label: t('Detailed'), hint: t('Section by section with key details') },
+                ]}
+                initial={sumStyle}
+                chars={itemChars(item)}
+                onStart={(style) => void summarize(false, style)}
+              />
+            )
+          }
+        />
+      )}
+
+      <footer className="ext-foot">
+        <CreditMeter collapsed onOpenAccount={() => setSettingsOpen(true)} />
+      </footer>
+
+      {exporting && item && (
+        <ExportDialog
+          item={item}
+          title={title}
+          summary={summary.text}
+          notes={notes}
+          highlights={highlights}
+          onClose={() => setExporting(false)}
+        />
+      )}
+
+      <AccountSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} session={session} />
+    </div>
+  );
 }

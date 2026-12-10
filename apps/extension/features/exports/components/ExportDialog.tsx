@@ -1,320 +1,392 @@
-import { useEffect, useId, useMemo, useRef, useState, useCallback, type ReactNode } from 'react';
-import { ExternalLink, FileDown, FilePen, FileText, FileType2, FolderOpen, Layers, Lock, X } from 'lucide-react';
-import { errorMessage } from '../../../shared/utils/guards';
-import { fetchNotionConnection, subscribeToNotionConnection, syncNotionConnectionCache } from '../../preferences/services/preferences.service';
-import { fetchEntitlements } from '../../models/services/models.service';
-import type { Entitlements } from '../../models/types/models.types';
-import { integrationsUrl, noetixWebBase, openNotionConnect } from '../../auth/services/web-app';
-import { savePendingExport } from '../services/pending-export.store';
-import { UpgradeNotice } from '../../models/components/UpgradeNotice';
-import { UpgradeDialog } from '../../models/components/UpgradeDialog';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  availableKinds,
-  buildExportPlan,
-  defaultExportName,
-  exportPathPreview,
-  hasContent,
-  KIND_TITLE,
-  type ExportData,
-} from '../services/export-plan';
-import { beginExportGesture, runExport, type ExportResult } from '../services/export.service';
-import { EXPORT_DESTINATIONS, type ExportDestination, type ExportScope } from '../services/markdown-export';
+  exportToNotion,
+  getNotion,
+  trackObsidianExport,
+  type ExportScope,
+  type Highlight,
+  type ItemDetail,
+  type Note,
+  type Segment,
+} from '../../../shared/api/api';
+import { t } from '../../../shared/i18n';
+import { IconCheck, IconDownload, IconExternal, IconHighlight, IconPen, IconSummary, IconText } from '../../../shared/ui/icons';
+import { ErrorNote, Modal, toast } from '../../../shared/ui/ui';
+import { openExternalUrl } from '../../../shared/utils/web-links';
+import { startNotionConnect } from '../../auth/services/notion-connect';
+import { availableKinds, buildExportPlan, defaultExportName, hasContent, KIND_TITLE, type ExportData } from '../services/export-plan';
+import { beginExportGesture, openInObsidian } from '../services/export.service';
+import type { ExportDestination, ExportKind } from '../services/markdown-export';
 
-const NotionIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.55c-.42-.326-.98-.7-2.053-.606L3.107 1.97c-.466.046-.56.326-.373.513l1.725 1.725zm.84 3.73v13.57c0 .746.42 1.026 1.213.98l13.495-.793c.793-.047.886-.606.886-1.166V7.054c0-.56-.28-.84-.746-.793l-14.1 1.026c-.513.047-.748.28-.748.651zm12.368 1.4c.093.42 0 .84-.42.886l-.7.14v8.396c-.466.28-.933.42-1.353.42-.7 0-.933-.233-1.493-.933l-4.293-6.577v6.623l1.4.327c.093.42 0 .84-.42.886l-3.266.187c-.093-.42 0-.84.42-.886l.84-.187V9.76l-1.073-.14c-.093-.42 0-.84.42-.886l3.406-.233 4.48 6.717V9.434l-1.073-.14c-.094-.42 0-.84.42-.886l3.266-.187z" />
-  </svg>
-);
-
-const ObsidianIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
-  </svg>
-);
-
-const DESTINATION_META: Record<ExportDestination, { label: string; hint: string; icon: ReactNode }> = {
-  notion: { label: 'Notion', hint: 'Pages in your workspace', icon: <NotionIcon /> },
-  obsidian: { label: 'Obsidian', hint: 'Notes in your vault', icon: <ObsidianIcon /> },
-  pdf: { label: 'PDF', hint: '.pdf document', icon: <FileDown size={15} aria-hidden="true" /> },
-  word: { label: 'Word', hint: '.docx document', icon: <FilePen size={15} aria-hidden="true" /> },
-  markdown: { label: 'Markdown', hint: '.md files', icon: <FileText size={15} aria-hidden="true" /> },
-  txt: { label: 'Text', hint: '.txt files', icon: <FileType2 size={15} aria-hidden="true" /> },
+const MARKS: Record<ExportDestination, ReactNode> = {
+  pdf: (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <path d="M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#fff" stroke="#e5484d" strokeWidth="1.6" />
+      <path d="M14 2v5h5" fill="none" stroke="#e5484d" strokeWidth="1.6" />
+      <rect x="3" y="12" width="13" height="7" rx="1.6" fill="#e5484d" />
+      <text x="9.5" y="17.6" textAnchor="middle" fontSize="5.4" fontWeight="800" fill="#fff" fontFamily="Inter, sans-serif">
+        {t('PDF')}
+      </text>
+    </svg>
+  ),
+  word: (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <path d="M8 2h10l4 4v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#dbe8ff" />
+      <rect x="2" y="6" width="13" height="12" rx="2" fill="#185abd" />
+      <path d="M4.6 9l1.3 6 1.6-4.4L9.1 15l1.3-6" fill="none" stroke="#fff" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" />
+      <path d="M17 9h3M17 12h3M17 15h3" stroke="#185abd" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  ),
+  markdown: (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <rect x="1.5" y="5" width="21" height="14" rx="3" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M5 15.5v-7l2.5 3 2.5-3v7M15.5 8.5v6.5M13 12.8l2.5 2.6 2.5-2.6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  notion: (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <rect x="2.5" y="2.5" width="19" height="19" rx="3.5" fill="#fff" stroke="#111" strokeWidth="1.6" />
+      <path d="M8 17V7.5l8 9V7" fill="none" stroke="#111" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  obsidian: (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <defs>
+        <linearGradient id="obs-ext" x1="5" y1="2" x2="19" y2="22" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#a88bfa" />
+          <stop offset="1" stopColor="#6c31e3" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M9.2 1.8 4.6 9.4c-.4.7-.4 1.5 0 2.2l3.9 8.6c.4.9 1.4 1.4 2.4 1.2l6-1.3c.9-.2 1.6-1 1.7-1.9l.8-7.2c.1-.6-.1-1.2-.5-1.7l-6.4-7.6c-.8-.9-2.4-.8-3.3.1z"
+        fill="url(#obs-ext)"
+      />
+      <path
+        d="M10.5 3.5 8 11l3 9M10.5 3.5l5 6.5-4.5 10"
+        fill="none"
+        stroke="#fff"
+        strokeOpacity=".45"
+        strokeWidth="1"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
+  txt: null,
 };
 
+const getDestinations = (): { id: ExportDestination; label: string; hint: string }[] => [
+  { id: 'pdf', label: 'PDF', hint: t('Ready to print or share') },
+  { id: 'word', label: 'Word', hint: t('A .docx you can edit') },
+  { id: 'markdown', label: 'Markdown', hint: t('Plain .md files') },
+  { id: 'notion', label: 'Notion', hint: t('Pages in your workspace') },
+  { id: 'obsidian', label: 'Obsidian', hint: t('A note in your vault') },
+];
 
-const isDestination = (value: string | undefined): value is ExportDestination =>
-  Boolean(value) && (EXPORT_DESTINATIONS as readonly string[]).includes(value!);
+const KIND_ICON: Record<ExportKind, ReactNode> = {
+  summary: <IconSummary size={16} />,
+  transcript: <IconText size={16} />,
+  highlights: <IconHighlight size={16} />,
+  notes: <IconPen size={16} />,
+};
 
-/**
- * Export dialog: pick a destination, what to export and the item name. Every
- * export lands in `Noetix/<YouTube | Web Pages>/<name>/…`.
- */
-export function ExportDialog({ data, initialScope, initialDestination, initialName, apiBase, contentId, userId, onClose, onExported }: {
-  data: ExportData;
-  initialScope: ExportScope;
-  initialDestination?: ExportDestination;
-  initialName?: string;
-  apiBase: string;
-  contentId: string | null;
-  userId: string;
+function downloadBlob(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+const flat = (path: string) => {
+  const [folder, file] = path.split('/').slice(-2) as [string, string];
+  return file.replace(/\.[^.]+$/, '') === folder ? file : `${folder} - ${file}`;
+};
+
+export function ExportDialog(p: {
+  item: ItemDetail;
+  title: string;
+  summary: string;
+  notes: Note[];
+  highlights: Highlight[];
+  transcript?: Segment[];
   onClose: () => void;
-  onExported: (result: ExportResult) => void;
 }) {
-  const kinds = availableKinds(data.source);
-  const firstAvailable = (['all', ...kinds] as ExportScope[]).find((scope) => scope === 'all' ? kinds.some((kind) => hasContent(data, kind)) : hasContent(data, scope));
-  // The destination is a per-export choice made right here, so there is no
-  // stored default to honour.
-  const [destination, setDestination] = useState<ExportDestination>(initialDestination ?? 'markdown');
-  const [scope, setScope] = useState<ExportScope>(() => {
-    const allowed = initialScope === 'all' ? kinds.some((kind) => hasContent(data, kind)) : kinds.includes(initialScope) && hasContent(data, initialScope);
-    return allowed ? initialScope : firstAvailable ?? initialScope;
-  });
-  const [name, setName] = useState(initialName ?? defaultExportName(data));
+  const source = p.item.source_type === 'pdf' ? 'pdf' : p.item.source_type === 'youtube' ? 'youtube' : 'webpage';
+  const data: ExportData = useMemo(
+    () => ({
+      source,
+      url: p.item.url,
+      title: p.title || p.item.title,
+      summary: p.summary,
+      transcript: p.transcript ?? [],
+      notes: p.notes.map((n) => ({
+        ...n,
+        created_at: n.created_at ?? '',
+      })),
+      highlights: p.highlights,
+      selectionSummaries: p.item.selection_summaries ?? [],
+    }),
+    [source, p.item.url, p.item.title, p.item.selection_summaries, p.title, p.summary, p.transcript, p.notes, p.highlights],
+  );
+  const kinds = availableKinds(source);
+  const [scope, setScope] = useState<ExportScope>('all');
+  const [dest, setDest] = useState<ExportDestination>('pdf');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [notionStatus, setNotionStatus] = useState<'unknown' | 'ready' | 'not_connected'>('unknown');
-  const [entitlements, setEntitlements] = useState<Entitlements | null>(null);
-  const [lockedNote, setLockedNote] = useState<ExportDestination | null>(null);
-  const [errorCause, setErrorCause] = useState<unknown>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [notionLinked, setNotionLinked] = useState<boolean | null>(null);
+  const [linking, setLinking] = useState(false);
+  const stopLinking = useRef<(() => void) | null>(null);
+  const [done, setDone] = useState<{ dest: 'notion' | 'obsidian'; name: string; url?: string } | null>(null);
 
   useEffect(() => {
-    void fetchEntitlements(apiBase).then(setEntitlements).catch(() => undefined);
-  }, [apiBase, userId]);
+    if (dest !== 'notion' || notionLinked !== null) return;
+    getNotion()
+      .then((n) => setNotionLinked(n.connected))
+      .catch(() => setNotionLinked(false));
+  }, [dest, notionLinked]);
 
-  // Notion and Obsidian share one allowance; PDF, Word, Markdown and text are always included.
-  const lockedPlan = (option: ExportDestination) => {
-    if ((option !== 'obsidian' && option !== 'notion') || !entitlements) return undefined;
-    const quota = entitlements.quotas.find((entry) => entry.key === 'exports');
-    if (!quota || quota.included) return undefined;
-    return quota.required_plan?.name ?? 'a paid plan';
+  useEffect(() => () => stopLinking.current?.(), []);
+
+  const count: Record<ExportKind, string> = {
+    summary: p.summary.trim() ? t('Ready') : t('Not written yet'),
+    transcript: data.transcript.length ? t('{n} lines', { n: data.transcript.length }) : t('None'),
+    highlights: p.highlights.length
+      ? p.highlights.length === 1
+        ? t('1 highlight')
+        : t('{n} highlights', { n: p.highlights.length })
+      : t('None yet'),
+    notes: p.notes.length ? (p.notes.length === 1 ? t('1 note') : t('{n} notes', { n: p.notes.length })) : t('None yet'),
+  };
+  const empty = scope === 'all' ? !kinds.some((k) => hasContent(data, k)) : !hasContent(data, scope as ExportKind);
+  const destinations = getDestinations();
+
+  const run = async () => {
+    const gesture = beginExportGesture(dest);
+    setBusy(true);
+    setError(null);
+    try {
+      const plan = buildExportPlan({ data, name: defaultExportName(data), scope, destination: dest });
+      if (!plan.documents.length) throw new Error(t('There is nothing to export yet.'));
+      if (dest === 'pdf' || dest === 'word') {
+        const doc = plan.documents[0]!;
+        const blob =
+          dest === 'word'
+            ? await (await import('../services/word-export')).wordDocumentBlob(doc)
+            : await (await import('../services/pdf-export')).pdfDocumentBlob(doc);
+        downloadBlob(flat(doc.path), blob);
+        toast(t('Saved “{name}” to your Downloads.', { name: flat(doc.path) }));
+        p.onClose();
+      } else if (dest === 'markdown') {
+        const permitted = (await gesture.downloadsPermission) ?? false;
+        if (permitted && typeof chrome !== 'undefined' && chrome.downloads?.download) {
+          for (const doc of plan.documents) {
+            const url = URL.createObjectURL(new Blob([doc.content], { type: doc.mimeType }));
+            try {
+              await chrome.downloads.download({ url, filename: doc.path, conflictAction: 'overwrite', saveAs: false });
+            } finally {
+              window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+            }
+          }
+        } else {
+          for (const doc of plan.documents) downloadBlob(flat(doc.path), new Blob([doc.content], { type: doc.mimeType }));
+        }
+        toast(
+          plan.documents.length > 1
+            ? t('Saved {n} Markdown files to your Downloads.', { n: plan.documents.length })
+            : t('Saved 1 Markdown file to your Downloads.'),
+        );
+        p.onClose();
+      } else if (dest === 'notion') {
+        const r = await exportToNotion({
+          contentId: p.item.id,
+          name: plan.name,
+          scope,
+          documents: plan.documents.flatMap((d) => (d.kind === 'all' ? [] : [{ kind: d.kind, markdown: d.content }])),
+        });
+        setDone({ dest: 'notion', name: plan.name, url: r.page_url });
+      } else {
+        const doc = plan.documents[0]!;
+        await trackObsidianExport(p.item.id, scope);
+        await openInObsidian(doc.content, doc.path);
+        setDone({ dest: 'obsidian', name: plan.name });
+      }
+    } catch (cause) {
+      setError(cause);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  // Opened straight onto a destination the plan does not include: fall back and say why.
-  useEffect(() => {
-    if (lockedPlan(destination)) {
-      setLockedNote(destination);
-      setDestination('markdown');
-    }
-  }, [entitlements]);
-  const [waitingForNotion, setWaitingForNotion] = useState(false);
-  const nameId = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
-
-  const plan = useMemo(() => buildExportPlan({ data, name, scope, destination }), [data, name, scope, destination]);
-
-  // Get the PDF writer and its fonts ready while the user is still choosing.
-  useEffect(() => {
-    if (destination === 'pdf') void import('../services/pdf-export').then((module) => module.preparePdfExport()).catch(() => undefined);
-  }, [destination]);
-  const preview = exportPathPreview(data.source, plan.name, scope);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busy) onClose(); };
-    document.addEventListener('keydown', onKeyDown);
-    dialogRef.current?.querySelector<HTMLInputElement>('input')?.focus();
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [busy, onClose]);
-
-  const checkNotionStatus = useCallback((force = false) => {
-    if (!userId) return;
-    void fetchNotionConnection(apiBase, userId, force).then((notion) => {
-      setNotionStatus(!notion.connected ? 'not_connected' : 'ready');
-    }).catch(() => undefined);
-  }, [apiBase, userId]);
-
-  // Check Notion status when the destination switches to Notion.
-  useEffect(() => {
-    if (destination !== 'notion' || !userId) return;
-    checkNotionStatus();
-  }, [destination, userId, checkNotionStatus]);
-
-  // React immediately when the website finishes connecting Notion (via runtime message or storage snapshot),
-  // plus keep a fallback poll.
-  useEffect(() => {
-    if (!userId || destination !== 'notion') return;
-    const onMessage = (message: unknown) => {
-      if (!message || typeof message !== 'object') return;
-      const msg = message as { type?: string; userId?: string; notion?: { connected?: boolean; workspace_name?: string } };
-      if (msg.type === 'NOETIX_NOTION_STATUS_CHANGED' && msg.userId === userId && msg.notion) {
-        const connected = Boolean(msg.notion.connected);
-        syncNotionConnectionCache(userId, { connected, workspace_name: msg.notion.workspace_name });
-        setNotionStatus(connected ? 'ready' : 'not_connected');
-      }
-    };
-    chrome.runtime.onMessage.addListener(onMessage);
-    const unsubscribeStorage = subscribeToNotionConnection(userId, (notion) => {
-      setNotionStatus(notion.connected ? 'ready' : 'not_connected');
+  const linkThenSend = () => {
+    setError(null);
+    setLinking(true);
+    stopLinking.current?.();
+    const handle = startNotionConnect({
+      onConnected: () => {
+        stopLinking.current = null;
+        setLinking(false);
+        setNotionLinked(true);
+        void run();
+      },
+      onError: (cause) => {
+        stopLinking.current = null;
+        setLinking(false);
+        setError(cause);
+      },
+      onCancel: () => {
+        stopLinking.current = null;
+        setLinking(false);
+      },
     });
-    return () => {
-      chrome.runtime.onMessage.removeListener(onMessage);
-      unsubscribeStorage();
-    };
-  }, [userId, destination]);
+    stopLinking.current = handle.stop;
+  };
 
-  useEffect(() => {
-    if (!waitingForNotion) return;
-    const interval = setInterval(() => checkNotionStatus(true), 3000);
-    return () => clearInterval(interval);
-  }, [waitingForNotion, checkNotionStatus]);
+  const needsLink = dest === 'notion' && notionLinked === false;
 
-  // Auto-export once Notion becomes ready while we were waiting for connection.
-  useEffect(() => {
-    if (!waitingForNotion || notionStatus !== 'ready') return;
-    setWaitingForNotion(false);
-    doExport();
-  }, [waitingForNotion, notionStatus]);
-
-  const notionBlocked = destination === 'notion' && notionStatus === 'not_connected';
-  const nothingToExport = plan.documents.length === 0;
-
-  function doExport() {
-    if (busy || nothingToExport) return;
-    const gesture = beginExportGesture(destination);
-    setBusy(true);
-    setError('');
-    setErrorCause(null);
-    void runExport(plan, { apiBase, contentId, gesture })
-      .then((result) => { onExported(result); onClose(); })
-      .catch((cause: unknown) => { setError(errorMessage(cause, 'Could not export this content.')); setErrorCause(cause); })
-      .finally(() => setBusy(false));
-  }
-
-  function submit() {
-    if (busy || nothingToExport) return;
-    if (notionBlocked) {
-      // Opens Notion OAuth directly and returns to this tab once connected.
-      // Save the export intent so if the panel swaps views during the tab jump, returning reopens Notion export ready to go.
-      setError('');
-      setErrorCause(null);
-      void savePendingExport({ destination: 'notion', scope, name: plan.name, url: data.url })
-        .catch(() => undefined)
-        .then(() => openNotionConnect())
-        .then(() => setWaitingForNotion(true))
-        .catch((cause: unknown) => setError(errorMessage(cause, `Could not open ${integrationsUrl}.`)));
-      return;
-    }
-    doExport();
-  }
-
-  const scopes: ExportScope[] = [...kinds, 'all'];
   return (
-    <div className="export-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-      <div className="export-dialog" role="dialog" aria-modal="true" aria-labelledby={`${nameId}-title`} ref={dialogRef}>
-        <div className="export-dialog-header">
-          <div>
-            <span className="export-dialog-kicker">{{ youtube: 'YOUTUBE', webpage: 'WEB PAGE', pdf: 'PDF' }[data.source]}</span>
-            <h2 id={`${nameId}-title`}>Export</h2>
+    <Modal title={t('Export')} onClose={p.onClose}>
+      {done ? (
+        <div className="export-done">
+          <div className={`export-done-mark ${done.dest}`}>
+            <span className="export-done-app">{MARKS[done.dest]}</span>
+            <span className="export-done-check">
+              <IconCheck size={14} />
+            </span>
           </div>
-          <button type="button" className="settings-close-button" onClick={onClose} disabled={busy} aria-label="Close export">
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="export-dialog-body">
-          <fieldset className="export-field">
-            <legend>Destination</legend>
-            <div className="export-destinations">
-              {EXPORT_DESTINATIONS.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  className={`export-destination${destination === option ? ' is-selected' : ''} is-${option}`}
-                  aria-pressed={destination === option}
-                  aria-disabled={lockedPlan(option) ? true : undefined}
-                  onClick={() => {
-                    if (lockedPlan(option)) { setLockedNote(option); return; }
-                    setLockedNote(null);
-                    setDestination(option);
-                  }}
-                  disabled={busy}
-                >
-                  <span className="export-destination-icon">{DESTINATION_META[option].icon}</span>
-                  <span className="export-destination-text">
-                    <strong>{DESTINATION_META[option].label}</strong>
-                    <small>{DESTINATION_META[option].hint}</small>
-                  </span>
-                  {lockedPlan(option) && <span className="export-destination-lock"><Lock size={10} aria-hidden="true" />{lockedPlan(option)}</span>}
-                </button>
-              ))}
-            </div>
-            {lockedNote && lockedPlan(lockedNote) && (
-              <p className="settings-notice upgrade export-lock-note" role="status">
-                {DESTINATION_META[lockedNote].label} export is included in {lockedPlan(lockedNote)} and above.{' '}
-                <a href={`${noetixWebBase}/pricing`} target="_blank" rel="noreferrer">See plans</a>
-              </p>
+          <h3>{done.dest === 'notion' ? t('Sent to Notion') : t('Opening Obsidian')}</h3>
+          <p>
+            {done.dest === 'notion'
+              ? t('It’s now a page in your Notion workspace.')
+              : t('Nothing opened? Your note is copied: paste it anywhere.')}
+          </p>
+          <div className="export-done-file" dir="auto">
+            <span className="export-done-file-icon">{MARKS[done.dest]}</span>
+            <span className="export-done-file-text">
+              <b>{done.name}</b>
+              <small>{done.dest === 'notion' ? t('Notion page') : t('Obsidian note')}</small>
+            </span>
+            {done.url && (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => openExternalUrl(done.url!)}
+                aria-label={t('Open in Notion')}
+                title={t('Open in Notion')}
+              >
+                <IconExternal size={15} />
+              </button>
             )}
-          </fieldset>
-
-          <fieldset className="export-field">
-            <legend>What to export</legend>
-            <div className="export-scopes">
-              {scopes.map((option) => {
-                const available = option === 'all' ? kinds.some((kind) => hasContent(data, kind)) : hasContent(data, option);
+          </div>
+          <div className="export-done-actions">
+            {done.url && (
+              <button type="button" className="btn primary" onClick={() => openExternalUrl(done.url!)}>
+                <IconExternal size={15} />
+                {t('Open in Notion')}
+              </button>
+            )}
+            <button type="button" className="btn" onClick={p.onClose}>
+              {t('Done')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="stack" style={{ gap: 18 }}>
+          <p className="export-sub" dir="auto">
+            {p.title || p.item.title}
+          </p>
+          <div>
+            <div className="field-label">{t('What to export')}</div>
+            <div className="export-kinds">
+              <button
+                type="button"
+                className={`export-kind all${scope === 'all' ? ' on' : ''}`}
+                onClick={() => setScope('all')}
+                aria-pressed={scope === 'all'}
+              >
+                <span className="ek-icon">
+                  <IconCheck size={16} />
+                </span>
+                <b>{t('Everything')}</b>
+                <small>{t('One document')}</small>
+              </button>
+              {kinds.map((k) => {
+                const has = hasContent(data, k);
                 return (
                   <button
-                    key={option}
+                    key={k}
                     type="button"
-                    className={`export-scope${scope === option ? ' is-selected' : ''}`}
-                    aria-pressed={scope === option}
-                    disabled={!available || busy}
-                    title={available ? undefined : 'Nothing to export yet'}
-                    onClick={() => setScope(option)}
+                    className={`export-kind${scope === k ? ' on' : ''}`}
+                    onClick={() => setScope(k)}
+                    disabled={!has}
+                    aria-pressed={scope === k}
+                    title={has ? undefined : t('Nothing to export here yet')}
                   >
-                    {option === 'all' ? <><Layers size={13} aria-hidden="true" />Everything</> : KIND_TITLE[option]}
+                    <span className="ek-icon">{KIND_ICON[k]}</span>
+                    <b>{t(KIND_TITLE[k])}</b>
+                    <small>{count[k]}</small>
                   </button>
                 );
               })}
             </div>
-            {scope === 'all' && destination === 'obsidian' && <p className="export-help">Obsidian receives one combined note with every section.</p>}
-            {scope === 'all' && (destination === 'pdf' || destination === 'word') && <p className="export-help">One document, each section starting on a new page.</p>}
-          </fieldset>
-
-          <div className="export-field">
-            <label htmlFor={nameId}>{{ youtube: 'Video name', webpage: 'Page name', pdf: 'Document name' }[data.source]}</label>
-            <input
-              id={nameId}
-              className="export-name-input"
-              dir="auto"
-              value={name}
-              maxLength={160}
-              disabled={busy}
-              onChange={(event) => setName(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter') submit(); }}
-            />
-            <div className="export-path" title={preview}>
-              <FolderOpen size={13} aria-hidden="true" />
-              <span dir="auto">{preview}</span>
-            </div>
-            <p className="export-help">Exporting again with the same name replaces the previous export.</p>
           </div>
-
-          {notionBlocked && !waitingForNotion && (
-            <p className="export-warning" role="status">
-              {notionStatus === 'not_connected'
-                ? 'Notion is not connected yet. Click the button below to connect it.'
-                : 'Choose a default Notion page after connecting. Noetix creates its folders inside that page.'}
+          <div>
+            <div className="field-label">{t('Where')}</div>
+            <div className="export-dests">
+              {destinations.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  className={`export-dest${dest === d.id ? ' on' : ''}`}
+                  onClick={() => setDest(d.id)}
+                  aria-pressed={dest === d.id}
+                >
+                  <span className={`ed-mark ${d.id}`}>{MARKS[d.id]}</span>
+                  <span className="ed-text">
+                    <b>{d.label}</b>
+                    <span>{d.hint}</span>
+                  </span>
+                  {dest === d.id && (
+                    <span className="ed-check">
+                      <IconCheck size={12} />
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+          <ErrorNote error={error} />
+          <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" className="btn" onClick={p.onClose}>
+              {t('Cancel')}
+            </button>
+            {needsLink ? (
+              <button type="button" className="btn primary" onClick={linkThenSend} disabled={linking || busy || empty}>
+                {linking || busy ? <span className="spinner" /> : MARKS.notion}
+                {linking ? t('Waiting for Notion…') : t('Connect Notion and send')}
+              </button>
+            ) : (
+              <button type="button" className="btn primary" onClick={() => void run()} disabled={busy || empty}>
+                {busy ? <span className="spinner" /> : <IconDownload size={16} />}
+                {dest === 'notion'
+                  ? t('Send to Notion')
+                  : dest === 'obsidian'
+                    ? t('Open in Obsidian')
+                    : t('Download {format}', { format: destinations.find((d) => d.id === dest)!.label })}
+              </button>
+            )}
+          </div>
+          {needsLink && (
+            <p className="export-link-note">
+              {linking
+                ? t('Allow access in the Notion window. The export starts as soon as you are connected.')
+                : t('Notion opens in a small window to ask for access, then the export goes out. You only do this once.')}
             </p>
           )}
-          {waitingForNotion && (
-            <p className="export-warning" role="status">
-              <span className="button-spinner" /> Waiting for Notion connection… Complete the setup in the page that opened, then come back here.
-            </p>
-          )}
-          {error && <p className="export-error" role="alert">{error}</p>}
-          {error && <UpgradeNotice error={errorCause} />}
-          <UpgradeDialog error={errorCause} />
         </div>
-
-        <div className="export-dialog-footer">
-          <button type="button" className="export-cancel" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="button" className="export-submit" onClick={submit} disabled={busy || nothingToExport}>
-            {busy ? <><span className="button-spinner" />Exporting…</>
-              : waitingForNotion ? <><span className="button-spinner" />Waiting for Notion…</>
-              : notionBlocked ? <><ExternalLink size={13} />Connect Notion</>
-              : `Export to ${DESTINATION_META[destination].label}`}
-          </button>
-        </div>
-      </div>
-    </div>
+      )}
+    </Modal>
   );
 }

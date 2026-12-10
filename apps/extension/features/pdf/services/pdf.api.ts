@@ -5,7 +5,7 @@ import type { ConversationSummary } from '../../chat/types/chat.types';
 import type { SavedSummary } from '../../content/services/content.api';
 import type { Highlight } from '../../highlights/types/highlight.types';
 import { toHighlight } from '../../highlights/utils/highlight.utils';
-import { withSelectedModel } from '../../models/services/model-request';
+import { withSelectedModel } from '../../../shared/api/api';
 import type { Note } from '../../notes/types/note.types';
 import type { PdfOutlineEntry } from '../utils/pdf-text';
 

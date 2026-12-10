@@ -1,4 +1,4 @@
-import { withSelectedModel } from '../../models/services/model-request';
+import { withSelectedModel } from '../../../shared/api/api';
 import { publishUsageFrom } from '../../../infrastructure/api/usage-events';
 import { ensureOk, readJson } from '../../../infrastructure/api/api-errors';
 import { authenticatedFetch } from '../../auth/services/auth.service';

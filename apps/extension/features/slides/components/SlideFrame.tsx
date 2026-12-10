@@ -2,8 +2,18 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { CANVAS, renderSlideInto, type Deck, type ThemeId } from '@noetix/slides';
 import '../services/slide-fonts';
 
+export const heightFor = (width: number) => Math.round((width * CANVAS.height) / CANVAS.width);
+
 /** One slide drawn at `width` CSS pixels. Timestamp chips seek the video instead of opening a tab. */
-export function SlideFrame({ deck, index, width, theme, animate = false, onSeek, className }: {
+export function SlideFrame({
+  deck,
+  index,
+  width,
+  theme,
+  animate = false,
+  onSeek,
+  className,
+}: {
   deck: Deck;
   index: number;
   width: number;
@@ -27,7 +37,7 @@ export function SlideFrame({ deck, index, width, theme, animate = false, onSeek,
     <div
       ref={ref}
       className={className}
-      style={{ width, height: Math.round((width * CANVAS.height) / CANVAS.width) }}
+      style={{ width, height: heightFor(width) }}
       onClick={(event) => {
         const link = (event.target as HTMLElement).closest('a[href^="#t="]');
         if (!link) return;
@@ -51,4 +61,20 @@ export function useWidth(ref: RefObject<HTMLElement | null>, fallback = 380): nu
     return () => observer.disconnect();
   }, [ref]);
   return width;
+}
+
+/** Measures any element via a callback ref, returning `[ref, width]`. */
+export function useElementWidth(): [RefObject<HTMLElement | null>, number] {
+  const ref = useRef<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setWidth(Math.floor(el.clientWidth));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width];
 }

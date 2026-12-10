@@ -48,6 +48,7 @@ const BILLING_STATUS = {
   model_not_in_plan: 403,
   plan_limit_reached: 402,
   feature_not_in_plan: 403,
+  not_enough_credits: 402,
 } as const;
 
 export type BillingErrorCode = keyof typeof BILLING_STATUS;

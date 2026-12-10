@@ -21,6 +21,7 @@ export type Highlight = {
   selected_text: string;
   color: HighlightColor;
   anchor_data: TextAnchor | null;
+  created_at?: string | null;
 };
 
 export type HighlightCreateInput = {

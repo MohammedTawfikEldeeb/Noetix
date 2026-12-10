@@ -9,7 +9,7 @@ export type Note = {
   start_seconds?: number | null;
   source_text?: string | null;
   instruction?: string | null;
-  created_at?: string;
+  created_at?: string | null;
 };
 
 export type NoteCreateInput = {
