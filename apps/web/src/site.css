@@ -294,3 +294,36 @@ button.nav-signout{font-family:inherit;cursor:pointer}
 .footer-social{display:flex;gap:10px}
 .footer-social a{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;color:var(--muted);border:1px solid var(--line,rgba(127,127,127,.25));transition:color .15s,border-color .15s}
 .footer-social a:hover{color:var(--ink);border-color:var(--ink)}
+
+/* ---- header menus: Product and the account avatar ---- */
+.nav-menu{position:relative}
+.nav-menu-button,.nav-avatar-button{display:inline-flex;align-items:center;gap:5px;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.nav-menu-button{padding:0;font-weight:inherit;color:#4d504a}
+.nav-menu-button:hover,.nav-menu-button[aria-expanded="true"]{color:var(--ink)}
+.nav-menu-button svg{transition:transform .18s ease}
+.nav-menu-button[aria-expanded="true"] svg,.nav-avatar-button[aria-expanded="true"] svg:last-child{transform:rotate(180deg)}
+.nav-avatar-button{height:36px;padding:3px 9px 3px 3px;border:1px solid var(--line);border-radius:999px;background:#fff;transition:border-color .15s,box-shadow .15s;color:var(--muted)}
+.nav-avatar-button:hover{border-color:#d4d0c8;box-shadow:0 4px 12px #0000000f}
+.nav-avatar-button:focus-visible,.nav-menu-button:focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:8px}
+.nav-menu-panel{position:absolute;top:calc(100% + 16px);inset-inline-start:50%;transform:translateX(-24%);z-index:40;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;width:min(580px,92vw);padding:8px;border:1px solid var(--line);border-radius:16px;background:#fff;box-shadow:0 18px 40px -12px #1c1c1933,0 2px 6px #1c1c190d;animation:nav-pop .14s ease-out}
+.nav-menu-item{display:flex;align-items:flex-start;gap:11px;padding:10px;border-radius:11px;color:var(--ink);text-decoration:none}
+.nav-menu-item:hover{background:#f7f4ee}
+.nav-menu-item b{display:block;font-size:13.5px;font-weight:700;white-space:normal}
+.nav-menu-item small{display:block;margin-top:1px;color:var(--muted);font-size:12px;line-height:1.35;font-weight:500}
+.nav-menu-chip{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:#f4f1ea;color:#3a3c36}
+.nav-menu-chip.rose{background:#fdecec}.nav-menu-chip.sky{background:#e8f0fe}.nav-menu-chip.mint{background:#e6f5ec}.nav-menu-chip.yellow{background:#fff4cf}
+.nav-menu-account{grid-template-columns:1fr;inset-inline-start:auto;inset-inline-end:0;transform:none;width:236px;gap:0;padding:6px}
+.nav-menu-account a,.nav-menu-account button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 11px;border:0;border-radius:9px;background:none;color:var(--ink);font:600 13.5px/1.2 inherit;text-align:start;text-decoration:none;cursor:pointer}
+.nav-menu-account a:hover,.nav-menu-account button:hover{background:#f6f1e6}
+.nav-menu-email{padding:8px 11px 10px;margin-bottom:4px;border-bottom:1px solid var(--line);color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes nav-pop{from{opacity:0;margin-top:-4px}to{opacity:1;margin-top:0}}
+@media (prefers-reduced-motion:reduce){.nav-menu-panel{animation:none}}
+@media(max-width:900px){
+  .nav-panel nav .nav-menu{border-bottom:1px solid var(--line)}
+  .nav-menu-button{width:100%;justify-content:space-between;padding:13px 2px;font-size:15px}
+  .nav-menu-panel{position:static;transform:none;width:auto;grid-template-columns:1fr;margin:0 0 10px;padding:4px;box-shadow:none;animation:none}
+  .nav-panel nav .nav-menu-item{padding:10px;border-bottom:0;font-size:inherit}
+  .nav-menu-account{width:auto}
+  .nav-actions{flex-direction:column;align-items:stretch}
+  .nav-account-menu .nav-avatar-button{width:100%;justify-content:space-between;height:44px}
+}

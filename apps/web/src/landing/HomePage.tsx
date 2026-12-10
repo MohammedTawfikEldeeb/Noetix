@@ -1,14 +1,14 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
   ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, Crown, Download, FileText, Globe, Highlighter,
-  Languages, ListVideo, Loader2, MessageCircle, Play, Puzzle, Rocket, Search, Send, Sparkles, Zap,
+  Languages, ListVideo, MessageCircle, Play, Presentation, Puzzle, Rocket, Search, Send, Sparkles, Zap,
 } from 'lucide-react';
-import { ChromeIcon, YouTubeIcon, storeUrl } from '../shared';
-import { trackEvent } from '../analytics';
-import { connectExtension } from '../extension-connect';
-import { ExportDemo, ModelDemo, WebDemo, YouTubeDemo } from './mockups';
+import { YouTubeIcon } from '../shared';
+import { ExportDemo, NotionLogo, ModelDemo, WebDemo, YouTubeDemo } from './mockups';
 import { PdfDemo } from './PdfDemo';
+import { SlidesDemo } from './SlidesDemo';
+import { InstallButton } from './InstallButton';
 import { CountUp, useAutoStep, useReveal, useSpotlight } from './motion';
 import { localePath, t } from '../i18n';
 import appIcon from '../../../../assets/n_icon_withoutbackground.png';
@@ -102,7 +102,7 @@ function Scene({ step }: { step: number }) {
         </div>}
         {step === 4 && <div className="sc-card sc-exp">
           <small className="sc-eyebrow">EXPORT</small>
-          <div className="sc-dgrid">{[['N', 'Notion', 'notion'], ['◈', 'Obsidian', 'obsidian'], ['M↓', 'Markdown', 'markdown'], ['Aa', 'Text', 'text']].map(([g, l, c]) => <span key={l} className={l === 'Obsidian' ? 'on' : ''}><b className={`mk-dest-i ${c}`}>{g}</b>{l}</span>)}</div>
+          <div className="sc-dgrid">{[['N', 'Notion', 'notion'], ['◈', 'Obsidian', 'obsidian'], ['M↓', 'Markdown', 'markdown'], ['Aa', 'Text', 'text']].map(([g, l, c]) => <span key={l} className={l === 'Obsidian' ? 'on' : ''}><b className={`mk-dest-i ${c}`}>{c === 'notion' ? <NotionLogo size={14}/> : g}</b>{l}</span>)}</div>
           <div className="sc-path">Noetix › Web Pages › {t('How AI agents…')}</div>
           <span className="sc-btn">Export to Obsidian</span>
           <span className="sc-done sc-in" style={stagger(4)}><Check size={11}/> Exported to Obsidian</span>
@@ -147,26 +147,26 @@ export const FAQ = [
 ];
 
 export function HomePage({ session }: { session: Session | null }) {
-  const [connectionMessage, setConnectionMessage] = useState('');
-  const [connecting, setConnecting] = useState(false);
   const [style, setStyle] = useState(1);
+  const [source, setSource] = useState<'youtube' | 'web-pages' | 'pdf'>('youtube');
+  // A link to #youtube, #web-pages or #pdf opens that tab, then scrolls to it.
+  useEffect(() => {
+    const open = () => {
+      const id = window.location.hash.slice(1);
+      if (id === 'youtube' || id === 'web-pages' || id === 'pdf') {
+        setSource(id);
+        window.setTimeout(() => document.getElementById('sources')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+      }
+    };
+    open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
+  }, []);
   const root = useRef<HTMLElement | null>(null);
   const [step, setStep, stepsRef] = useAutoStep(SCENES.length);
-  useReveal(root);
+  useReveal(root, source);
   useSpotlight(root);
 
-  async function handleInstallOrConnect() {
-    if (storeUrl) { window.open(storeUrl, '_blank', 'noopener,noreferrer'); return; }
-    if (!session) { window.location.assign('/login'); return; }
-    setConnecting(true); setConnectionMessage('');
-    try { await connectExtension(session); setConnectionMessage(t('Connected. Return to the Noetix extension to continue.')); }
-    catch (cause) { setConnectionMessage(cause instanceof Error ? cause.message : t('Could not connect to the extension.')); }
-    finally { setConnecting(false); }
-  }
-  const ok = connectionMessage === t('Connected. Return to the Noetix extension to continue.');
-  const installButton = storeUrl
-    ? <a className="button button-primary hero-btn-primary" href={storeUrl} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('cta_install_clicked', { location: 'home' })}><ChromeIcon size={19}/><span>{t('Add to Chrome')}</span></a>
-    : <button className="button button-primary hero-btn-primary" onClick={() => void handleInstallOrConnect()} disabled={connecting}>{connecting ? <Loader2 size={18} className="button-spinner"/> : <ChromeIcon size={19}/>}<span>{connecting ? t('Connecting…') : t('Add to Chrome')}</span></button>;
 
   // Only for visitors: someone signed in already has the trial, or has had it.
   const trialNote = !session && (
@@ -186,9 +186,8 @@ export function HomePage({ session }: { session: Session | null }) {
         <div className="announcement lp-rise" style={stagger(0)}><Sparkles size={14}/> {t('AI summarizer and notes for YouTube, PDFs and web pages')}</div>
         <h1>{t('Read it. Watch it.')}<br/><span className="lp-shine">{t('Actually keep it.')}</span></h1>
         <p className="lp-rise" style={stagger(2)}>{t('Noetix lives in Chrome’s side panel. It summarizes articles, YouTube videos and PDFs, lets you highlight, take notes and ask questions, then sends it all to Notion, Obsidian or Markdown.')}</p>
-        <div className="hero-actions lp-rise" style={stagger(3)}>{installButton}<a className="button button-light hero-btn-secondary" href="#how-it-works"><span>{t('See how it works')}</span><ArrowRight size={16}/></a></div>
+        <div className="hero-actions lp-rise" style={stagger(3)}><InstallButton/><a className="button button-light hero-btn-secondary" href="#how-it-works"><span>{t('See how it works')}</span><ArrowRight size={16}/></a></div>
         {trialNote}
-        {connectionMessage && <div className={`connection-message ${ok ? 'success' : 'error'}`} role="status">{ok && <CheckCircle2 size={15}/>}<span>{connectionMessage}</span></div>}
         <div className="lp-stage lp-stage-hero lp-rise" style={stagger(4)}>
           <div className="lp-float f1"><CheckCircle2 size={14}/> {t('Summary ready · 2 min read')}</div>
           <div className="lp-float f2"><i className="dot y"/> {t('Highlight saved')}</div>
@@ -219,7 +218,18 @@ export function HomePage({ session }: { session: Session | null }) {
       </div>
     </section>
 
-    {/* ---------------- YOUTUBE ---------------- */}
+    {/* ---------------- SOURCES: one section, three tabs ---------------- */}
+    <section className="lp-section lp-sources" id="sources">
+      <div className="wrap">
+        <SectionHead center kicker={t('ONE SIDE PANEL, THREE SOURCES')} title={t('Works on what you already have open.')} lead={t('Pick a source to see what Noetix does with it.')}/>
+        <div className="lp-tabs" role="tablist" aria-label={t('Choose a source')} data-reveal>
+          {([['youtube', 'YouTube', <YouTubeIcon size={16} key="y"/>], ['web-pages', t('Web pages'), <Globe size={16} key="w"/>], ['pdf', t('PDFs'), <FileText size={16} key="p"/>]] as const).map(([id, label, icon]) => (
+            <button key={id} type="button" role="tab" aria-selected={source === id} className={source === id ? 'on' : ''} onClick={() => setSource(id)}>{icon}{label}</button>
+          ))}
+        </div>
+      </div>
+    </section>
+    {source === 'youtube' && <>
     <section className="lp-section lp-alt" id="youtube"><div className="wrap">
       <header className="lp-head center" data-reveal>
         <span className="lp-platform"><YouTubeIcon size={19}/><b>YouTube</b><i aria-hidden="true"/><em>youtube.com/watch</em></span>
@@ -236,6 +246,8 @@ export function HomePage({ session }: { session: Session | null }) {
       <div className="lp-center" data-reveal><a className="button button-light" href={localePath('/youtube-summarizer')}>{t('More about the YouTube summarizer')}<ArrowRight size={15}/></a></div>
     </div></section>
 
+    </>}
+    {source === 'web-pages' && <>
     {/* ---------------- WEB PAGES ---------------- */}
     <section className="lp-section wrap" id="web-pages">
       <SectionHead kicker={t('ON ANY WEB PAGE')} title={<>{t('Summarize the page, then')} <span className="lp-u">{t('keep what matters.')}</span></>} lead={t('Four tabs keep everything about a page in one place. Select any text and a small toolbar appears, the same way it does on a video.')}/>
@@ -249,6 +261,8 @@ export function HomePage({ session }: { session: Session | null }) {
       <div className="lp-center" data-reveal><a className="button button-light" href={localePath('/web-page-summarizer')}>{t('More about the web page summarizer')}<ArrowRight size={15}/></a></div>
     </section>
 
+    </>}
+    {source === 'pdf' && <>
     {/* ---------------- PDF ---------------- */}
     <section className="lp-section lp-alt" id="pdf"><div className="wrap">
       <SectionHead center kicker={t('NEW · PDF READER')} title={<>{t('Question a PDF, then jump to')} <span className="lp-u">{t('the page that answers.')}</span></>} lead={t('The same four tabs work on a PDF. In Noetix Reader you highlight straight on the page, and every page number in a summary or an answer takes you there.')}/>
@@ -262,6 +276,20 @@ export function HomePage({ session }: { session: Session | null }) {
       <p className="lp-pdf-note">{t('Paid plans and the Pro trial can read scanned pages in the extension. The Free plan covers PDFs of up to 50 pages with selectable text.')}</p>
       <div className="lp-center" data-reveal><a className="button button-light" href={localePath('/pdf-summarizer')}>{t('More about the PDF summarizer')}<ArrowRight size={15}/></a></div>
     </div></section>
+
+    </>}
+
+    {/* ---------------- SLIDES ---------------- */}
+    <section className="lp-section wrap" id="slides">
+      <SectionHead kicker={t('NEW · SLIDES')} title={<>{t('Turn anything you read or watch into')} <span className="lp-u">{t('slides.')}</span></>} lead={t('Make a deck from a YouTube video, a web page or a PDF in one click. Pick a style, edit every word, then present it or export it.')}/>
+      <div className="lp-stage" data-reveal><div className="lp-stage-label">{t('Live demo · ten themes, any language')}</div><SlidesDemo/></div>
+      <div className="lp-bento lp-bento-4">
+        <Tile i={0} icon={<Presentation size={20}/>} title={t('Ten styles')}>{t('From a clean white to a dark terminal, in English, Arabic and more.')}</Tile>
+        <Tile i={1} icon={<ListVideo size={20}/>} title={t('Long sources are read in parts')}>{t('Big videos and PDFs work too: Noetix reads them part by part before it writes the slides.')}</Tile>
+        <Tile i={2} icon={<FileText size={20}/>} title={t('Edit every word')}>{t('Change any slide in your library, rewrite one with AI, or hide the Noetix name tag.')}</Tile>
+        <Tile i={3} icon={<Download size={20}/>} title={t('Export PDF or PowerPoint')}>{t('Timestamp links stay clickable, and the Noetix tag links back to noetixhub.com.')}</Tile>
+      </div>
+    </section>
 
     {/* ---------------- STATS ---------------- */}
     <section className="wrap"><div className="lp-stats" data-reveal>
@@ -280,7 +308,7 @@ export function HomePage({ session }: { session: Session | null }) {
           <div className="lp-flow-wire l"><i/><i/><i/></div>
           <div className="lp-flow-hub"><img src={appIcon} alt=""/></div>
           <div className="lp-flow-wire r"><i/><i/><i/><i/></div>
-          <div className="lp-flow-col">{[['N', 'Notion', 'notion'], ['◈', 'Obsidian', 'obsidian'], ['M↓', 'Markdown', 'markdown'], ['Aa', 'Text', 'text']].map(([g, l, c], n) => <span key={l} className="lp-flow-dst" style={stagger(n)}><b className={`mk-dest-i ${c}`}>{g}</b>{l}</span>)}</div>
+          <div className="lp-flow-col">{[['N', 'Notion', 'notion'], ['◈', 'Obsidian', 'obsidian'], ['M↓', 'Markdown', 'markdown'], ['Aa', 'Text', 'text']].map(([g, l, c], n) => <span key={l} className="lp-flow-dst" style={stagger(n)}><b className={`mk-dest-i ${c}`}>{c === 'notion' ? <NotionLogo size={14}/> : g}</b>{l}</span>)}</div>
         </div>
       </div>
       <div className="lp-stage" data-reveal><div className="lp-stage-label">{t('Live demo · switch destination and contents')}</div><ExportDemo/></div>
@@ -339,7 +367,7 @@ export function HomePage({ session }: { session: Session | null }) {
       <span className="section-kicker">{t('UNDERSTAND MORE. REMEMBER BETTER.')}</span>
       <h2>{t('Keep the ideas that matter.')}</h2>
       <p>{t('Open any article, video or PDF and see what you can take away.')}</p>
-      <div className="hero-actions">{installButton}<a className="button button-light hero-btn-secondary" href={localePath('/pricing')}><span>{t('See pricing')}</span><ArrowRight size={16}/></a></div>
+      <div className="hero-actions"><InstallButton location="footer"/><a className="button button-light hero-btn-secondary" href={localePath('/pricing')}><span>{t('See pricing')}</span><ArrowRight size={16}/></a></div>
       {trialNote}
       <div className="lp-cta-pills"><span><Globe size={13}/> {t('Any web page')}</span><span><Play size={13}/> YouTube</span><span><FileText size={13}/> {t('PDFs')}</span><span><Download size={13}/> Notion · Obsidian · Markdown</span></div>
     </div></section>

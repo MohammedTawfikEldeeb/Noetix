@@ -44,7 +44,12 @@ function pdfjsAssetsPlugin(): Plugin {
   };
 }
 
+// The shared slide renderer (packages/slides), plain TypeScript bundled into the site.
+const slidesPackage = fileURLToPath(new URL('../../packages/slides/src', import.meta.url));
+
 export default defineConfig({
   plugins: [react(), pdfjsAssetsPlugin()],
-  server: { allowedHosts: ['.trycloudflare.com'] },
+  resolve: { alias: { '@noetix/slides': slidesPackage } },
+  // The dev server may read packages/slides, outside this folder.
+  server: { allowedHosts: ['.trycloudflare.com'], fs: { allow: [fileURLToPath(new URL('../../', import.meta.url))] } },
 });

@@ -74,6 +74,7 @@ function ItemMarks({ item }: { item: LibraryItemSummary }) {
     item.highlights_count > 0 ? plural(item.highlights_count, 'highlight') : '',
     item.notes_count > 0 ? plural(item.notes_count, 'note') : '',
     item.conversations_count > 0 ? plural(item.conversations_count, 'chat') : '',
+    (item.decks_count ?? 0) > 0 ? plural(item.decks_count!, 'slide deck') : '',
   ].filter(Boolean);
   if (!item.has_summary && marks.length === 0) return <span className="lib-marks empty">Saved, nothing added yet</span>;
   return (

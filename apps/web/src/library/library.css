@@ -188,6 +188,25 @@
 .lib-filter:hover,
 .lib-filter.active { color: var(--ink); }
 .lib-filter.active { font-weight: 700; }
+.lib-toggle {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-left: 4px;
+  padding: 0 11px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lib-toggle:hover { color: var(--ink); border-color: var(--ink); }
+.lib-toggle.on { border-color: var(--ink); background: var(--ink); color: var(--paper); }
 .lib-filter.active::after,
 .lib-tab.active::after {
   content: '';

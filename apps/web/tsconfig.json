@@ -13,7 +13,11 @@
     "jsx": "react-jsx",
     "strict": true,
     "noUnusedLocals": true,
-    "noUnusedParameters": true
+    "noUnusedParameters": true,
+    "paths": {
+      "@noetix/slides": ["../../packages/slides/src/index.ts"],
+      "@noetix/slides/*": ["../../packages/slides/src/*"]
+    }
   },
   "include": ["src"]
 }

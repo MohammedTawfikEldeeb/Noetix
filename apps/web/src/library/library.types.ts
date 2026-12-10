@@ -18,6 +18,7 @@ export interface LibraryItemSummary {
   notes_count: number;
   highlights_count: number;
   conversations_count: number;
+  decks_count?: number;
 }
 
 export interface LibraryListResponse {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { FileUp, LayoutGrid, Loader2, PanelLeftClose, Rows3, Search, X } from 'lucide-react';
+import { FileUp, LayoutGrid, Loader2, PanelLeftClose, Presentation, Rows3, Search, X } from 'lucide-react';
 import { isBillingError } from '../billing/billing-errors';
 import { QuotaAlert, UpgradeModal } from '../billing/QuotaAlert';
 import { ItemDetailView } from './ItemDetailView';
@@ -61,6 +61,7 @@ export function LibraryPage({
   onSelect: (item: { sourceType: SourceType; sourceId: string } | null) => void;
 }) {
   const [filter, setFilter] = useState<FilterType>('all');
+  const [hasSlides, setHasSlides] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [items, setItems] = useState<LibraryItemSummary[]>([]);
@@ -97,6 +98,7 @@ export function LibraryPage({
       const response = await listLibrary(session.access_token, {
         sourceType: filter,
         q: debouncedQuery,
+        hasSlides,
         limit: 30,
         offset,
       });
@@ -109,7 +111,7 @@ export function LibraryPage({
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [session.access_token, filter, debouncedQuery]);
+  }, [session.access_token, filter, debouncedQuery, hasSlides]);
 
   useEffect(() => {
     void loadPage(0, false);
@@ -300,14 +302,15 @@ export function LibraryPage({
   const handleCountsChanged = useCallback(
     (
       contentId: string,
-      patch: Partial<Pick<LibraryItemSummary, 'notes_count' | 'highlights_count' | 'conversations_count'>>,
+      patch: Partial<Pick<LibraryItemSummary, 'notes_count' | 'highlights_count' | 'conversations_count' | 'decks_count'>>,
     ) => {
       setItems((prev) => prev.map((item) => (item.id === contentId ? { ...item, ...patch } : item)));
     },
     [],
   );
 
-  const narrowed = Boolean(debouncedQuery) || filter !== 'all';
+  const narrowed = Boolean(debouncedQuery) || filter !== 'all' || hasSlides;
+  const onlySlides = hasSlides && !debouncedQuery && filter === 'all';
   const showLead = !narrowed && view === 'covers' && items.length > 1;
   const lead = showLead ? items[0]! : null;
   const groups = groupByRecency(lead ? items.slice(1) : items);
@@ -349,6 +352,16 @@ export function LibraryPage({
           {f.label}
         </button>
       ))}
+      <button
+        type="button"
+        aria-pressed={hasSlides}
+        className={`lib-toggle${hasSlides ? ' on' : ''}`}
+        title="Show only items with slide decks"
+        onClick={() => setHasSlides((on) => !on)}
+      >
+        <Presentation size={13} aria-hidden="true" />
+        Has slides
+      </button>
     </div>
   );
 
@@ -405,10 +418,12 @@ export function LibraryPage({
 
   const emptyState = !error && (
     <div className="lib-empty">
-      <h2>{narrowed ? 'Nothing matches' : 'Your shelf is empty'}</h2>
+      <h2>{onlySlides ? 'No slide decks yet' : narrowed ? 'Nothing matches' : 'Your shelf is empty'}</h2>
       <p>
-        {narrowed
-          ? 'No saved item fits this search and source type.'
+        {onlySlides
+          ? 'Open a video in the Noetix extension and press Make slides under its summary.'
+          : narrowed
+          ? 'No saved item fits this search and these filters.'
           : 'Upload a PDF right here, or summarize a video or article with the Noetix extension.'}
       </p>
       {!narrowed && uploadTrigger(false)}
@@ -420,6 +435,7 @@ export function LibraryPage({
             setSearchInput('');
             setDebouncedQuery('');
             setFilter('all');
+            setHasSlides(false);
           }}
         >
           Show everything

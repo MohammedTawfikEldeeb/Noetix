@@ -6,7 +6,8 @@ const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.
  * Adds `data-in` to every `[data-reveal]` element inside `root` the first time it scrolls into view.
  * Children can stagger with `style={{ '--i': n }}` in CSS.
  */
-export function useReveal(root: RefObject<HTMLElement | null>) {
+/** `key` re-runs it when new content mounts (a tab switch), so what appears gets revealed too. */
+export function useReveal(root: RefObject<HTMLElement | null>, key?: unknown) {
   useEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -21,7 +22,7 @@ export function useReveal(root: RefObject<HTMLElement | null>) {
     }, { rootMargin: '0px 0px -12% 0px', threshold: 0.12 });
     targets.forEach((t) => io.observe(t));
     return () => io.disconnect();
-  }, [root]);
+  }, [root, key]);
 }
 
 /** Cursor-following glow: sets --mx / --my on the hovered `.spot` card. One listener for the page. */

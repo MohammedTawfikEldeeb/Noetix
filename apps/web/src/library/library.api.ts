@@ -29,13 +29,14 @@ async function apiJson<T>(token: string, path: string, init: RequestInit = {}, f
 
 export async function listLibrary(
   token: string,
-  params: { sourceType?: SourceType | 'all'; q?: string; limit?: number; offset?: number } = {},
+  params: { sourceType?: SourceType | 'all'; q?: string; limit?: number; offset?: number; hasSlides?: boolean } = {},
 ): Promise<LibraryListResponse> {
   const search = new URLSearchParams();
   search.set('limit', String(params.limit ?? 30));
   search.set('offset', String(params.offset ?? 0));
   if (params.sourceType && params.sourceType !== 'all') search.set('source_type', params.sourceType);
   if (params.q?.trim()) search.set('q', params.q.trim());
+  if (params.hasSlides) search.set('has_slides', 'true');
   return apiJson<LibraryListResponse>(token, `/content/library?${search.toString()}`, {}, 'Could not load your library');
 }
 

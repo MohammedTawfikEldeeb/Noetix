@@ -63,12 +63,15 @@ import { SummaryBrief } from './SummaryBrief';
 import type { ReaderAction } from './pdf/WebPdfReader';
 import { deleteWebPdf, readWebPdfBytes, saveWebPdf, saveWebPdfBytes } from './pdf/web-pdf.store';
 import brandMark from '../../../../assets/n_icon_withoutbackground.png';
+import { listDecks, type SavedDeck } from './slides/decks.api';
 
 const LazyWebPdfReader = lazy(() =>
   import('./pdf/WebPdfReader').then((module) => ({ default: module.WebPdfReader })),
 );
 
-type DetailTab = 'Summary' | 'Highlights' | 'Transcript' | 'Notes' | 'Chat';
+const LazyDeckShelf = lazy(() => import('./slides/DeckShelf'));
+
+type DetailTab = 'Summary' | 'Highlights' | 'Transcript' | 'Notes' | 'Chat' | 'Slides';
 
 function isHttpUrl(url: string): boolean {
   return url.startsWith('http://') || url.startsWith('https://');
@@ -171,12 +174,24 @@ export function ItemDetailView({
   onDeleted: (contentId: string) => void;
   onCountsChanged: (
     contentId: string,
-    patch: Partial<Pick<LibraryItemSummary, 'notes_count' | 'highlights_count' | 'conversations_count'>>,
+    patch: Partial<Pick<LibraryItemSummary, 'notes_count' | 'highlights_count' | 'conversations_count' | 'decks_count'>>,
   ) => void;
   onUsageChanged?: () => void;
   onSelectPdf?: (sha256: string) => void;
 }) {
   const [detail, setDetail] = useState<LibraryItemDetail | null>(null);
+  const [decks, setDecks] = useState<SavedDeck[] | null>(null);
+  const detailId = detail?.id;
+  useEffect(() => {
+    setDecks(null);
+    if (!detailId) return;
+    let active = true;
+    // Any kind of item can have decks.
+    listDecks(token, { contentId: detailId })
+      .then((items) => { if (active) setDecks(items); })
+      .catch(() => { if (active) setDecks([]); });
+    return () => { active = false; };
+  }, [token, detailId]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [billingError, setBillingError] = useState<unknown>(null);
@@ -415,8 +430,8 @@ export function ItemDetailView({
 
   const youtubeVideoId = detail.source_type === 'youtube' ? detail.source_id : null;
   const tabs: DetailTab[] = detail.source_type === 'youtube'
-    ? ['Summary', 'Transcript', 'Highlights', 'Notes', 'Chat']
-    : ['Summary', 'Highlights', 'Notes', 'Chat'];
+    ? ['Summary', 'Transcript', 'Highlights', 'Notes', 'Chat', 'Slides']
+    : ['Summary', 'Highlights', 'Notes', 'Chat', 'Slides'];
 
   const hasExportableContent = buildExportDocuments(detail).length > 0;
   const segments = detail.transcript?.segments ?? [];
@@ -1071,6 +1086,8 @@ export function ItemDetailView({
               ? segments.length
               : item === 'Chat'
               ? detail.conversations.length
+              : item === 'Slides'
+              ? decks?.length ?? 0
               : 0;
           return (
             <button
@@ -1098,6 +1115,11 @@ export function ItemDetailView({
       )}
 
       <div className="lib-tab-body">
+        {tab === 'Slides' && (
+          <Suspense fallback={<div className="deck-empty">Loading slides…</div>}>
+            <LazyDeckShelf token={token} sourceType={detail.source_type} sourceId={detail.source_id} decks={decks} onChanged={(next) => { setDecks(next); onCountsChanged(detail.id, { decks_count: next.length }); }}/>
+          </Suspense>
+        )}
         {tab === 'Summary' && (
           <div className="lib-summary-pane">
             {summaryError && <div className="inline-error" role="alert">{summaryError}</div>}

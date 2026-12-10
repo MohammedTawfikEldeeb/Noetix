@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Session } from '@supabase/supabase-js';
-import { LogOut, ArrowRight, Check, ChevronDown, Download, FileText, Highlighter, LockKeyhole, Menu, MessageCircle, Settings2, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Download, FileText, Highlighter, LockKeyhole, Menu, MessageCircle, Settings2, Sparkles, X } from 'lucide-react';
 import { supabase, supabaseConfigured } from './supabase';
 import { identifyUser, resetAnalytics, trackEvent, trackPageView } from './analytics';
 import { setSentryUser } from './sentry';
@@ -25,21 +25,30 @@ import { loadTrialWelcome, markTrialWelcomeSeen, type TrialWelcomeInfo } from '.
 import { applyPageMeta, isPrivatePath } from './seo';
 import { getLocale, localePath, splitLocale, t } from './i18n';
 import { LanguageSwitcher } from './i18n/LanguageSwitcher';
+import { AccountMenu, ProductMenu } from './NavMenus';
 import './billing/billing-alerts.css';
 import './library/library.css';
+import './library/slides/slides.css';
 import type { SourceType } from './library/library.types';
 
 // Only signed-in visitors need these, so the public pages do not download them.
 const LibraryPage = lazy(() => import('./library/LibraryPage').then((module) => ({ default: module.LibraryPage })));
 const PreferencesPage = lazy(() => import('./PreferencesPage').then((module) => ({ default: module.PreferencesPage })));
+const DeckEditorPage = lazy(() => import('./library/slides/DeckEditorPage').then((module) => ({ default: module.DeckEditorPage })));
+const PresentPage = lazy(() => import('./library/slides/PresentPage').then((module) => ({ default: module.PresentPage })));
 
 
 function parseLibraryRoute(pathname: string): {
   isLibrary: boolean;
   selected: { sourceType: SourceType; sourceId: string } | null;
+  deck?: { sourceType: SourceType; sourceId: string; deckId: string; present: boolean };
 } {
   if (pathname === '/library' || pathname === '/library/') {
     return { isLibrary: true, selected: null };
+  }
+  const deck = pathname.match(/^\/library\/(youtube|webpage|pdf)\/([^/]+)\/slides\/([0-9a-fA-F-]{36})(\/present)?\/?$/);
+  if (deck) {
+    return { isLibrary: true, selected: null, deck: { sourceType: deck[1] as SourceType, sourceId: decodeURIComponent(deck[2]!), deckId: deck[3]!, present: Boolean(deck[4]) } };
   }
   const match = pathname.match(/^\/library\/(youtube|webpage|pdf)\/([^/]+)\/?$/);
   if (!match) return { isLibrary: false, selected: null };
@@ -100,16 +109,20 @@ function Navigation({ session, currentPath }: { session: Session | null; current
   return <header className={`site-header${open ? ' nav-open' : ''}`}><div className="nav wrap"><Brand/>
     <button className="nav-toggle" type="button" aria-label={open ? t('Close menu') : t('Open menu')} aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? <X size={20}/> : <Menu size={20}/>}</button>
     <div className="nav-panel">
-      <nav aria-label={t('Main navigation')} onClick={close}>{session && <a href="/library" className={currentPath === '/library' || currentPath?.startsWith('/library/') ? 'active' : ''} aria-current={currentPath?.startsWith('/library') ? 'page' : undefined}>{t('Library')}</a>}<a href={localePath('/#how-it-works')}>{t('How it works')}</a><a href={localePath('/#youtube')}>YouTube</a><a href={localePath('/#web-pages')}>{t('Web pages')}</a><a href={localePath('/#pdf')}>{t('PDFs')}</a><a href={localePath('/#export')}>{t('Export')}</a><a href={localePath('/pricing')} className={currentPath === '/pricing' ? 'active' : ''} aria-current={currentPath === '/pricing' ? 'page' : undefined}>{t('Pricing')}</a></nav>
+      <nav aria-label={t('Main navigation')} onClick={close}>{session && <a href="/library" className={currentPath === '/library' || currentPath?.startsWith('/library/') ? 'active' : ''} aria-current={currentPath?.startsWith('/library') ? 'page' : undefined}>{t('Library')}</a>}<ProductMenu/><a href={localePath('/#how-it-works')}>{t('How it works')}</a><a href={localePath('/pricing')} className={currentPath === '/pricing' ? 'active' : ''} aria-current={currentPath === '/pricing' ? 'page' : undefined}>{t('Pricing')}</a></nav>
       <div className="nav-actions" onClick={close}>
-        {session && <a className={`nav-preferences${currentPath === '/account/preferences' ? ' active' : ''}`} href="/account/preferences" title={t('Preferences')} aria-current={currentPath === '/account/preferences' ? 'page' : undefined}><Settings2 size={16}/><span className="nav-preferences-label">{t('Preferences')}</span></a>}
-        <a className={`nav-signin${session ? ' nav-account' : ''}${currentPath === '/account/billing' || currentPath === '/login' ? ' active' : ''}`} href={session ? '/account/billing' : '/login'} title={session ? t('My account') : undefined}>{session ?<span className="nav-user-badge"><UserNavAvatar avatarUrl={avatarUrl} userInitial={userInitial}/><span>{t('My account')}</span></span> : t('Sign In')}</a>
         <LanguageSwitcher currentPath={currentPath}/>
-        <span className="nav-sep" aria-hidden="true"/>
         {session
           // Global: the extension has its own session, and signing out here should end that one too.
-          ? <button type="button" className="button button-light nav-cta nav-signout" title={t('Sign out')} onClick={() => void supabase.auth.signOut().then(({ error }) => (error ? supabase.auth.signOut({ scope: 'local' }) : undefined))}><LogOut size={15}/><span>{t('Sign out')}</span></button>
-          : <a className="button button-primary nav-cta" href={storeUrl || localePath('/#how-it-works')} onClick={storeUrl ? () => trackEvent('cta_install_clicked', { location: 'nav' }) : undefined}><span>{storeUrl ? t('Get Started') : t('See how it works')}</span><ArrowRight size={15}/></a>}
+          ? <AccountMenu
+              avatar={<UserNavAvatar avatarUrl={avatarUrl} userInitial={userInitial}/>}
+              email={session.user.email}
+              onSignOut={() => void supabase.auth.signOut().then(({ error }) => (error ? supabase.auth.signOut({ scope: 'local' }) : undefined))}
+            />
+          : <>
+              <a className={`nav-signin${currentPath === '/login' ? ' active' : ''}`} href="/login">{t('Sign In')}</a>
+              <a className="button button-primary nav-cta" href={storeUrl || localePath('/#how-it-works')} onClick={storeUrl ? () => trackEvent('cta_install_clicked', { location: 'nav' }) : undefined}><span>{storeUrl ? t('Get Started') : t('See how it works')}</span><ArrowRight size={15}/></a>
+            </>}
       </div>
     </div>
   </div></header>;
@@ -685,6 +698,14 @@ export function App({ initialPath }: { initialPath?: string }) {
   else if (path === '/privacy') page = <><Navigation session={session} currentPath={path}/><PrivacyPage/><SiteFooter/></>;
   else if (path === '/refund') page = <><Navigation session={session} currentPath={path}/><RefundPage/><SiteFooter/></>;
   else if (path === '/contact') page = <><Navigation session={session} currentPath={path}/><ContactPage/><SiteFooter/></>;
+  else if (libraryRoute.deck) {
+    const { sourceType, sourceId, deckId, present } = libraryRoute.deck;
+    page = !session
+      ? <LoginPage handoff={false} session={null} authError="Sign in to open your slides." nextPath={path}/>
+      : present
+        ? <PresentPage token={session.access_token} sourceType={sourceType} sourceId={sourceId} deckId={deckId}/>
+        : <><Navigation session={session} currentPath={path}/><DeckEditorPage token={session.access_token} sourceType={sourceType} sourceId={sourceId} deckId={deckId}/></>;
+  }
   else if (libraryRoute.isLibrary) {
     page = session ? (
       <>
@@ -711,7 +732,7 @@ export function App({ initialPath }: { initialPath?: string }) {
   else if (path === '/') page = <><Navigation session={session} currentPath={path}/><HomePage session={session}/><SiteFooter/></>;
   else page = <><Navigation session={session} currentPath={path}/><NotFoundPage/><SiteFooter/></>;
 
-  const routeKey = libraryRoute.isLibrary ? '/library' : path;
+  const routeKey = libraryRoute.deck ? path : libraryRoute.isLibrary ? '/library' : path;
   // Not on /login: that tab is only passing through, or handing the session to the extension.
   return <PlansProvider><div className="route-transition" key={routeKey}><Suspense fallback={<AccountLoading/>}>{page}</Suspense></div>{session && path !== '/login' && <TrialWelcome key={session.user.id} session={session}/>}</PlansProvider>;
 }
