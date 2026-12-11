@@ -19,9 +19,15 @@ from app.db.models import CreditLot, Profile, ProviderEvent, Subscription
 from app.db.session import get_system_session
 from app.observability.sentry import capture_exception
 from app.services import analytics
-from app.services.email import lookup_user_contact, send_email, subscription_activated_email, subscription_cancelled_email
+from app.services.email import (
+    credits_purchased_email,
+    lookup_user_contact,
+    send_email,
+    subscription_activated_email,
+    subscription_cancelled_email,
+)
 from app.services.billing.credits import PACKS_BY_ID, PURCHASE_KIND, add_lot, take_back_lot
-from app.services.billing.registry import Catalog, catalog_cache
+from app.services.billing.registry import CREDITS_KEY, Catalog, catalog_cache
 from app.services.billing.subscriptions import apply_event, lock_user
 from app.services.payments.base import CreditPurchase, IgnoredEvent, PaymentProvider, ResolvedEvent, WebhookDelivery
 
@@ -246,6 +252,7 @@ async def apply_delivery(
         analytics_out["plan_id"] = plan_id
         analytics_out["plan_name"] = plan_obj.name if plan_obj is not None else (str(plan_id).title() if plan_id else "Noetix")
         analytics_out["period_end"] = sub.current_period_end if sub is not None else resolved.event.period_end
+        analytics_out["monthly_credits"] = plan_obj.limit(CREDITS_KEY) if plan_obj is not None else None
     return "applied", user_id, None
 
 
@@ -277,6 +284,8 @@ async def apply_credit_purchase(
     if analytics_out is not None:
         analytics_out["event_type"] = "credits_purchased"
         analytics_out["plan_id"] = pack.id
+        analytics_out["credits"] = pack.credits
+        analytics_out["price_usd"] = pack.price_usd
     return ("applied" if added else "ignored"), purchase.user_id, None if added else "Credits already added."
 
 
@@ -290,7 +299,7 @@ async def _notify_subscription_email(
     if not (settings.resend_api_key or "").strip():
         return
     event_type = meta.get("event_type")
-    if event_type not in {"created", "upgraded", "renewed", "cancelled", "expired"}:
+    if event_type not in {"created", "upgraded", "renewed", "cancelled", "expired", "credits_purchased"}:
         return
     try:
         email, display_name = await lookup_user_contact(user_id)
@@ -298,8 +307,17 @@ async def _notify_subscription_email(
             return
         plan_name = str(meta.get("plan_name") or "Noetix")
         period_end = meta.get("period_end") if isinstance(meta.get("period_end"), datetime) else None
-        if event_type in {"created", "upgraded", "renewed"}:
-            msg = subscription_activated_email(display_name, plan_name, provider_name, period_end)
+        monthly = meta.get("monthly_credits")
+        if event_type == "credits_purchased":
+            credits = meta.get("credits")
+            if not isinstance(credits, int):
+                return
+            price = meta.get("price_usd")
+            msg = credits_purchased_email(display_name, credits, price if isinstance(price, (int, float)) else None)
+        elif event_type in {"created", "upgraded", "renewed"}:
+            msg = subscription_activated_email(
+                display_name, plan_name, provider_name, period_end, monthly if isinstance(monthly, int) else None
+            )
         else:
             # An expired subscription has no access left, even if its paid period had days to run.
             msg = subscription_cancelled_email(display_name, plan_name, None if event_type == "expired" else period_end)
@@ -340,6 +358,7 @@ async def process_webhook(provider: PaymentProvider, delivery: WebhookDelivery, 
         raise
     if status == "applied" and user_id is not None and analytics_meta.get("event_type") == "credits_purchased":
         analytics.capture(user_id, "credits_purchased", {"provider": provider.name, "pack_id": analytics_meta.get("plan_id")})
+        await _notify_subscription_email(user_id, provider.name, delivery.id, analytics_meta)
     elif status == "applied" and user_id is not None:
         analytics.capture(
             user_id,

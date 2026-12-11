@@ -19,6 +19,7 @@ from app.db.models import PdfContent, Profile, RevokedAuthSession, Subscription,
 from app.db.session import get_system_session, get_user_session
 from app.services import analytics
 from app.services.billing.carryover import email_hash, remember_usage
+from app.services.billing.registry import catalog_cache
 from app.services.billing.trial import remember_trial
 from app.services.email import send_email, welcome_email
 from app.services.payments.base import PaymentError
@@ -149,6 +150,12 @@ async def _maybe_send_welcome_email(user: AuthenticatedUser) -> None:
                     .returning(Profile.display_name)
                 )
             ).first()
+            catalog = None
+            if claimed is not None:
+                try:
+                    catalog = await catalog_cache.get(db)
+                except Exception:  # the default gift amounts still make a good email
+                    logger.debug("auth.welcome_email_catalog_unavailable", exc_info=True)
         if claimed is None:
             return
         display_name = claimed[0]
@@ -158,7 +165,11 @@ async def _maybe_send_welcome_email(user: AuthenticatedUser) -> None:
                 raw = meta.get("full_name") or meta.get("name")
                 if isinstance(raw, str) and raw.strip():
                     display_name = raw.strip()
-        msg = welcome_email(display_name)
+        msg = (
+            welcome_email(display_name, catalog.welcome_credits, catalog.welcome_credit_days)
+            if catalog is not None
+            else welcome_email(display_name)
+        )
         await send_email(
             to=email.strip(),
             subject=msg.subject,

@@ -1,4 +1,8 @@
-"""HTML and plain-text transactional email templates matching Noetix's paper-and-ink web identity."""
+"""HTML and plain-text transactional emails in the look of the Noetix website (noetixhub.com).
+
+Email clients ignore most CSS, so every style is inline and the layout is tables. The colors,
+type and blue button are the website's own (apps/web-v2/src/styles/app.css, light theme).
+"""
 
 from __future__ import annotations
 
@@ -8,12 +12,37 @@ from html import escape
 
 from app.config.settings import settings
 
+# The website's light theme.
+BG = "#faf8f3"
+SURFACE = "#ffffff"
+SURFACE_2 = "#f5f2eb"
+LINE = "#e9e5dc"
+INK = "#1a1b1e"
+INK_2 = "#3a3a40"
+MUTED = "#6b6b70"
+BLUE = "#1f5ff3"
+BLUE_INK = "#1f4fd6"
+BLUE_SOFT = "#eef3ff"
+BLUE_LINE = "#bfd0fa"
+GREEN_SOFT = "#e6f6ec"
+GREEN_INK = "#17804a"
+RED_SOFT = "#fdecee"
+RED_INK = "#b42335"
+
+FONT = "'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+DISPLAY = "'Bricolage Grotesque','Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+MONO = "'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"
+
 
 @dataclass(frozen=True)
 class EmailMessage:
     subject: str
     html: str
     text: str
+
+
+def _base_url() -> str:
+    return settings.web_app_base_url.rstrip("/")
 
 
 def _greeting(display_name: str | None) -> str:
@@ -24,78 +53,176 @@ def _greeting(display_name: str | None) -> str:
 def _format_date(value: datetime | None) -> str | None:
     if value is None:
         return None
-    return value.strftime("%B %d, %Y")
+    return value.strftime("%B %d, %Y").replace(" 0", " ")
 
 
-def _kicker(label: str) -> str:
+def _plural(n: int, word: str) -> str:
+    return f"{n:,} {word}" + ("" if n == 1 else "s")
+
+
+# ---- building blocks ---------------------------------------------------------------------
+
+
+def _pill(label: str, *, bg: str = BLUE_SOFT, color: str = BLUE_INK, border: str = BLUE_LINE) -> str:
     return (
-        "<div style=\"margin:0 0 12px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;"
-        "font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#1c1c19;\">"
-        "<span style=\"display:inline-block;width:8px;height:8px;border-radius:50%;background:#1f5ff3;"
-        "margin-right:8px;vertical-align:middle;\"></span>"
-        f"<span style=\"vertical-align:middle;\">{escape(label)}</span>"
-        "</div>"
+        f"<span style=\"display:inline-block;background:{bg};color:{color};border:1px solid {border};"
+        f"border-radius:999px;padding:5px 12px;font-family:{FONT};font-size:12px;font-weight:600;line-height:1;\">"
+        f"{label}</span>"
     )
 
 
-def _brand_header() -> str:
+def _headline(text_html: str) -> str:
+    """The site's display headline: heavy, tight, ending in the blue dot."""
     return (
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin-bottom:24px;\">"
-        "<tr>"
-        "<td style=\"font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"
-        "font-size:19px;font-weight:700;letter-spacing:-0.03em;color:#1c1c19;\">"
-        "Noetix<span style=\"color:#1f5ff3;\">.</span>"
-        "</td>"
-        "<td align=\"right\" style=\"font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;color:#96938a;\">"
-        "Understand more. Remember better."
-        "</td>"
-        "</tr>"
-        "</table>"
+        f"<h1 style=\"margin:18px 0 12px;font-family:{DISPLAY};font-size:34px;line-height:1.08;font-weight:800;"
+        f"letter-spacing:-0.035em;color:{INK};\">{text_html}<span style=\"color:{BLUE};\">.</span></h1>"
     )
 
 
-def _wrap_html(
-    *,
-    kicker: str,
-    heading_html: str,
-    body_html: str,
-    cta_label: str,
-    cta_url: str,
-    preheader: str = "",
-) -> str:
-    safe_cta_label = escape(cta_label)
-    safe_cta_url = escape(cta_url, quote=True)
+def _paragraph(text_html: str, *, muted: bool = False, margin: str = "0 0 14px") -> str:
+    return (
+        f"<p style=\"margin:{margin};font-family:{FONT};font-size:15px;line-height:1.65;"
+        f"color:{MUTED if muted else INK_2};\">{text_html}</p>"
+    )
+
+
+def _label(text: str) -> str:
+    return (
+        f"<div style=\"margin:0 0 10px;font-family:{FONT};font-size:11px;font-weight:700;letter-spacing:0.08em;"
+        f"text-transform:uppercase;color:{BLUE};\">{escape(text)}</div>"
+    )
+
+
+def _box(inner: str, *, bg: str = SURFACE_2, border: str = LINE, margin: str = "0 0 16px") -> str:
+    return (
+        f"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
+        f"style=\"margin:{margin};background:{bg};border:1px solid {border};border-radius:14px;\">"
+        f"<tr><td style=\"padding:18px 20px;\">{inner}</td></tr></table>"
+    )
+
+
+def _credit_hero(amount: int, caption_html: str) -> str:
+    """The big balance card: a bolt, the number, and what it is."""
+    return _box(
+        "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\"><tr>"
+        f"<td style=\"vertical-align:middle;padding-right:14px;\">"
+        f"<div style=\"width:44px;height:44px;border-radius:12px;background:{BLUE};color:#ffffff;text-align:center;"
+        f"font-size:22px;line-height:44px;\">&#9889;</div></td>"
+        "<td style=\"vertical-align:middle;\">"
+        f"<div style=\"font-family:{DISPLAY};font-size:30px;line-height:1;font-weight:800;letter-spacing:-0.03em;color:{INK};\">"
+        f"{amount:,} <span style=\"font-family:{FONT};font-size:14px;font-weight:600;letter-spacing:0;color:{MUTED};\">credits</span></div>"
+        f"<div style=\"margin-top:6px;font-family:{FONT};font-size:13px;line-height:1.5;color:{MUTED};\">{caption_html}</div>"
+        "</td></tr></table>",
+        bg=BLUE_SOFT,
+        border=BLUE_LINE,
+    )
+
+
+def _rows(rows: list[tuple[str, str]]) -> str:
+    """Label and value rows, like a receipt. Values are HTML."""
+    cells = []
+    for i, (label, value_html) in enumerate(rows):
+        top = "" if i == 0 else f"border-top:1px solid {LINE};"
+        cells.append(
+            "<tr>"
+            f"<td style=\"padding:10px 0;{top}font-family:{FONT};font-size:13px;color:{MUTED};\">{escape(label)}</td>"
+            f"<td align=\"right\" style=\"padding:10px 0;{top}font-family:{FONT};font-size:13px;font-weight:600;color:{INK};\">{value_html}</td>"
+            "</tr>"
+        )
+    return f"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">{''.join(cells)}</table>"
+
+
+def _status(label: str, *, ok: bool = True) -> str:
+    bg, color = (GREEN_SOFT, GREEN_INK) if ok else (RED_SOFT, RED_INK)
+    return (
+        f"<span style=\"display:inline-block;background:{bg};color:{color};border-radius:999px;padding:3px 10px;"
+        f"font-family:{FONT};font-size:12px;font-weight:700;\">{escape(label)}</span>"
+    )
+
+
+def _tools(items: list[tuple[str, str, str, str]]) -> str:
+    """What you can do: a coloured mark, a name, one line, and what it costs."""
+    rows = []
+    for i, (mark, name, line, cost) in enumerate(items):
+        top = "" if i == 0 else f"border-top:1px solid {LINE};"
+        rows.append(
+            "<tr>"
+            f"<td width=\"40\" style=\"padding:12px 0;{top}vertical-align:top;\">"
+            f"<div style=\"width:30px;height:30px;border-radius:9px;background:{BLUE_SOFT};color:{BLUE};text-align:center;"
+            f"font-size:15px;line-height:30px;\">{mark}</div></td>"
+            f"<td style=\"padding:12px 10px 12px 0;{top}vertical-align:top;\">"
+            f"<div style=\"font-family:{FONT};font-size:14px;font-weight:700;color:{INK};\">{escape(name)}</div>"
+            f"<div style=\"margin-top:2px;font-family:{FONT};font-size:13px;line-height:1.5;color:{MUTED};\">{escape(line)}</div></td>"
+            f"<td align=\"right\" style=\"padding:12px 0;{top}vertical-align:top;white-space:nowrap;\">"
+            f"<span style=\"display:inline-block;background:{SURFACE_2};border:1px solid {LINE};border-radius:999px;padding:3px 9px;"
+            f"font-family:{MONO};font-size:11px;font-weight:600;color:{INK_2};\">{escape(cost)}</span></td>"
+            "</tr>"
+        )
+    return f"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">{''.join(rows)}</table>"
+
+
+def _checks(lines: list[str]) -> str:
+    out = []
+    for line in lines:
+        out.append(
+            "<tr>"
+            f"<td width=\"26\" style=\"padding:5px 0;vertical-align:top;font-family:{FONT};font-size:14px;font-weight:700;color:{BLUE};\">&#10003;</td>"
+            f"<td style=\"padding:5px 0;font-family:{FONT};font-size:14px;line-height:1.5;color:{INK_2};\">{escape(line)}</td>"
+            "</tr>"
+        )
+    return f"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">{''.join(out)}</table>"
+
+
+def _button(label: str, url: str) -> str:
+    return (
+        "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:26px 0 0;\">"
+        f"<tr><td style=\"border-radius:12px;background:{BLUE};\">"
+        f"<a href=\"{escape(url, quote=True)}\" style=\"display:inline-block;padding:14px 24px;font-family:{FONT};"
+        f"font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;\">{escape(label)} &rarr;</a>"
+        "</td></tr></table>"
+    )
+
+
+def _link(label: str, url: str) -> str:
+    return (
+        f"<a href=\"{escape(url, quote=True)}\" style=\"color:{BLUE};font-weight:600;text-decoration:none;\">"
+        f"{escape(label)}</a>"
+    )
+
+
+def _wrap_html(*, title: str, preheader: str, body_html: str) -> str:
+    base = _base_url()
     preheader_html = (
         f"<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;\">{escape(preheader)}</div>"
-        if preheader
-        else ""
     )
     return (
         "<!doctype html>"
-        "<html lang=\"en\"><body style=\"margin:0;padding:0;background:#fcf9f4;"
-        "font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1c1c19;\">"
+        "<html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        "<meta name=\"color-scheme\" content=\"light\"><meta name=\"supported-color-schemes\" content=\"light\">"
+        f"<title>{escape(title)}</title>"
+        "<link href=\"https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=Inter:wght@400;600;700"
+        "&family=JetBrains+Mono:wght@600&display=swap\" rel=\"stylesheet\">"
+        "</head>"
+        f"<body style=\"margin:0;padding:0;background:{BG};\">"
         f"{preheader_html}"
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#fcf9f4;padding:32px 16px;\">"
+        f"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:{BG};padding:36px 14px;\">"
         "<tr><td align=\"center\">"
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
-        "style=\"max-width:600px;background:#fffdf9;border:1px solid #e6e0d5;border-radius:14px;overflow:hidden;\">"
-        "<tr><td style=\"padding:32px 32px 28px;\">"
-        f"{_brand_header()}"
-        f"{_kicker(kicker)}"
-        f"<h1 style=\"margin:0 0 14px;font-size:24px;line-height:1.25;letter-spacing:-0.02em;font-weight:700;color:#1c1c19;\">{heading_html}</h1>"
-        f"<div style=\"font-size:15px;line-height:1.65;color:#3d3c36;\">{body_html}</div>"
-        "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:28px 0 0;\">"
-        "<tr><td style=\"border-radius:10px;background:#1c1c19;\">"
-        f"<a href=\"{safe_cta_url}\" style=\"display:inline-block;padding:13px 22px;font-size:14px;font-weight:600;"
-        f"color:#fffdf9;text-decoration:none;letter-spacing:-0.01em;\">{safe_cta_label} &rarr;</a>"
-        "</td></tr></table>"
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:580px;\">"
+        # Wordmark above the card, as in the site's header.
+        "<tr><td style=\"padding:0 6px 16px;\">"
+        f"<a href=\"{escape(base, quote=True)}\" style=\"text-decoration:none;font-family:{DISPLAY};font-size:22px;font-weight:800;"
+        f"letter-spacing:-0.03em;color:{INK};\">Noetix<span style=\"color:{BLUE};\">.</span></a>"
         "</td></tr>"
-        "<tr><td style=\"padding:18px 32px;background:#f6f1e6;border-top:1px solid #e6e0d5;\">"
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr>"
-        "<td style=\"font-size:12px;color:#6c6a62;\">Noetix &middot; Understand more. Remember better.</td>"
-        f"<td align=\"right\" style=\"font-size:12px;\"><a href=\"{escape(settings.web_app_base_url.rstrip('/'), quote=True)}\" "
-        "style=\"color:#1f5ff3;text-decoration:none;font-weight:500;\">noetixhub.com</a></td>"
-        "</tr></table>"
+        # The card.
+        f"<tr><td style=\"background:{SURFACE};border:1px solid {LINE};border-radius:20px;padding:34px 32px 32px;\">"
+        f"{body_html}"
+        "</td></tr>"
+        # Footer.
+        f"<tr><td style=\"padding:20px 6px 0;font-family:{FONT};font-size:12px;line-height:1.6;color:{MUTED};\">"
+        "Study with anything: YouTube videos, PDFs and web pages.<br>"
+        f"{_link('noetixhub.com', base)} &middot; {_link('Pricing', base + '/pricing')} &middot; "
+        f"{_link('Your account', base + '/account/preferences')}"
         "</td></tr>"
         "</table>"
         "</td></tr></table>"
@@ -103,148 +230,83 @@ def _wrap_html(
     )
 
 
-def welcome_email(display_name: str | None) -> EmailMessage:
-    base = settings.web_app_base_url.rstrip("/")
-    library_url = f"{base}/library"
+# ---- the emails --------------------------------------------------------------------------
+
+
+def welcome_email(
+    display_name: str | None,
+    welcome_credits: int = 100,
+    welcome_days: int = 30,
+) -> EmailMessage:
+    base = _base_url()
+    start_url = f"{base}/youtube"
     greeting = _greeting(display_name)
-    subject = "Welcome to Noetix — Your knowledge, all in one place"
-    text = (
-        f"{greeting}\n\n"
-        "Welcome to Noetix! Turn every YouTube video, webpage, and PDF into knowledge you actually keep:\n\n"
-        "1. Summary — Structured takeaways in seconds (Quick, Detailed, or Timestamped).\n"
-        "2. YouTube Transcript — Full searchable transcript with clickable timestamps to jump to any moment.\n"
-        "3. Highlights — Colour-coded passages saved straight from the page or PDF.\n"
-        "4. Notes — Your own ideas and timestamped notes linked back to the source.\n"
-        "5. Chat with Citations — Ask anything about any video, webpage, or PDF and jump straight to the exact moment or page.\n"
-        "6. Library — Everything you capture stays organized and searchable in your Library, ready to revisit or export to Notion, Obsidian, or Markdown.\n\n"
-        f"Check your Library: {library_url}\n\n"
-        "— The Noetix Team"
-    )
+    subject = f"Welcome to Noetix: {welcome_credits:,} free credits are yours" if welcome_credits > 0 else "Welcome to Noetix"
+
+    tools = [
+        ("&#9776;", "Summaries", "Clear takeaways with timestamps or page numbers you can click.", "1 credit"),
+        ("&#128172;", "Ask anything", "Chat with a video, PDF or page. Every answer cites its source.", "1 credit"),
+        ("&#10067;", "Quizzes", "Check what you really understood, with explanations.", "2 credits"),
+        ("&#127924;", "Flashcards", "Spaced review that tells you what is due today.", "2 credits"),
+        ("&#9707;", "Slides", "A full deck from what you studied. Present it or download a PPTX.", "3 credits"),
+        ("&#9998;", "Notes & highlights", "Mark what matters and export it to Notion, Obsidian or Markdown.", "Free"),
+    ]
+
+    gift_html = ""
+    gift_text = ""
+    if welcome_credits > 0:
+        gift_html = _credit_hero(
+            welcome_credits,
+            f"A welcome gift, free for {_plural(welcome_days, 'day')}. No card needed.",
+        )
+        gift_text = f"Your welcome gift: {welcome_credits:,} free credits, valid for {_plural(welcome_days, 'day')}. No card needed.\n\n"
 
     body_html = (
-        f"<p style=\"margin:0 0 12px;\">{escape(greeting)}</p>"
-        "<p style=\"margin:0 0 22px;color:#6c6a62;\">"
-        "You&rsquo;re all set. Next time you watch a YouTube video, read an article, or open a PDF, "
-        "Noetix turns it into structured knowledge you can actually revisit."
-        "</p>"
-        # Feature 1: Summary preview card
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
-        "style=\"background:#f6f1e6;border:1px solid #e6e0d5;border-radius:12px;margin-bottom:12px;\">"
-        "<tr><td style=\"padding:16px 18px;\">"
-        "<div style=\"font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;font-weight:600;"
-        "letter-spacing:0.06em;text-transform:uppercase;color:#1f5ff3;margin-bottom:6px;\">01 &middot; SUMMARY</div>"
-        "<div style=\"font-size:15px;font-weight:700;color:#1c1c19;margin-bottom:6px;\">Clear takeaways in seconds</div>"
-        "<div style=\"font-size:13px;line-height:1.55;color:#6c6a62;margin-bottom:10px;\">"
-        "Get Quick, Detailed, or Timestamped summaries for YouTube videos, web articles, and PDFs."
-        "</div>"
-        "<div style=\"background:#fffdf9;border:1px solid #e6e0d5;border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.5;color:#1c1c19;\">"
-        "<span style=\"display:inline-block;background:#f1ece1;color:#1f5ff3;font-family:'JetBrains Mono',ui-monospace,monospace;"
-        "font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;margin-right:6px;\">04:12</span>"
-        "<strong>Key insight:</strong> Active recall paired with your own highlights triples long-term retention."
-        "</div>"
-        "</td></tr></table>"
-        # Feature 2: YouTube Transcript preview card
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
-        "style=\"background:#f6f1e6;border:1px solid #e6e0d5;border-radius:12px;margin-bottom:12px;\">"
-        "<tr><td style=\"padding:16px 18px;\">"
-        "<div style=\"font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;font-weight:600;"
-        "letter-spacing:0.06em;text-transform:uppercase;color:#1f5ff3;margin-bottom:6px;\">02 &middot; YOUTUBE TRANSCRIPT</div>"
-        "<div style=\"font-size:15px;font-weight:700;color:#1c1c19;margin-bottom:6px;\">Searchable transcripts with clickable timestamps</div>"
-        "<div style=\"font-size:13px;line-height:1.55;color:#6c6a62;margin-bottom:10px;\">"
-        "Read along with any YouTube video, search for exact phrases, and click any timestamp to jump right to that second."
-        "</div>"
-        "<div style=\"background:#fffdf9;border:1px solid #e6e0d5;border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.65;color:#1c1c19;\">"
-        "<div><span style=\"display:inline-block;background:#f1ece1;color:#1f5ff3;font-family:'JetBrains Mono',ui-monospace,monospace;"
-        "font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;margin-right:6px;\">02:18</span>"
-        "Here&rsquo;s why taking notes in context beats passively rewatching lectures&hellip;</div>"
-        "<div style=\"margin-top:4px;\"><span style=\"display:inline-block;background:#f1ece1;color:#1f5ff3;font-family:'JetBrains Mono',ui-monospace,monospace;"
-        "font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;margin-right:6px;\">04:12</span>"
-        "Once you link each highlight back to the source, reviewing takes minutes.</div>"
-        "</div>"
-        "</td></tr></table>"
-        # Feature 3: Highlights preview card
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
-        "style=\"background:#f6f1e6;border:1px solid #e6e0d5;border-radius:12px;margin-bottom:12px;\">"
-        "<tr><td style=\"padding:16px 18px;\">"
-        "<div style=\"font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;font-weight:600;"
-        "letter-spacing:0.06em;text-transform:uppercase;color:#1f5ff3;margin-bottom:6px;\">03 &middot; HIGHLIGHTS</div>"
-        "<div style=\"font-size:15px;font-weight:700;color:#1c1c19;margin-bottom:6px;\">Mark the words that matter</div>"
-        "<div style=\"font-size:13px;line-height:1.55;color:#6c6a62;margin-bottom:10px;\">"
-        "Highlight any passage on webpages or PDFs in colour — your highlights repaint automatically whenever you return."
-        "</div>"
-        "<div style=\"background:#fffdf9;border:1px solid #e6e0d5;border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.6;color:#1c1c19;\">"
-        "&ldquo;<span style=\"background:#ffe27a;padding:1px 4px;border-radius:3px;\">Capture ideas in context</span> "
-        "so you never lose <span style=\"background:#bcd6ff;padding:1px 4px;border-radius:3px;\">where a quote came from</span>.&rdquo;"
-        "</div>"
-        "</td></tr></table>"
-        # Feature 4: Notes preview card
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
-        "style=\"background:#f6f1e6;border:1px solid #e6e0d5;border-radius:12px;margin-bottom:12px;\">"
-        "<tr><td style=\"padding:16px 18px;\">"
-        "<div style=\"font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;font-weight:600;"
-        "letter-spacing:0.06em;text-transform:uppercase;color:#1f5ff3;margin-bottom:6px;\">04 &middot; NOTES</div>"
-        "<div style=\"font-size:15px;font-weight:700;color:#1c1c19;margin-bottom:6px;\">Write notes tied to the source</div>"
-        "<div style=\"font-size:13px;line-height:1.55;color:#6c6a62;margin-bottom:10px;\">"
-        "Jot down thoughts alongside any video, article, or PDF — and export everything cleanly to Notion, Obsidian, or Markdown."
-        "</div>"
-        "<div style=\"background:#fffdf9;border-left:3px solid #b5ebcb;border-top:1px solid #e6e0d5;border-right:1px solid #e6e0d5;border-bottom:1px solid #e6e0d5;"
-        "border-radius:0 8px 8px 0;padding:10px 12px;font-size:12px;line-height:1.5;color:#1c1c19;\">"
-        "<strong>My note:</strong> Revisit this framework before next week&rsquo;s sprint review."
-        "</div>"
-        "</td></tr></table>"
-        # Feature 5: Chat with citations preview card
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
-        "style=\"background:#f6f1e6;border:1px solid #e6e0d5;border-radius:12px;margin-bottom:16px;\">"
-        "<tr><td style=\"padding:16px 18px;\">"
-        "<div style=\"font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;font-weight:600;"
-        "letter-spacing:0.06em;text-transform:uppercase;color:#1f5ff3;margin-bottom:6px;\">05 &middot; CHAT WITH CITATIONS</div>"
-        "<div style=\"font-size:15px;font-weight:700;color:#1c1c19;margin-bottom:6px;\">Ask anything about what you&rsquo;re studying</div>"
-        "<div style=\"font-size:13px;line-height:1.55;color:#6c6a62;margin-bottom:10px;\">"
-        "Chat directly with any YouTube video, webpage, or PDF — answers cite the exact timestamp or page so you can verify in one click."
-        "</div>"
-        "<div style=\"background:#fffdf9;border:1px solid #e6e0d5;border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.6;color:#1c1c19;\">"
-        "<div style=\"color:#6c6a62;margin-bottom:4px;\"><strong>You:</strong> What&rsquo;s the main takeaway from section 2?</div>"
-        "<div><strong>Noetix:</strong> Spaced review works best when paired with your own highlights "
-        "<span style=\"display:inline-block;background:#bcd6ff;color:#1c1c19;font-family:'JetBrains Mono',ui-monospace,monospace;"
-        "font-size:10px;font-weight:600;padding:1px 5px;border-radius:4px;\">04:12</span> "
-        "<span style=\"display:inline-block;background:#f1ece1;color:#1c1c19;font-family:'JetBrains Mono',ui-monospace,monospace;"
-        "font-size:10px;font-weight:600;padding:1px 5px;border-radius:4px;\">p. 14</span></div>"
-        "</div>"
-        "</td></tr></table>"
-        # Library callout box
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
-        "style=\"background:#fffdf9;border:1.5px solid #1c1c19;border-radius:12px;\">"
-        "<tr><td style=\"padding:18px 20px;\">"
-        "<div style=\"font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;font-weight:600;"
-        "letter-spacing:0.06em;text-transform:uppercase;color:#1f5ff3;margin-bottom:6px;\">ALL SAVED IN YOUR LIBRARY</div>"
-        "<div style=\"font-size:15px;font-weight:700;color:#1c1c19;margin-bottom:6px;\">Everything you capture stays in one place.</div>"
-        "<div style=\"font-size:13px;line-height:1.55;color:#6c6a62;margin-bottom:12px;\">"
-        "Every summary, highlight, note, and chat lives in your personal Noetix Library — synced across the browser extension and web app."
-        "</div>"
-        "<div style=\"font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;color:#1c1c19;\">"
-        "<span style=\"display:inline-block;background:#ffe27a;padding:3px 8px;border-radius:6px;margin:0 6px 6px 0;font-weight:600;\">YouTube</span>"
-        "<span style=\"display:inline-block;background:#bcd6ff;padding:3px 8px;border-radius:6px;margin:0 6px 6px 0;font-weight:600;\">Web Pages</span>"
-        "<span style=\"display:inline-block;background:#b5ebcb;padding:3px 8px;border-radius:6px;margin:0 6px 6px 0;font-weight:600;\">PDFs</span>"
-        "<span style=\"display:inline-block;background:#ffc9d9;padding:3px 8px;border-radius:6px;margin:0 0 6px 0;font-weight:600;\">Notion &amp; Obsidian</span>"
-        "</div>"
-        "</td></tr></table>"
+        _pill("Welcome to Noetix")
+        + _headline("Study with <span style=\"color:" + BLUE + ";\">anything</span>")
+        + _paragraph(escape(greeting), margin="0 0 8px")
+        + _paragraph(
+            "Your account is ready. Paste a YouTube link, open a PDF or a web page, and Noetix turns it into "
+            "summaries, quizzes, flashcards and slides, in any of 10 languages.",
+            muted=True,
+            margin="0 0 22px",
+        )
+        + gift_html
+        + _label("What your credits do")
+        + _tools(tools)
+        + _paragraph(
+            "You always see the price on the button before you click. Everything you make is saved in your Library.",
+            muted=True,
+            margin="16px 0 0",
+        )
+        + _button("Start studying", start_url)
     )
-    heading_html = (
-        "Everything you read &amp; watch, "
-        "<span style=\"background:#ffe27a;padding:0 6px;border-radius:5px;\">kept in one place.</span>"
+
+    text = (
+        f"{greeting}\n\n"
+        "Welcome to Noetix. Your account is ready.\n\n"
+        "Paste a YouTube link, open a PDF or a web page, and Noetix turns it into summaries, quizzes, "
+        "flashcards and slides, in any of 10 languages.\n\n"
+        f"{gift_text}"
+        "What your credits do:\n"
+        + "".join(f"- {name} ({cost}): {line}\n" for _, name, line, cost in tools)
+        + "\nYou always see the price on the button before you click. Everything you make is saved in your Library.\n\n"
+        f"Start studying: {start_url}\n\n"
+        "The Noetix team"
     )
     return EmailMessage(
         subject=subject,
         html=_wrap_html(
-            kicker="WELCOME TO NOETIX",
-            heading_html=heading_html,
+            title=subject,
+            preheader="Summaries, quizzes, flashcards and slides from any video, PDF or web page.",
             body_html=body_html,
-            cta_label="Check your Library",
-            cta_url=library_url,
-            preheader="Summaries, highlights, and notes — all saved and searchable in your Noetix Library.",
         ),
         text=text,
     )
+
+
+def _provider_label(provider: str) -> str:
+    return {"whop": "Whop", "paymob": "Paymob"}.get(provider, provider.title())
 
 
 def subscription_activated_email(
@@ -252,94 +314,129 @@ def subscription_activated_email(
     plan_name: str,
     provider: str,
     period_end: datetime | None,
+    monthly_credits: int | None = None,
 ) -> EmailMessage:
-    base = settings.web_app_base_url.rstrip("/")
+    base = _base_url()
     billing_url = f"{base}/account/billing"
     greeting = _greeting(display_name)
     end_str = _format_date(period_end)
-    provider_label = "Paymob" if provider == "paymob" else "Whop" if provider == "whop" else provider.title()
-    billing_mode = "30-day pass (no auto-renewal)" if provider == "paymob" else "Recurring subscription"
-    subject = f"Your Noetix {plan_name} plan is active"
-    period_line = f"Active through {end_str}." if end_str else "Your upgraded allowances are ready right away."
-    text = (
-        f"{greeting}\n\n"
-        f"Thank you for upgrading! Your Noetix {plan_name} plan is now active.\n\n"
-        f"Plan: Noetix {plan_name}\n"
-        f"Status: Active\n"
-        f"Payment method: {provider_label} ({billing_mode})\n"
-        f"{period_line}\n\n"
-        "What's unlocked:\n"
-        "- Higher summary, transcript, and chat allowances\n"
-        "- Advanced & Deep AI models\n"
-        "- Long PDF reading & Q&A (up to 2,000 pages)\n"
-        "- Notion, Obsidian, Markdown & TXT exports\n\n"
-        f"View billing & usage: {billing_url}\n\n"
-        "— The Noetix Team"
-    )
-    period_row = (
-        "<tr>"
-        "<td style=\"padding:8px 0;font-size:13px;color:#6c6a62;border-top:1px solid #e6e0d5;\">Active through</td>"
-        f"<td align=\"right\" style=\"padding:8px 0;font-size:13px;font-weight:600;color:#1c1c19;border-top:1px solid #e6e0d5;\">{escape(end_str)}</td>"
-        "</tr>"
-        if end_str
+    provider_label = _provider_label(provider)
+    subject = f"You're on Noetix {plan_name}"
+
+    rows: list[tuple[str, str]] = [
+        ("Plan", f"Noetix {escape(plan_name)}"),
+        ("Status", _status("Active")),
+    ]
+    if monthly_credits:
+        rows.append(("Credits each month", f"{monthly_credits:,}"))
+    if end_str:
+        rows.append(("Renews on", escape(end_str)))
+    rows.append(("Billed by", f"{escape(provider_label)} &middot; monthly"))
+
+    perks = [
+        f"{monthly_credits:,} credits every month, refilled on your renewal date" if monthly_credits else "A fresh credit balance every month",
+        "Summaries, chat, quizzes, flashcards and slides on every source",
+        "Long PDFs up to 2,000 pages, saved to every device",
+        "Stronger AI models to pick from",
+        "Cancel any time. You keep your plan until the end of the month you paid for.",
+    ]
+
+    hero = (
+        _credit_hero(monthly_credits, "Your new monthly balance is ready to use now.")
+        if monthly_credits
         else ""
     )
     body_html = (
-        f"<p style=\"margin:0 0 12px;\">{escape(greeting)}</p>"
-        f"<p style=\"margin:0 0 20px;color:#6c6a62;\">Thank you for upgrading. Your <strong>Noetix {escape(plan_name)}</strong> "
-        "plan is live and your allowances have been updated immediately.</p>"
-        # Receipt / Plan Summary Card
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
-        "style=\"background:#f6f1e6;border:1px solid #e6e0d5;border-radius:12px;margin-bottom:16px;\">"
-        "<tr><td style=\"padding:18px 20px;\">"
-        "<div style=\"font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;font-weight:600;"
-        "letter-spacing:0.06em;text-transform:uppercase;color:#1f5ff3;margin-bottom:10px;\">PLAN RECEIPT</div>"
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">"
-        "<tr>"
-        "<td style=\"padding:6px 0;font-size:13px;color:#6c6a62;\">Plan</td>"
-        f"<td align=\"right\" style=\"padding:6px 0;font-size:13px;font-weight:700;color:#1c1c19;\">Noetix {escape(plan_name)}</td>"
-        "</tr>"
-        "<tr>"
-        "<td style=\"padding:8px 0;font-size:13px;color:#6c6a62;border-top:1px solid #e6e0d5;\">Status</td>"
-        "<td align=\"right\" style=\"padding:8px 0;border-top:1px solid #e6e0d5;\">"
-        "<span style=\"display:inline-block;background:#b5ebcb;color:#1c1c19;font-family:'JetBrains Mono',ui-monospace,monospace;"
-        "font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;\">Active</span>"
-        "</td>"
-        "</tr>"
-        "<tr>"
-        "<td style=\"padding:8px 0;font-size:13px;color:#6c6a62;border-top:1px solid #e6e0d5;\">Billed via</td>"
-        f"<td align=\"right\" style=\"padding:8px 0;font-size:13px;font-weight:600;color:#1c1c19;border-top:1px solid #e6e0d5;\">{escape(provider_label)} &middot; {escape(billing_mode)}</td>"
-        "</tr>"
-        f"{period_row}"
-        "</table>"
-        "</td></tr></table>"
-        # Unlocked features box
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
-        "style=\"background:#fffdf9;border:1.5px solid #1c1c19;border-radius:12px;\">"
-        "<tr><td style=\"padding:16px 20px;\">"
-        "<div style=\"font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;font-weight:600;"
-        "letter-spacing:0.06em;text-transform:uppercase;color:#1f5ff3;margin-bottom:8px;\">WHAT&rsquo;S UNLOCKED</div>"
-        "<div style=\"font-size:13px;line-height:1.75;color:#1c1c19;\">"
-        "&#10003;&nbsp; Higher summary, YouTube transcript, and chat allowances<br/>"
-        "&#10003;&nbsp; Access to Advanced &amp; Deep AI models<br/>"
-        "&#10003;&nbsp; Deep PDF reading &amp; Q&amp;A (up to 2,000 pages)<br/>"
-        "&#10003;&nbsp; Expanded Notion &amp; Obsidian exports"
-        "</div>"
-        "</td></tr></table>"
+        _pill("&#10003; Payment confirmed", bg=GREEN_SOFT, color=GREEN_INK, border="#bfe6cd")
+        + _headline(f"You're on <span style=\"color:{BLUE};\">{escape(plan_name)}</span>")
+        + _paragraph(escape(greeting), margin="0 0 8px")
+        + _paragraph(
+            f"Thank you for upgrading. Your <b style=\"color:{INK};\">Noetix {escape(plan_name)}</b> plan is active right now.",
+            muted=True,
+            margin="0 0 22px",
+        )
+        + hero
+        + _box(_label("Your receipt") + _rows(rows))
+        + _label("What you get")
+        + _checks(perks)
+        + _button("Start studying", f"{base}/youtube")
+        + _paragraph(
+            f"See your balance, history and invoices any time in {_link('Billing', billing_url)}.",
+            muted=True,
+            margin="18px 0 0",
+        )
     )
-    heading_html = (
-        f"Your <span style=\"background:#ffe27a;padding:0 6px;border-radius:5px;\">{escape(plan_name)} plan</span> is active."
+
+    text = (
+        f"{greeting}\n\n"
+        f"Thank you for upgrading. Your Noetix {plan_name} plan is active right now.\n\n"
+        f"Plan: Noetix {plan_name}\n"
+        "Status: Active\n"
+        + (f"Credits each month: {monthly_credits:,}\n" if monthly_credits else "")
+        + (f"Renews on: {end_str}\n" if end_str else "")
+        + f"Billed by: {provider_label}, monthly\n\n"
+        "What you get:\n"
+        + "".join(f"- {p}\n" for p in perks)
+        + f"\nStart studying: {base}/youtube\n"
+        f"Billing: {billing_url}\n\n"
+        "The Noetix team"
     )
     return EmailMessage(
         subject=subject,
         html=_wrap_html(
-            kicker="PAYMENT CONFIRMED",
-            heading_html=heading_html,
+            title=subject,
+            preheader=f"Your Noetix {plan_name} plan is active and your credits are ready.",
             body_html=body_html,
-            cta_label="View billing & usage",
-            cta_url=billing_url,
-            preheader=f"Your Noetix {plan_name} plan is active and ready to use.",
         ),
+        text=text,
+    )
+
+
+def credits_purchased_email(
+    display_name: str | None,
+    credits: int,
+    price_usd: int | float | None = None,
+) -> EmailMessage:
+    base = _base_url()
+    billing_url = f"{base}/account/billing"
+    greeting = _greeting(display_name)
+    subject = f"{credits:,} credits added to your Noetix balance"
+
+    rows: list[tuple[str, str]] = [("Credits added", f"{credits:,}")]
+    if price_usd is not None:
+        rows.append(("Paid", f"${price_usd:,.2f}".replace(".00", "")))
+    rows.append(("Expires", "Never"))
+
+    body_html = (
+        _pill("&#10003; Payment confirmed", bg=GREEN_SOFT, color=GREEN_INK, border="#bfe6cd")
+        + _headline("Credits added")
+        + _paragraph(escape(greeting), margin="0 0 8px")
+        + _paragraph(
+            "Thank you for your purchase. The credits are in your balance and ready to use.",
+            muted=True,
+            margin="0 0 22px",
+        )
+        + _credit_hero(credits, "Bought credits never expire. Your plan's monthly credits are used first.")
+        + _box(_label("Your receipt") + _rows(rows))
+        + _button("Start studying", f"{base}/youtube")
+        + _paragraph(
+            f"Your balance and every purchase are in {_link('Billing', billing_url)}.",
+            muted=True,
+            margin="18px 0 0",
+        )
+    )
+    text = (
+        f"{greeting}\n\n"
+        f"Thank you for your purchase. {credits:,} credits are in your Noetix balance and ready to use.\n"
+        + (f"Paid: ${price_usd:,.2f}\n".replace(".00", "") if price_usd is not None else "")
+        + "Bought credits never expire. Your plan's monthly credits are used first.\n\n"
+        f"Start studying: {base}/youtube\n"
+        f"Billing: {billing_url}\n\n"
+        "The Noetix team"
+    )
+    return EmailMessage(
+        subject=subject,
+        html=_wrap_html(title=subject, preheader=f"{credits:,} credits are ready to use. They never expire.", body_html=body_html),
         text=text,
     )
 
@@ -349,64 +446,50 @@ def subscription_cancelled_email(
     plan_name: str,
     access_until: datetime | None,
 ) -> EmailMessage:
-    base = settings.web_app_base_url.rstrip("/")
+    base = _base_url()
     billing_url = f"{base}/account/billing"
     greeting = _greeting(display_name)
     until_str = _format_date(access_until)
-    subject = f"Your Noetix {plan_name} subscription update"
+    subject = f"Your Noetix {plan_name} plan is cancelled"
     access_line = (
-        f"You will keep full access to your {plan_name} plan until {until_str}, after which your account will switch to the Free plan."
+        f"You keep everything in {plan_name} until {until_str}. After that your account moves to the Free plan."
         if until_str
-        else "Your account has switched to the Free plan. All of your saved notes, highlights, and library items remain safe."
+        else "Your account is now on the Free plan."
+    )
+
+    rows: list[tuple[str, str]] = [
+        ("Plan", f"Noetix {escape(plan_name)}"),
+        ("Status", _status("Cancelled", ok=False)),
+    ]
+    if until_str:
+        rows.append(("Access until", escape(until_str)))
+
+    body_html = (
+        _pill("Plan update", bg=SURFACE_2, color=INK_2, border=LINE)
+        + _headline("Your plan is cancelled")
+        + _paragraph(escape(greeting), margin="0 0 8px")
+        + _paragraph(escape(access_line), muted=True, margin="0 0 22px")
+        + _box(_rows(rows))
+        + _paragraph(
+            "Your Library stays safe: every summary, note, quiz, flashcard set and deck is still there. "
+            "Credits you bought never expire, and the Free plan refills a few credits each month.",
+            muted=True,
+        )
+        + _button("Choose a plan", f"{base}/pricing")
+        + _paragraph(f"Changed your mind? Manage everything in {_link('Billing', billing_url)}.", muted=True, margin="18px 0 0")
     )
     text = (
         f"{greeting}\n\n"
-        f"Your Noetix {plan_name} subscription has been cancelled.\n"
+        f"Your Noetix {plan_name} plan is cancelled.\n"
         f"{access_line}\n\n"
-        f"You can renew or switch plans any time at: {billing_url}\n\n"
-        "— The Noetix Team"
-    )
-    until_row = (
-        "<tr>"
-        "<td style=\"padding:8px 0;font-size:13px;color:#6c6a62;border-top:1px solid #e6e0d5;\">Access until</td>"
-        f"<td align=\"right\" style=\"padding:8px 0;font-size:13px;font-weight:600;color:#1c1c19;border-top:1px solid #e6e0d5;\">{escape(until_str)}</td>"
-        "</tr>"
-        if until_str
-        else ""
-    )
-    body_html = (
-        f"<p style=\"margin:0 0 12px;\">{escape(greeting)}</p>"
-        f"<p style=\"margin:0 0 18px;color:#6c6a62;\">Your <strong>Noetix {escape(plan_name)}</strong> subscription has been cancelled.</p>"
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
-        "style=\"background:#f6f1e6;border:1px solid #e6e0d5;border-radius:12px;margin-bottom:14px;\">"
-        "<tr><td style=\"padding:16px 20px;\">"
-        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">"
-        "<tr>"
-        "<td style=\"padding:4px 0;font-size:13px;color:#6c6a62;\">Plan</td>"
-        f"<td align=\"right\" style=\"padding:4px 0;font-size:13px;font-weight:700;color:#1c1c19;\">Noetix {escape(plan_name)}</td>"
-        "</tr>"
-        "<tr>"
-        "<td style=\"padding:8px 0;font-size:13px;color:#6c6a62;border-top:1px solid #e6e0d5;\">Status</td>"
-        "<td align=\"right\" style=\"padding:8px 0;border-top:1px solid #e6e0d5;\">"
-        "<span style=\"display:inline-block;background:#ffc9d9;color:#1c1c19;font-family:'JetBrains Mono',ui-monospace,monospace;"
-        "font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;\">Cancelled</span>"
-        "</td>"
-        "</tr>"
-        f"{until_row}"
-        "</table>"
-        "</td></tr></table>"
-        f"<p style=\"margin:0;font-size:13px;line-height:1.6;color:#6c6a62;\">{escape(access_line)} "
-        "All of your saved summaries, highlights, and notes stay safe in your Library.</p>"
+        "Your Library stays safe: every summary, note, quiz, flashcard set and deck is still there. "
+        "Credits you bought never expire, and the Free plan refills a few credits each month.\n\n"
+        f"Choose a plan: {base}/pricing\n"
+        f"Billing: {billing_url}\n\n"
+        "The Noetix team"
     )
     return EmailMessage(
         subject=subject,
-        html=_wrap_html(
-            kicker="SUBSCRIPTION UPDATE",
-            heading_html="Subscription cancelled",
-            body_html=body_html,
-            cta_label="Manage billing",
-            cta_url=billing_url,
-            preheader=f"Update on your Noetix {plan_name} subscription.",
-        ),
+        html=_wrap_html(title=subject, preheader=f"Update on your Noetix {plan_name} plan.", body_html=body_html),
         text=text,
     )

@@ -12,6 +12,7 @@ from app.services.email import (
     lookup_user_contact,
     send_email,
     subscription_activated_email,
+    credits_purchased_email,
     subscription_cancelled_email,
     welcome_email,
 )
@@ -114,11 +115,22 @@ def test_templates_escape_html_and_include_expected_content():
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in msg.html
     assert "<script>" not in msg.html
     assert "Welcome to Noetix" in msg.subject
+    assert "100 free credits" in msg.subject
+    assert "Quizzes" in msg.html and "Slides" in msg.html
 
-    activated = subscription_activated_email("Omar", "Pro", "paymob", datetime(2026, 12, 29, tzinfo=timezone.utc))
+    gifted = welcome_email("Omar", 250, 14)
+    assert "250" in gifted.subject and "14 days" in gifted.text
+    assert "free credits" not in welcome_email("Omar", 0, 30).subject
+
+    activated = subscription_activated_email("Omar", "Pro", "whop", datetime(2026, 12, 29, tzinfo=timezone.utc), 1500)
     assert "Pro" in activated.subject
-    assert "Paymob" in activated.text
+    assert "Whop" in activated.text
+    assert "1,500" in activated.html
     assert "December 29, 2026" in activated.html
+
+    bought = credits_purchased_email("Omar", 1000, 9)
+    assert "1,000 credits" in bought.subject
+    assert "$9" in bought.text and "never expire" in bought.text
 
     cancelled = subscription_cancelled_email("Omar", "Pro", datetime(2026, 12, 29, tzinfo=timezone.utc))
     assert "cancelled" in cancelled.text.lower()
