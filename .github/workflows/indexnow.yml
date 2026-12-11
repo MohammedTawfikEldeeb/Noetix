@@ -1,0 +1,22 @@
+# After the site changes, tell Bing and the other IndexNow engines to crawl it again.
+name: IndexNow
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps/web-v2/**']
+  workflow_dispatch:
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: apps/web-v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Cloudflare builds and deploys the push; give it time before pinging.
+      - run: sleep 300
+      - run: node apps/web-v2/scripts/indexnow.mjs
