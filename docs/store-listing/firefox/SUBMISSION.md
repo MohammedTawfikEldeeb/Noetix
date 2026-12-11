@@ -46,7 +46,7 @@
 
 | الحقل | القيمة |
 |---|---|
-| Name | بييجي من `extNameFirefox` في `_locales` (AMO مش بيقبل أكتر من 50 حرف، فـ Firefox ليه اسم أقصر من Chrome) |
+| Name | بييجي من `extNameFirefox` في `_locales` (AMO مش بيقبل أكتر من 50 حرف، فـ Firefox ليه اسم أقصر من Chrome). لو الاسم اتغير، حطه بإيدك كمان في خانة Name لكل لغة في Edit Product Page |
 | Add-on URL | `noetix` |
 | Summary | بييجي من `extDescription` في `public/_locales/<lang>/messages.json` |
 | Description | `docs/store-listing/firefox/<lang>.txt` (لكل لغة من العشرة، من زرار تغيير اللغة فوق الفورم) |

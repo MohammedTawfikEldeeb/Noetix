@@ -4,7 +4,7 @@
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
   "extNameFirefox": {
-    "message": "Noetix - YouTube、PDF 和网页的 AI 摘要、测验、抽认卡与幻灯片",
+    "message": "Noetix - 用 AI 学习一切：YouTube、PDF、网页",
     "description": "Name on Firefox Add-ons (AMO), 50 characters at most."
   },
   "extDescription": {

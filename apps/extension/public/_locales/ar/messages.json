@@ -4,7 +4,7 @@
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
   "extNameFirefox": {
-    "message": "Noetix - ملخصات واختبارات وبطاقات بالذكاء الصناعي",
+    "message": "Noetix - ذاكر أي شيء بالذكاء الصناعي: YouTube وPDF",
     "description": "Name on Firefox Add-ons (AMO), 50 characters at most."
   },
   "extDescription": {
