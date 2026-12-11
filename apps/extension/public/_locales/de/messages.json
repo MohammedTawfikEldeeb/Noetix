@@ -3,6 +3,10 @@
     "message": "Noetix - KI-Zusammenfassungen, Quiz, Karteikarten & Folien für YouTube, PDF",
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
+  "extNameFirefox": {
+    "message": "Noetix - KI-Zusammenfassungen, Quiz & Karteikarten",
+    "description": "Name on Firefox Add-ons (AMO), 50 characters at most."
+  },
   "extDescription": {
     "message": "YouTube-Videos, PDFs und Webseiten zusammenfassen, Fragen stellen und daraus Quizze, Karteikarten und Folien machen. Mit Export.",
     "description": "Summary in the Chrome Web Store, 132 characters at most."

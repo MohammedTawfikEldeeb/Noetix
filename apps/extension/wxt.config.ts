@@ -104,7 +104,8 @@ export default defineConfig({
       // Store name and summary per language live in public/_locales. Each folder there also adds
       // that language to the store dashboard, for the texts in docs/store-listing.
       default_locale: 'en',
-      name: '__MSG_extName__',
+      // AMO caps names at 50 characters, so Firefox gets its own shorter one.
+      name: firefox ? '__MSG_extNameFirefox__' : '__MSG_extName__',
       short_name: 'Noetix',
       description: '__MSG_extDescription__',
       version: '0.1.12',

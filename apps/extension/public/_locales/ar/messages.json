@@ -3,6 +3,10 @@
     "message": "Noetix - ملخصات واختبارات وبطاقات وشرائح بالذكاء الاصطناعي لـ YouTube وPDF",
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
+  "extNameFirefox": {
+    "message": "Noetix - ملخصات واختبارات وبطاقات بالذكاء الصناعي",
+    "description": "Name on Firefox Add-ons (AMO), 50 characters at most."
+  },
   "extDescription": {
     "message": "لخّص فيديوهات YouTube وملفات PDF وصفحات الويب، واسأل عنها، ثم حوّلها إلى اختبارات وبطاقات تعليمية وشرائح، وصدّر ملاحظاتك.",
     "description": "Summary in the Chrome Web Store, 132 characters at most."

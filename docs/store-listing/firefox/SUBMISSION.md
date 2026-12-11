@@ -17,6 +17,14 @@
    - `noetixextension-<version>-sources.zip`: السورس للمراجع (فيه `SOURCE_CODE_REVIEW.md` و `.env.production`)
 4. جرّبها في Firefox: `about:debugging#/runtime/this-firefox` ← **Load Temporary Add-on** ← اختار `.output/firefox-mv3/manifest.json`.
 
+## نسخة جديدة لإضافة منشورة
+
+1. `npm run zip:firefox` من `apps/extension`.
+2. Developer Hub ← My Add-ons ← Noetix ← **Upload New Version** ← ارفع الـ firefox zip.
+3. Source code: **Yes** ← ارفع الـ sources zip.
+4. Release notes (اختياري) و Notes to Reviewer (نفس النص اللي تحت).
+5. **Edit Product Page**: الوصف لكل لغة من `docs/store-listing/firefox/<lang>.txt`، والصور من `assets/store/screenshots/`.
+
 ## 1. Distribution
 
 - **On this site** (يعني listed على AMO).
@@ -38,7 +46,7 @@
 
 | الحقل | القيمة |
 |---|---|
-| Name | Noetix (بييجي من `_locales`) |
+| Name | بييجي من `extNameFirefox` في `_locales` (AMO مش بيقبل أكتر من 50 حرف، فـ Firefox ليه اسم أقصر من Chrome) |
 | Add-on URL | `noetix` |
 | Summary | بييجي من `extDescription` في `public/_locales/<lang>/messages.json` |
 | Description | `docs/store-listing/firefox/<lang>.txt` (لكل لغة من العشرة، من زرار تغيير اللغة فوق الفورم) |

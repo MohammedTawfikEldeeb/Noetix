@@ -3,6 +3,10 @@
     "message": "Noetix - YouTube·PDF·웹 AI 요약, 퀴즈, 플래시카드, 슬라이드",
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
+  "extNameFirefox": {
+    "message": "Noetix - YouTube·PDF·웹 AI 요약, 퀴즈, 플래시카드, 슬라이드",
+    "description": "Name on Firefox Add-ons (AMO), 50 characters at most."
+  },
   "extDescription": {
     "message": "YouTube 동영상, PDF, 웹 페이지를 요약하고 질문한 뒤 퀴즈, 플래시카드, 슬라이드로 만드세요. 노트는 내보낼 수 있습니다.",
     "description": "Summary in the Chrome Web Store, 132 characters at most."

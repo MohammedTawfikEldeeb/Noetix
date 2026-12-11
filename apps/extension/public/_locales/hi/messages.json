@@ -3,6 +3,10 @@
     "message": "Noetix - YouTube, PDF, वेब के लिए AI सारांश, क्विज़, फ़्लैशकार्ड, स्लाइड",
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
+  "extNameFirefox": {
+    "message": "Noetix - AI सारांश, क्विज़ और फ़्लैशकार्ड",
+    "description": "Name on Firefox Add-ons (AMO), 50 characters at most."
+  },
   "extDescription": {
     "message": "YouTube वीडियो, PDF और वेब पेजों का सारांश बनाएँ, सवाल पूछें, फिर क्विज़, फ़्लैशकार्ड और स्लाइड बनाएँ। नोट्स एक्सपोर्ट करें।",
     "description": "Summary in the Chrome Web Store, 132 characters at most."

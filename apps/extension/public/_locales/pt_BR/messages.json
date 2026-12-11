@@ -3,6 +3,10 @@
     "message": "Noetix - Resumos, quizzes, flashcards e slides com IA: YouTube, PDF e web",
     "description": "Name in the Chrome Web Store, 75 characters at most."
   },
+  "extNameFirefox": {
+    "message": "Noetix - Resumos, quizzes e flashcards com IA",
+    "description": "Name on Firefox Add-ons (AMO), 50 characters at most."
+  },
   "extDescription": {
     "message": "Resuma vídeos do YouTube, PDFs e páginas web, faça perguntas e transforme tudo em quizzes, flashcards e slides. Exporte suas notas.",
     "description": "Summary in the Chrome Web Store, 132 characters at most."
