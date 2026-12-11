@@ -1525,3 +1525,4 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
 /* A title in another script keeps its own direction but lines up with the rest of the row. */
 .sp-row-main > *, .ns-item-text > *, .nav-recent a, .ns-step span { text-align: match-parent; }
 .sidebar > * { flex-shrink: 0; }
+.sidebar-bottom > .lang-pick + .btn { margin-top: 10px; }
