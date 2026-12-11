@@ -30,7 +30,14 @@
         var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
       } catch (e) {}
+      // The app is about to replace the page's search text: hide it so it never flashes unstyled.
+      document.documentElement.classList.add('js');
     </script>
+    <style>
+      html { background: #faf8f3; }
+      html[data-theme='dark'] { background: #0f1014; }
+      html.js .seo-page { display: none; }
+    </style>
   </head>
   <body>
     <div id="root"></div>
