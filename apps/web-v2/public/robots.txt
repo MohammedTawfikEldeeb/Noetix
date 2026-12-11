@@ -1,7 +1,12 @@
 User-agent: *
 Allow: /
+# Signed-in pages: a person's own library, videos, PDFs and decks.
 Disallow: /library
 Disallow: /preferences
 Disallow: /account/
+Disallow: /login
+Disallow: /youtube/
+Disallow: /pdf/
+Disallow: /slides/
 
 Sitemap: https://noetixhub.com/sitemap.xml

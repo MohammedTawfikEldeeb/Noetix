@@ -50,6 +50,21 @@
         "8787"
       ],
       "port": 8787
+    },
+    {
+      "name": "web-v2-built",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "--prefix",
+        "apps/web-v2",
+        "vite",
+        "preview",
+        "apps/web-v2",
+        "--port",
+        "4174",
+        "--strictPort"
+      ],
+      "port": 4174
     }
   ]
 }

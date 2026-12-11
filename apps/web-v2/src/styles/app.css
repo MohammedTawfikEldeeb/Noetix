@@ -400,7 +400,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 /* ---------- auth + misc ---------- */
 .auth { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(55% 50% at 88% 6%, var(--glow-blue) 0%, transparent 62%), radial-gradient(45% 45% at 6% 100%, var(--glow-peach) 0%, transparent 62%), var(--bg); }
 .auth-card { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 18px; padding: 32px; border-radius: 26px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-lift); text-align: center; align-items: center; }
-.auth-card h1 { margin: 0; font-family: var(--display); font-weight: 800; font-size: 32px; letter-spacing: -0.035em; }
+.auth-card h1, .auth-card .login-title { margin: 0; font-family: var(--display); font-weight: 800; font-size: 32px; letter-spacing: -0.035em; }
 .auth-card p { margin: 0; color: var(--muted); }
 .google-btn { width: 100%; height: 50px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--surface); font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 10px; }
 .google-btn:hover:not(:disabled) { border-color: var(--muted-2); }
@@ -1365,3 +1365,19 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
   .ws { padding-inline: 16px; }
 }
 .home-top, .hero { z-index: 1; }
+
+/* ---------- the readable page in each built HTML file, shown until the app starts ---------- */
+.seo-page { max-width: 720px; margin: 0 auto; padding: 72px 24px; color: var(--ink); font-family: var(--font); line-height: 1.6; }
+.seo-page h1 { margin: 0 0 16px; font-family: var(--display); font-size: clamp(36px, 6vw, 56px); line-height: 1.05; letter-spacing: -0.04em; color: var(--ink-strong); }
+.seo-page h2 { margin: 32px 0 8px; font-family: var(--display); font-size: 22px; }
+.seo-page p, .seo-page li { color: var(--muted); font-size: 16px; }
+.seo-page nav { margin-top: 32px; font-size: 14px; }
+
+/* What a tool does, under its sign-in card. */
+.tool-about { width: 100%; max-width: 720px; margin-top: 40px; padding: 28px 28px 8px; border-radius: 20px; background: color-mix(in srgb, var(--surface) 70%, transparent); border: 1px solid var(--line); text-align: start; }
+.tool-about h1 { margin: 0 0 10px; font-family: var(--display); font-size: clamp(26px, 4vw, 34px); line-height: 1.1; letter-spacing: -0.03em; color: var(--ink-strong); }
+.tool-about > p { margin: 0 0 8px; color: var(--muted); font-size: 15.5px; line-height: 1.6; }
+.tool-about h2 { margin: 22px 0 8px; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--blue-ink); }
+.tool-about ul { margin: 0 0 16px; padding: 0; list-style: none; display: grid; gap: 8px; }
+.tool-about li { position: relative; padding-inline-start: 22px; color: var(--ink-2); font-size: 14.5px; line-height: 1.55; }
+.tool-about li::before { content: ''; position: absolute; inset-inline-start: 4px; top: 0.6em; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { WelcomeOffer } from '../components/Credits';
 import { t } from '../i18n';
 import { useEffect, useState } from 'react';
@@ -12,7 +13,7 @@ function safeNext(value: string | null): string {
   return value && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/login') ? value : '/';
 }
 
-export function LoginPage({ next, embedded = false }: { next?: string; embedded?: boolean }) {
+export function LoginPage({ next, embedded = false, about }: { next?: string; embedded?: boolean; about?: ReactNode }) {
   const { session, ready } = useAuth();
   const { search, navigate } = useRouter();
   const target = next ?? safeNext(search.get('next'));
@@ -110,7 +111,7 @@ export function LoginPage({ next, embedded = false }: { next?: string; embedded?
   const card = (
     <div className="auth-card">
       <span style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ink)' }}><LogoMark size={34} /><Wordmark /></span>
-      <h1>{title}</h1>
+      {about ? <h2 className="login-title">{title}</h2> : <h1>{title}</h1>}
       <p>{copy}</p>
       {!supabaseConfigured && <div className="alert">{t("Sign-in isn’t set up in this build: add the Supabase URL and key to")} <code>.env.development</code>.</div>}
       {error && <div className="alert" role="alert">{error}</div>}
@@ -130,7 +131,7 @@ export function LoginPage({ next, embedded = false }: { next?: string; embedded?
     </div>
   );
 
-  if (embedded) return <main className="main glow-tr" style={{ display: 'grid', placeItems: 'center', padding: 24, minHeight: '100vh' }}>{card}</main>;
+  if (embedded) return <main className="main glow-tr" style={{ display: 'grid', placeItems: 'center', alignContent: 'center', gap: 8, padding: 24, minHeight: '100vh' }}>{card}{about}</main>;
   return <main className="auth">{card}</main>;
 }
 
