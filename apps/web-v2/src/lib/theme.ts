@@ -10,8 +10,9 @@ function apply(choice: ThemeChoice) {
 }
 
 export function getTheme(): ThemeChoice {
+  // Until the user picks, the site follows the device's light or dark setting.
   const saved = localStorage.getItem(KEY);
-  return saved === 'dark' || saved === 'system' ? saved : 'light';
+  return saved === 'dark' || saved === 'light' ? saved : 'system';
 }
 
 export function setTheme(choice: ThemeChoice) {

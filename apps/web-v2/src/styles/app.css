@@ -242,7 +242,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 /* The player always spans its column. Its height is 16:9 of that width (cqi), but never so tall
    that the transcript under it loses its room; YouTube centres the picture in what is left. */
 .ws-left { container-type: inline-size; }
-.player { position: relative; flex: none; width: 100%; height: min(56.25cqi, max(240px, 100dvh - 330px)); border-radius: 18px; overflow: hidden; background: #14151a; box-shadow: 0 20px 50px -20px rgba(20, 21, 26, 0.45); }
+.player { position: relative; flex: none; width: 100%; height: min(56.25cqi, max(240px, 100dvh - 430px)); border-radius: 18px; overflow: hidden; background: #14151a; box-shadow: 0 20px 50px -20px rgba(20, 21, 26, 0.45); }
 .player > div, .player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .transcript { flex: 1; min-height: 260px; display: flex; flex-direction: column; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
 .panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 18px; border-bottom: 1px solid var(--line); }
@@ -1336,3 +1336,32 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
 .export-link-note { margin: -8px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted-2); text-align: end; }
 .btn.primary svg rect[fill="#fff"] { stroke: #fff; fill: transparent; }
 .btn.primary svg path[stroke="#111"] { stroke: #fff; }
+
+/* ---------- phones: the sidebar becomes a two-row header ---------- */
+@media (max-width: 760px) {
+  .sidebar, .sidebar.collapsed { padding: 10px 14px; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .sidebar .sidebar-top, .sidebar.collapsed .sidebar-top { flex-direction: row; flex: 0 0 auto; gap: 8px; padding: 0; }
+  .sidebar .sidebar-bottom, .sidebar.collapsed .sidebar-bottom { width: auto; flex: 0 1 auto; margin: 0 0 0 auto; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 6px; }
+  .sidebar .side-links { display: none; }
+  .sidebar .lang-btn { width: 38px; padding: 0; justify-content: center; }
+  .sidebar .lang-btn .label { display: none; }
+  .sidebar .sidebar-bottom > .nav-item { width: 38px; height: 38px; padding: 0; justify-content: center; }
+  .sidebar .sidebar-bottom .btn.block { width: auto; height: 38px; padding: 0 16px; }
+  .sidebar .sidebar-bottom .btn .label { display: inline; }
+  .sidebar .user-row { padding: 0; }
+  .sidebar .credit-mini { flex-direction: row; gap: 5px; padding: 0 12px; height: 38px; margin: 0; font-size: 12px; }
+  .sidebar .upgrade-mini { flex: 0 0 38px; width: 38px; height: 38px; margin: 0; display: grid; place-items: center; }
+  /* Nav: one row of tabs with their names, scrolling sideways if the phone is very narrow. */
+  .sidebar .nav, .sidebar.collapsed .nav { order: 3; width: 100%; flex-direction: row; flex-wrap: nowrap; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; }
+  .sidebar .nav .nav-item { flex: 1 1 auto; min-width: 0; height: 38px; padding: 0 6px; justify-content: center; gap: 6px; font-size: 13px; }
+  .sidebar.collapsed .nav .nav-item .label { display: inline; }
+  /* The falling cards stay small and behind the headline and the link box. */
+  .tile { scale: 0.62; }
+  .tile:not(.far) { opacity: 0.55; }
+  /* Study tools wrap, with Export and Make slides on their own line. */
+  .workspace .toolbar, .toolbar { flex-wrap: wrap; padding-inline: 16px; }
+  .toolbar > .btn[style] { margin-inline-start: 0 !important; }
+  .toolbar > .btn { flex: 1 1 0; justify-content: center; }
+  .ws { padding-inline: 16px; }
+}
+.home-top, .hero { z-index: 1; }
