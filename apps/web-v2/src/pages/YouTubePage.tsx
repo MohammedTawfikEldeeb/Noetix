@@ -80,7 +80,7 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [notes, setNotes] = useState<Note[]>([]);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
-  const [tab, setTab] = useState<PanelTab>('summary');
+  const [tab, setTab] = useState<PanelTab>(() => linkedTab() ?? 'summary');
   const [summary, setSummary] = useState<SummaryState>({ text: '', busy: false, stage: '', error: null });
   const [query, setQuery] = useState('');
   const [follow, setFollow] = useState(true);
@@ -98,7 +98,7 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
       try {
         const p = await getPreferences().catch(() => null);
         setPrefs(p);
-        if (p && ['summary', 'notes', 'chat'].includes(p.default_tab)) setTab(p.default_tab as PanelTab);
+        if (p && !linkedTab() && ['summary', 'notes', 'chat'].includes(p.default_tab)) setTab(p.default_tab as PanelTab);
         const tx = await loadTranscript(videoId, ctrl.signal);
         setTitle(tx.title);
         setSegments(tx.segments);
@@ -334,4 +334,10 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
       )}
     </main>
   );
+}
+
+/** `?tab=cards` or `?tab=quiz` (from the Flashcards and Quizzes pages) opens that tab first. */
+function linkedTab(): PanelTab | null {
+  const tab = new URLSearchParams(window.location.search).get('tab');
+  return tab === 'cards' || tab === 'quiz' ? tab : null;
 }

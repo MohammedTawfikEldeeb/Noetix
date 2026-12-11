@@ -181,7 +181,14 @@ type Motion = 'next' | 'prev' | Rating;
  * The set as a stack of cards: tap (or Space) to flip, rate how well you knew it, and the card
  * flies off to reveal the next one. Swipe or use the arrows to move without rating.
  */
-function Deck({ set, onBack, onBrowse, onSeek }: { set: FlashSet; onBack: () => void; onBrowse: () => void; onSeek?: (s: number) => void }) {
+export function Deck({ set, queue, onBack, onBrowse, onSeek }: {
+  set: FlashSet;
+  /** Cards to study instead of the whole set: the review queue across all sets. */
+  queue?: Flashcard[];
+  onBack: () => void;
+  onBrowse?: () => void;
+  onSeek?: (s: number) => void;
+}) {
   const [all, setAll] = useState<Flashcard[] | null>(null);
   const [cards, setCards] = useState<Flashcard[] | null>(null);
   const [at, setAt] = useState(0);
@@ -196,8 +203,9 @@ function Deck({ set, onBack, onBrowse, onSeek }: { set: FlashSet; onBack: () => 
   const rtl = set.dir === 'rtl';
 
   useEffect(() => {
+    if (queue) { setAll(queue); setCards(queue); return; }
     getFlashSet(set.id).then((s) => { setAll(s.cards); setCards(s.cards); }).catch(setError);
-  }, [set.id]);
+  }, [set.id, queue]);
 
   const total = cards?.length ?? 0;
   const move = useCallback((motion: Motion, step: number) => {
@@ -284,11 +292,11 @@ function Deck({ set, onBack, onBrowse, onSeek }: { set: FlashSet; onBack: () => 
       <div className="quiz-top">
         <button type="button" className="icon-btn" onClick={onBack} aria-label={t('Back to sets')} title={t('Back to sets')}><IconX size={16} /></button>
         <b className="fc-title" dir="auto">{set.title}</b>
-        <button type="button" className="icon-btn" onClick={onBrowse} aria-label={t('Edit cards')} title={t('Edit cards')}><IconPen size={15} /></button>
+        {onBrowse ? <button type="button" className="icon-btn" onClick={onBrowse} aria-label={t('Edit cards')} title={t('Edit cards')}><IconPen size={15} /></button> : <span style={{ width: 34 }} />}
       </div>
       <ErrorNote error={error} />
       {!cards ? !error && <Skeleton shape="card" /> : !card ? (
-        <div className="empty study-empty"><p>{t('This set has no cards yet.')}</p><button type="button" className="btn" onClick={onBrowse}><IconPlus size={16} />{t('Add a card')}</button></div>
+        <div className="empty study-empty"><p>{t('This set has no cards yet.')}</p>{onBrowse && <button type="button" className="btn" onClick={onBrowse}><IconPlus size={16} />{t('Add a card')}</button>}</div>
       ) : finished ? (
         <div className="fc-done">
           <div className="fc-confetti" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ '--i': i } as React.CSSProperties} />)}</div>
@@ -359,7 +367,7 @@ function Deck({ set, onBack, onBrowse, onSeek }: { set: FlashSet; onBack: () => 
 }
 
 /** Every card of a set: edit either side, delete, or write a new one. */
-function Browse({ setId, onBack, onStudy, onSeek }: { setId: string; onBack: () => void; onStudy: (s: FlashSet) => void; onSeek?: (s: number) => void }) {
+export function Browse({ setId, onBack, onStudy, onSeek }: { setId: string; onBack: () => void; onStudy: (s: FlashSet) => void; onSeek?: (s: number) => void }) {
   const [set, setSet] = useState<FlashSet | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [editing, setEditing] = useState<string | null>(null);

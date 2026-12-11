@@ -111,7 +111,7 @@ function PdfWorkspace({ pdfId }: { pdfId: string }) {
   const [error, setError] = useState<unknown>(null);
   const [notes, setNotes] = useState<Note[]>([]);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
-  const [tab, setTab] = useState<PanelTab>('summary');
+  const [tab, setTab] = useState<PanelTab>(() => linkedTab() ?? 'summary');
   const [summary, setSummary] = useState<SummaryState>({ text: '', busy: false, stage: '', error: null });
   const [zoom, setZoom] = useState(1);
   // Focus: the study panel steps aside and the pages take the whole width.
@@ -542,4 +542,10 @@ function CloudBadge({ state, onLocal, onRetry }: { state: string; onLocal: () =>
   if (state === 'saved') return <span className="cloud-badge ok" title={t("This PDF opens on any device you sign in on")}><IconCheck size={14} />{t("Saved to your account")}</span>;
   if (state === 'failed') return <button className="cloud-badge warn" onClick={onRetry} title={t("Try saving the file again")}><IconCloud size={14} />{t("Not saved · Save to account")}</button>;
   return <button className="cloud-badge local" onClick={onLocal} title={t("Why?")}><IconCloud size={14} />{t("This device only")}</button>;
+}
+
+/** `?tab=cards` or `?tab=quiz` (from the Flashcards and Quizzes pages) opens that tab first. */
+function linkedTab(): PanelTab | null {
+  const tab = new URLSearchParams(window.location.search).get('tab');
+  return tab === 'cards' || tab === 'quiz' ? tab : null;
 }

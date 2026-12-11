@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { formatDate, formatNumber, t } from '../i18n';
 import { ApiError } from '../lib/api';
 import { buyCredits, creditHistory, useActionCost, useCredits, useWelcomeOffer, type CreditAction, type CreditEvent, type CreditPack } from '../lib/credits';
@@ -50,28 +51,23 @@ export function CreditMeter({ collapsed, planId }: { collapsed: boolean; planId?
       </>
     );
   }
+  // Low: under a tenth of the month's credits (or under 20 with no monthly plan). Only then the row asks to buy.
+  const low = credits.balance < Math.max(20, (plan.limit ?? 0) * 0.1);
   return (
-    <div className="credit-meter">
-      <Link to="/preferences#plan" className="cm-top">
-        <span className="cm-icon"><IconBolt size={15} /></span>
-        <span className="cm-num"><b>{formatNumber(credits.balance)}</b> <small>{t('credits left')}</small></span>
-      </Link>
-      {plan.limit !== null && (
-        <>
-          <div className="meter" aria-hidden="true"><span style={{ width: `${share}%` }} /></div>
-          <small className="cm-sub">
-            {t('{left} of {limit} this month', { left: formatNumber(plan.remaining ?? 0), limit: formatNumber(plan.limit) })}
-            {plan.resets_at ? ` · ${t('refills {date}', { date: formatDate(plan.resets_at, { month: 'short', day: 'numeric' }) })}` : ''}
-          </small>
-        </>
-      )}
+    <div className={`credit-meter slim${low ? ' low' : ''}`}>
+      <div className="cm-row">
+        <Link to="/preferences#credits" className="cm-top" title={plan.limit !== null ? t('{left} of {limit} this month', { left: formatNumber(plan.remaining ?? 0), limit: formatNumber(plan.limit) }) : undefined}>
+          <IconBolt size={14} />
+          <b>{formatNumber(credits.balance)}</b> <small>{low ? t('credits left') : t('credits')}</small>
+        </Link>
+        {low
+          ? <Link to="/pricing#credits" className="cm-buy">{t('Buy')}</Link>
+          : plan.resets_at && <small className="cm-sub">{t('refills {date}', { date: formatDate(plan.resets_at, { month: 'short', day: 'numeric' }) })}</small>}
+      </div>
+      {plan.limit !== null && <div className="meter" aria-hidden="true"><span style={{ width: `${share}%` }} /></div>}
       {welcome && (
         <span className="cm-gift"><IconGift size={13} />{t('{n} free welcome credits', { n: formatNumber(welcome.remaining) })}{welcome.expires_at ? ` · ${t('until {date}', { date: formatDate(welcome.expires_at, { month: 'short', day: 'numeric' }) })}` : ''}</span>
       )}
-      <div className="cm-actions">
-        {canUpgrade && <Link to="/pricing" className="cm-upgrade"><IconStar size={14} />{t('Upgrade')}</Link>}
-        <Link to="/pricing#credits" className="cm-more">{t('Buy credits')}</Link>
-      </div>
     </div>
   );
 }
@@ -97,7 +93,8 @@ export function WelcomeGift() {
   const welcome = credits?.welcome;
   if (seen || !welcome) return null;
   const close = () => { localStorage.setItem(SEEN_KEY, '1'); setSeen(true); };
-  return (
+  // On the page body: inside the sidebar (its backdrop blur) a fixed card would be clipped to the sidebar.
+  return createPortal(
     <div className="welcome-gift" role="dialog" aria-label={t('Your free credits')}>
       <button type="button" className="icon-btn sm wg-close" onClick={close} aria-label={t('Close')}><IconX size={14} /></button>
       <span className="wb-icon"><IconGift size={20} /></span>
@@ -107,7 +104,8 @@ export function WelcomeGift() {
         <button type="button" className="btn primary sm" onClick={close}>{t('Start studying')}</button>
         <Link to="/pricing" className="btn sm" onClick={close}>{t('See plans')}</Link>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

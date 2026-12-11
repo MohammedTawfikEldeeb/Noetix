@@ -6,12 +6,15 @@ import { Toaster } from './components/ui';
 import { useAuth } from './lib/auth';
 import { useExtensionSync } from './lib/extension';
 import { match, useRouter } from './lib/router';
+import { AppsPage } from './pages/AppsPage';
+import { FlashcardsPage } from './pages/FlashcardsPage';
 import { HomePage } from './pages/HomePage';
 import { LibraryPage } from './pages/LibraryPage';
 import { LoginPage } from './pages/LoginPage';
 import { PdfPage } from './pages/PdfPage';
 import { PreferencesPage } from './pages/PreferencesPage';
 import { PricingPage } from './pages/PricingPage';
+import { QuizzesPage } from './pages/QuizzesPage';
 import { SlidesPage } from './pages/SlidesPage';
 import { ThemesPage } from './pages/ThemesPage';
 import { WebPagePage } from './pages/WebPagePage';
@@ -20,6 +23,7 @@ import { SITE, seoFor } from './seo/pages';
 
 const TITLES: [RegExp, string][] = [
   [/^\/youtube/, 'YouTube'], [/^\/pdf/, 'PDF'], [/^\/web/, t('Web pages')], [/^\/slides/, t('Slides')],
+  [/^\/flashcards/, t('Flashcards')], [/^\/quizzes/, t('Quizzes')], [/^\/apps/, t('Apps')],
   [/^\/library/, t('Library')], [/^\/pricing/, t('Pricing')], [/^\/preferences/, t('Preferences')], [/^\/login/, t('Sign in')],
 ];
 
@@ -86,6 +90,9 @@ export function App() {
   else if ((m = match('/pdf/:pdfId', path))) page = <Gate><PdfPage key={m.pdfId} pdfId={m.pdfId} /></Gate>;
   else if (path === '/slides') page = <Gate><SlidesPage /></Gate>;
   else if ((m = match('/slides/:deckId', path))) page = <Gate><ThemesPage key={m.deckId} deckId={m.deckId} /></Gate>;
+  else if (path === '/flashcards') page = <Gate><FlashcardsPage /></Gate>;
+  else if (path === '/quizzes') page = <Gate><QuizzesPage /></Gate>;
+  else if (path === '/apps') page = <Gate><AppsPage /></Gate>;
   else if (path === '/preferences') page = <Gate><PreferencesPage /></Gate>;
   // Whop sends buyers back here after paying (backend routes/payments.py).
   else if (path === '/account/billing' || path === '/account/preferences') page = <Gate><PreferencesPage /></Gate>;

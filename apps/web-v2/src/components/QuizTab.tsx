@@ -17,7 +17,7 @@ type View =
   | { kind: 'take'; quiz: Quiz; index: number; choices: (number | null)[] }
   | { kind: 'result'; quiz: Quiz; attempt: QuizAttempt };
 
-const DIFFICULTIES: { id: Difficulty; label: () => string }[] = [
+export const DIFFICULTIES: { id: Difficulty; label: () => string }[] = [
   { id: 'easy', label: () => t('Easy') }, { id: 'medium', label: () => t('Medium') }, { id: 'hard', label: () => t('Hard') },
 ];
 
@@ -208,7 +208,7 @@ export function QuizTab({ item, sourceWord, onSeek }: { item: ItemDetail | null;
   );
 }
 
-function TakeQuiz({ quiz, index, choices, onChoose, onNext, onQuit, onSeek, error }: {
+export function TakeQuiz({ quiz, index, choices, onChoose, onNext, onQuit, onSeek, error }: {
   quiz: Quiz; index: number; choices: (number | null)[]; onChoose: (c: number) => void; onNext: () => void; onQuit: () => void;
   onSeek?: (s: number) => void; error: unknown;
 }) {
@@ -259,7 +259,7 @@ function TakeQuiz({ quiz, index, choices, onChoose, onNext, onQuit, onSeek, erro
   );
 }
 
-function QuizResult({ quiz, attempt, onRetry, onBack, onSeek }: { quiz: Quiz; attempt: QuizAttempt; onRetry: () => void; onBack: () => void; onSeek?: (s: number) => void }) {
+export function QuizResult({ quiz, attempt, onRetry, onBack, onSeek }: { quiz: Quiz; attempt: QuizAttempt; onRetry: () => void; onBack: () => void; onSeek?: (s: number) => void }) {
   const pct = attempt.total ? Math.round((attempt.score / attempt.total) * 100) : 0;
   const missed = quiz.questions.filter((q) => !attempt.answers.find((a) => a.questionId === q.id)?.correct);
   const verdict = pct >= 90 ? t('Excellent work!') : pct >= 70 ? t('Good job!') : pct >= 50 ? t('Getting there.') : t('Worth another look.');

@@ -594,8 +594,13 @@ export interface QuizAttempt { id: string; score: number; total: number; answers
 export interface Quiz {
   id: string; contentId: string; title: string; dir: 'ltr' | 'rtl'; difficulty: Difficulty; questionCount: number;
   questions: QuizQuestion[]; attempts: QuizAttempt[]; attemptsCount: number; bestScore: number | null; lastScore: number | null;
-  sourceTitle: string; updatedAt: string;
+  sourceTitle: string; sourceType: SourceType; sourceId: string; updatedAt: string;
 }
+
+const source = (v: Record<string, unknown>) => {
+  const k = str(v.source_type);
+  return { sourceType: (k === 'pdf' || k === 'webpage' ? k : 'youtube') as SourceType, sourceId: str(v.source_id) };
+};
 
 const point = (v: unknown): SourcePoint => {
   if (!v || typeof v !== 'object') return null;
@@ -629,7 +634,7 @@ export function readQuiz(raw: unknown): Quiz {
     id: str(v.id), contentId: str(v.content_id), title: str(v.title), dir: v.dir === 'rtl' ? 'rtl' : 'ltr',
     difficulty: d === 'easy' || d === 'hard' ? d : 'medium', questionCount: num(v.question_count, questions.length), questions, attempts,
     attemptsCount: num(v.attempts_count, attempts.length), bestScore: typeof v.best_score === 'number' ? v.best_score : null,
-    lastScore: typeof v.last_score === 'number' ? v.last_score : attempts[0]?.score ?? null, sourceTitle: str(v.source_title), updatedAt: str(v.updated_at),
+    lastScore: typeof v.last_score === 'number' ? v.last_score : attempts[0]?.score ?? null, sourceTitle: str(v.source_title), ...source(v), updatedAt: str(v.updated_at),
   };
 }
 
@@ -674,7 +679,7 @@ export interface Flashcard {
 }
 export interface FlashSet {
   id: string; contentId: string; title: string; dir: 'ltr' | 'rtl'; cardCount: number; dueCount: number; newCount: number;
-  cards: Flashcard[]; sourceTitle: string; updatedAt: string;
+  cards: Flashcard[]; sourceTitle: string; sourceType: SourceType; sourceId: string; updatedAt: string;
 }
 
 export function readCard(raw: unknown): Flashcard {
@@ -691,7 +696,7 @@ export function readSet(raw: unknown): FlashSet {
   const cards = Array.isArray(v.cards) ? v.cards.map(readCard) : [];
   return {
     id: str(v.id), contentId: str(v.content_id), title: str(v.title), dir: v.dir === 'rtl' ? 'rtl' : 'ltr', cardCount: num(v.card_count, cards.length),
-    dueCount: num(v.due_count), newCount: num(v.new_count), cards, sourceTitle: str(v.source_title), updatedAt: str(v.updated_at),
+    dueCount: num(v.due_count), newCount: num(v.new_count), cards, sourceTitle: str(v.source_title), ...source(v), updatedAt: str(v.updated_at),
   };
 }
 
@@ -724,8 +729,11 @@ export async function listFlashSets(contentId?: string): Promise<FlashSet[]> {
 }
 export const getFlashSet = async (id: string) => readSet(await call<unknown>(`/flashcards/${encodeURIComponent(id)}`, {}, 'Could not open these flashcards'));
 export const deleteFlashSet = (id: string) => call<void>(`/flashcards/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Could not delete these flashcards');
-export async function reviewQueue(setId?: string): Promise<{ items: Flashcard[]; dueCount: number }> {
-  const q = setId ? `?deck_id=${encodeURIComponent(setId)}` : '';
+export async function reviewQueue(setId?: string, limit?: number): Promise<{ items: Flashcard[]; dueCount: number }> {
+  const params = new URLSearchParams();
+  if (setId) params.set('deck_id', setId);
+  if (limit) params.set('limit', String(limit));
+  const q = params.size ? `?${params}` : '';
   const body = await call<{ items?: unknown[]; due_count?: number }>(`/flashcards/review${q}`, {}, 'Could not load your cards');
   return { items: (body.items ?? []).map(readCard), dueCount: num(body.due_count) };
 }
