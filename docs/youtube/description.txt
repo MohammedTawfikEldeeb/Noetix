@@ -1,0 +1,26 @@
+YOUTUBE CHANNEL TEXT (Studio > Customization > Profile)
+
+Name: Noetix
+Handle: @Noetix-extension (keep)
+
+Description:
+Study with anything.
+
+Noetix turns YouTube videos, PDFs and web pages into things you can study: a clear summary, answers to your questions, a quiz, flashcards and a slide deck. It opens in your browser's side panel, right next to what you are watching or reading.
+
+• Summaries with timestamps and page numbers you can click
+• Chat with any video, page or PDF
+• Quizzes and flashcards with spaced repetition
+• Slide decks you can present or download as PowerPoint
+• Notes, highlights and export to Notion, Obsidian, Word and PDF
+• Works in 10 languages
+
+Sign up free and get 100 credits. No card needed.
+👉 https://noetixhub.com
+
+Links:
+1. Noetix website -> https://noetixhub.com
+2. Get it on Chrome -> (Chrome Web Store link, keep)
+3. Get it on Firefox -> (AMO link, keep)
+
+Banner: docs/youtube/banner.png (2560 x 1440, text inside the 1546 x 423 safe area)
