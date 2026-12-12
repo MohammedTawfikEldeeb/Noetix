@@ -1,7 +1,7 @@
 /** The lesson as a video file: the same film and the same painter as on the screen, frame by frame. */
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { t } from '../i18n';
-import { ASK_VOICE_AT, REACT_TAIL, REACT_VOICE_AT, TALL, WIDE, buildFilm, guessSpeech, reactionTo, timeBeat, type Film } from './film';
+import { ASK_VOICE_AT, REACT_TAIL, REACT_VOICE_AT, TALL, buildFilm, guessSpeech, reactionTo, timeBeat, type Film } from './film';
 import { isMoving, paintBoard, type Frame } from './paint';
 import type { BoardMeta, BoardTheme } from './types';
 import type { BoardVoice } from './voice';
@@ -303,8 +303,7 @@ export async function exportWhiteboardVideo(opts: {
 }): Promise<{ blob: Blob; filename: string }> {
   const { theme, signal, onProgress } = opts;
   const reelFormat = opts.format === 'reel';
-  const shape = reelFormat ? TALL : WIDE;
-  const film = opts.film.shape === shape ? opts.film : buildFilm(opts.film.steps.map(({ step }) => step), opts.film.dir, shape);
+  const film = reelFormat ? buildFilm(opts.film.steps.map(({ step }) => step), opts.film.dir, TALL) : opts.film;
   if (!film.steps.length) throw failure();
   const name = (ext: string) => fileName(opts.meta?.title, reelFormat ? `reel.${ext}` : ext);
   const reel = await buildReel(film, opts.voice, signal, onProgress);

@@ -30,14 +30,6 @@ export const TALL: BoardShape = {
   w: 720, h: 1280, area: { left: 28, right: 692, top: 262, bottom: 1010 },
   title: { y: 192, size: 46, small: 36, lines: 2, margin: 40 }, sign: { x: 360, y: 1056, size: 32, align: 'center' },
 };
-/** A phone held upright: as wide as a reel and as high as the room there is, with nothing over it but the subtitles. */
-export function phoneShape(width: number, height: number): BoardShape {
-  const h = Math.round(clamp((TALL.w * height) / Math.max(1, width), 940, 1560));
-  return {
-    w: TALL.w, h, area: { left: 28, right: 692, top: 150, bottom: h - 165 },
-    title: { ...TALL.title, y: 82 }, sign: { x: 360, y: h - 20, size: 26, align: 'center' },
-  };
-}
 const GAP = 26;
 
 const HAND = '"Caveat Variable", "Aref Ruqaa", "Cairo Variable", "Noto Sans Devanagari", "Yu Gothic", "Malgun Gothic", "Microsoft YaHei", cursive';

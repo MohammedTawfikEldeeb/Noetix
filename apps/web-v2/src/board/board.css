@@ -254,7 +254,6 @@
   box-shadow: 0 14px 40px rgba(31, 95, 243, 0.35);
 }
 
-.board-foot { flex: 0 0 auto; }
 /* What is said, only while the voice is off. */
 .board-subtitle {
   flex: 0 0 auto;
@@ -358,6 +357,40 @@
 }
 
 @media (max-width: 700px) {
+  /* The drawn answers are too small for a finger here: the same buttons, readable, under the board. */
+  .board-answers {
+    inset: 100% 0 auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 10px 12px 0;
+  }
+
+  .board-answers > button {
+    position: static;
+    width: auto !important;
+    height: auto !important;
+    min-height: 44px;
+    padding: 6px 10px;
+    border: 1px solid var(--board-line);
+    border-radius: 12px;
+    background: var(--board-dock);
+    color: inherit;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .board-answers > button:not(.board-show-me)::after {
+    content: attr(aria-label);
+    unicode-bidi: plaintext;
+  }
+
+  .board-answers > .board-show-me {
+    grid-column: 1 / -1;
+    transform: none;
+    min-height: 40px;
+  }
+
   .board-top-actions .board-ctrl-btn > span {
     display: none;
   }
@@ -483,11 +516,8 @@
 @media (max-width: 700px) {
   .ex { padding: 12px; border-radius: 20px; }
   .ex-body { gap: 12px; }
-  /* A phone shows the lesson as a reel, so that is what the example shows there. It answers its own question. */
-  .ex-wide { display: none; }
-  .ex-body { grid-template-columns: minmax(0, 48%) minmax(0, 1fr); }
-  .ex-parts button { padding: 8px 10px; }
-  .ex-files { padding: 0 10px; }
+  /* Drawn this small, the answers cannot be tapped; under the board they would push the page down each time. The example answers itself. */
+  .ex .board-answers { display: none; }
 }
 
 /* ---------- The free plan keeps no lessons: said before one is made, and while it plays ---------- */
@@ -501,53 +531,5 @@
 .board-unsaved-bar .board-ctrl-btn { flex: none; white-space: nowrap; }
 .board-shell[data-board-theme='chalk'] .board-unsaved-bar { background: rgba(125, 177, 255, 0.12); border-color: rgba(125, 177, 255, 0.3); }
 .board-shell[data-board-theme='chalk'] .board-unsaved-bar :is(svg, a) { color: #b3d1ff; }
-
-/* ---------- On a phone the lesson takes the whole screen, and held upright it is a reel ---------- */
-.board-exit, .board-menu-pdf { display: none !important; }
-@media screen and (max-width: 760px) and (orientation: portrait), screen and (max-height: 500px) and (orientation: landscape) {
-  .board-shell { position: fixed; inset: 0; z-index: 90; height: 100dvh; min-height: 0; }
-  .board-topbar { flex-wrap: nowrap; height: 54px; padding: 0 10px; gap: 8px; }
-  .board-title-group { flex: 1 1 0; gap: 8px; }
-  .board-title-group h1 { flex: 0 1 auto; min-width: 0; }
-  .board-title-group .board-pill { flex: 0 0 auto; white-space: nowrap; }
-  .board-top-actions { flex-wrap: nowrap; }
-  .board-exit { display: inline-flex !important; }
-  .board-download-menu button.board-menu-pdf { display: flex !important; }
-  .board-download-menu i.sheet { width: 22px; height: 28px; margin-inline: 5px; }
-  .board-wide-only { display: none; }
-  .board-topbar .board-ctrl-btn { width: 38px; height: 38px; padding: 0; justify-content: center; }
-  .board-topbar .board-ctrl-btn > span { display: none; }
-  .board-download { position: static; }
-  .board-download-menu { top: 60px; inset-inline: 12px; width: auto; max-width: none; margin: 0; background: var(--board-bg); }
-  .board-voice-label { display: none; }
-  /* Over the board, so it is not laid out again when they come and go. */
-  .board-unsaved-bar, .board-export-bar, .board-error { position: absolute; top: 54px; inset-inline: 0; z-index: 11; padding: 10px 12px; }
-  .board-unsaved-bar { background: color-mix(in srgb, #1f5ff3 9%, #fff); }
-  .board-shell[data-board-theme='chalk'] .board-unsaved-bar { background: #1a2336; }
-  .board-dock { padding: 8px 12px 12px; }
-  .board-controls-row { gap: 8px; }
-  .board-controls-row .board-ctrl-btn, .board-controls-row .btn { height: 42px; min-width: 42px; justify-content: center; }
-  .board-controls-row .btn { flex: 1 1 auto; }
-  /* The steps are one line over the buttons, like the parts of a story. */
-  .board-dots-bar { order: -1; flex: 1 0 100%; gap: 3px; padding: 0; overflow: hidden; }
-  .board-step-dot, .board-step-dot.active { flex: 1 1 0; width: auto; min-width: 2px; height: 20px; padding: 8px 0; border-radius: 0; background-clip: content-box !important; }
-  .board-step-dot.ask { box-shadow: none; }
-}
-@media screen and (max-width: 760px) and (orientation: portrait) {
-  .board-foot { position: relative; }
-  .board-subtitle { position: absolute; bottom: calc(100% + 24px); inset-inline: 10px; z-index: 2; margin: 0 auto; padding: 8px 12px; width: fit-content; max-width: calc(100% - 20px); border-radius: 12px; background: var(--board-dock); border: 1px solid var(--board-line); font-size: 14px; line-height: 1.45; pointer-events: none; }
-}
-/* The page behind does not scroll under the lesson. */
-@media screen and (max-width: 760px) and (orientation: portrait) { body:has(.board-shell) { overflow: hidden; } }
-/* Turned on its side a phone has little height: one thin line of buttons, and the rest is the board. */
-@media screen and (max-height: 500px) and (orientation: landscape) {
-  .board-topbar { height: 46px; }
-  .board-unsaved-bar, .board-export-bar, .board-error { top: 46px; }
-  .board-download-menu { top: 50px; inset-inline: auto 12px; width: 300px; }
-  .board-dock { padding: 4px 12px; }
-  .board-controls-row { flex-wrap: nowrap; }
-  .board-controls-row .board-ctrl-btn, .board-controls-row .btn { height: 38px; }
-  .board-controls-row .btn { flex: 0 0 auto; }
-  .board-dots-bar { order: 0; flex: 1 1 0; }
-  .board-subtitle { padding: 3px 14px 5px; font-size: 13px; line-height: 1.35; }
-}
+/* On a phone the answers are under the board: the board stays at the top so there is room for them, and they scroll when there is not. */
+@media (max-width: 700px) { .board-viewport { place-items: start center; overflow: hidden auto; } }

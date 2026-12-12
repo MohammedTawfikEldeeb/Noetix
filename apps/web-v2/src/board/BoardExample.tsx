@@ -216,7 +216,7 @@ function Showcase({ onHide }: { onHide: () => void }) {
           <div className="ex-screen">
             <canvas ref={wideRef} role="img" aria-label={example?.meta.title ?? t('Example lesson')} onClick={() => { if (!open) toggle(); }} />
             {card && step?.kind === 'ask' && (
-              <AnswerButtons card={card} shape={WIDE} question={step.question} options={step.options} onAnswer={(choice) => { stopped.current = false; player.answer(choice); }} />
+              <AnswerButtons card={card} question={step.question} options={step.options} onAnswer={(choice) => { stopped.current = false; player.answer(choice); }} />
             )}
           </div>
         </figure>
