@@ -70,12 +70,13 @@ export function plainFormula(latex: string): string {
   return out.replace(/[{}\\]/g, '').replace(/\s+/g, ' ').trim();
 }
 
+/** The formula is typeset at its full size here: Safari does not enlarge HTML inside an SVG with the picture around it. */
 async function paint(holder: HTMLElement, w: number, h: number): Promise<HTMLCanvasElement> {
   const body = new XMLSerializer().serializeToString(holder);
   const css = (await embeddedCss()).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${w * RASTER}" height="${h * RASTER}" viewBox="0 0 ${w} ${h}">` +
-    `<foreignObject width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml"><style>${css}</style>${body}</div></foreignObject></svg>`;
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w * RASTER}" height="${h * RASTER}">` +
+    `<foreignObject width="${w * RASTER}" height="${h * RASTER}"><div xmlns="http://www.w3.org/1999/xhtml"><style>${css}</style>${body}</div></foreignObject></svg>`;
   const img = new Image();
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   await img.decode();
@@ -90,8 +91,8 @@ async function paint(holder: HTMLElement, w: number, h: number): Promise<HTMLCan
 
 async function rasterize(latex: string): Promise<void> {
   const holder = document.createElement('div');
-  const look = `display:inline-block;font-size:${FONT_PX}px;line-height:1.2;padding:4px 6px;white-space:nowrap;color:#000`;
-  holder.style.cssText = `position:absolute;left:-9999px;top:0;${look}`;
+  const look = (size: number) => `display:inline-block;font-size:${FONT_PX * size}px;line-height:1.2;padding:${4 * size}px ${6 * size}px;white-space:nowrap;color:#000`;
+  holder.style.cssText = `position:absolute;left:-9999px;top:0;${look(1)}`;
   holder.setAttribute('dir', 'ltr');
   holder.innerHTML = katex.renderToString(`\\displaystyle ${latex}`, { throwOnError: false, output: 'html' });
   document.body.appendChild(holder);
@@ -102,7 +103,7 @@ async function rasterize(latex: string): Promise<void> {
     const rect = holder.getBoundingClientRect();
     const w = Math.ceil(rect.width) + 4;
     const h = Math.ceil(rect.height) + 4;
-    holder.style.cssText = look;
+    holder.style.cssText = look(RASTER);
     const ink = await paint(holder, w, h).catch(() => null);
     cache.set(latex, { w, h, ink, plain: plainFormula(latex) });
   } finally {

@@ -2,10 +2,10 @@ import './board.css';
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { t } from '../i18n';
 import {
-  IconDownload, IconExpand, IconInfo, IconMoon, IconPause, IconPlay, IconPlus, IconSkipBack, IconSkipForward, IconSun, IconVolume, IconVolumeOff,
+  IconDownload, IconExpand, IconInfo, IconMoon, IconPause, IconPlay, IconPlus, IconSkipBack, IconSkipForward, IconSun, IconVolume, IconVolumeOff, IconX,
 } from '../components/icons';
 import { ErrorNote, Stage } from '../components/ui';
-import { WIDE, reactionTo, type AskCard, type Rect } from './film';
+import { WIDE, buildFilm, phoneShape, reactionTo, type AskCard, type BoardShape, type Rect } from './film';
 import { finishedPages, paintBoard } from './paint';
 import { BoardPlayer } from './player';
 import { exportWhiteboardVideo, type VideoExportProgress, type VideoFormat } from './videoExport';
@@ -15,9 +15,11 @@ const THEME_KEY = 'noetix.v2.boardTheme';
 const SPEEDS = [0.75, 1, 1.25, 1.5] as const;
 
 const percent = (value: number, of: number) => `${(value / of) * 100}%`;
-const placed = (rect: Rect): CSSProperties => ({
-  left: percent(rect.x, WIDE.w), top: percent(rect.y, WIDE.h), width: percent(rect.w, WIDE.w), height: percent(rect.h, WIDE.h),
+const placed = (rect: Rect, { w, h }: BoardShape): CSSProperties => ({
+  left: percent(rect.x, w), top: percent(rect.y, h), width: percent(rect.w, w), height: percent(rect.h, h),
 });
+/** A phone held upright gets the lesson as a reel. The same question as in board.css. */
+const UPRIGHT = '(max-width: 760px) and (orientation: portrait)';
 
 export function savedTheme(): BoardTheme {
   const saved = localStorage.getItem(THEME_KEY);
@@ -26,16 +28,16 @@ export function savedTheme(): BoardTheme {
 }
 
 /** The answers of the question drawn on the board, as real buttons over their drawings. */
-export function AnswerButtons({ card, question, options, onAnswer }: { card: AskCard; question: string; options: string[]; onAnswer: (choice: number | null) => void }) {
+export function AnswerButtons({ card, shape, question, options, onAnswer }: { card: AskCard; shape: BoardShape; question: string; options: string[]; onAnswer: (choice: number | null) => void }) {
   return (
     <div className="board-answers" dir="ltr" role="group" aria-label={question}>
       {card.options.map((option, i) => (
-        <button key={i} type="button" style={placed(option.rect)} aria-label={options[i]} onClick={() => onAnswer(i)} />
+        <button key={i} type="button" style={placed(option.rect, shape)} aria-label={options[i]} onClick={() => onAnswer(i)} />
       ))}
       <button
         type="button"
         className="board-show-me"
-        style={{ top: percent(Math.min(card.rect.y + card.rect.h + 14, WIDE.h - 52), WIDE.h) }}
+        style={{ top: percent(Math.min(card.rect.y + card.rect.h + 14, shape.h - 52), shape.h) }}
         onClick={() => onAnswer(null)}
       >
         {t('Show me the answer')}
@@ -73,6 +75,7 @@ export function WhiteboardCanvas({
   const exportRef = useRef<AbortController | null>(null);
   const downloadRef = useRef<HTMLDivElement>(null);
   const [noticed, setNoticed] = useState(false);
+  const [shape, setShape] = useState<BoardShape>(WIDE);
 
   const speed = SPEEDS[speedIdx]!;
   const dir = meta?.dir ?? 'ltr';
@@ -93,21 +96,26 @@ export function WhiteboardCanvas({
   useEffect(() => player.setRate(speed), [player, speed]);
   useEffect(() => player.setVoice(voice), [player, voice]);
 
-  // The board keeps its shape and fills the room there is.
+  // The board keeps its shape and fills the room there is. On a phone held upright it takes the shape of the room.
   useEffect(() => {
     const viewport = viewportRef.current;
     const board = boardRef.current;
     const canvas = canvasRef.current;
     if (!viewport || !board || !canvas) return;
     const fit = () => {
-      const width = Math.floor(Math.min(viewport.clientWidth, (viewport.clientHeight * WIDE.w) / WIDE.h));
+      const room = { w: viewport.clientWidth, h: viewport.clientHeight };
+      const next = window.matchMedia(UPRIGHT).matches ? phoneShape(room.w, room.h) : WIDE;
+      const width = Math.floor(Math.min(room.w, (room.h * next.w) / next.h));
       if (width <= 0) return;
+      player.setShape(next);
+      setShape((now) => (now.w === next.w && now.h === next.h ? now : next));
       board.style.width = `${width}px`;
-      board.style.height = `${Math.round((width * WIDE.h) / WIDE.w)}px`;
+      board.style.height = `${Math.round((width * next.h) / next.w)}px`;
       const pixels = Math.round(Math.min(2560, width * Math.max(1, window.devicePixelRatio || 1)));
-      if (canvas.width !== pixels) {
+      const high = Math.round((pixels * next.h) / next.w);
+      if (canvas.width !== pixels || canvas.height !== high) {
         canvas.width = pixels;
-        canvas.height = Math.round((pixels * WIDE.h) / WIDE.w);
+        canvas.height = high;
       }
       player.redraw();
     };
@@ -178,8 +186,10 @@ export function WhiteboardCanvas({
     canvas.height = 1080;
     const ctx = canvas.getContext('2d')!;
     ctx.scale(canvas.width / WIDE.w, canvas.width / WIDE.w);
-    setPrints(finishedPages(player.film).map((frame) => {
-      paintBoard(ctx, player.film, frame, 'white');
+    // On paper the pages are wide, whatever it is watched on.
+    const film = player.film.shape === WIDE ? player.film : buildFilm(player.film.steps.map((item) => item.step), player.film.dir, WIDE);
+    setPrints(finishedPages(film).map((frame) => {
+      paintBoard(ctx, film, frame, 'white');
       return canvas.toDataURL('image/png');
     }));
   };
@@ -220,6 +230,7 @@ export function WhiteboardCanvas({
   return (
     <div ref={shellRef} className="board-shell" data-board-theme={theme} dir={dir}>
       <header className="board-topbar">
+        <button type="button" className="board-ctrl-btn board-exit" onClick={onResetLesson} aria-label={t('Close')}><IconX size={18} /></button>
         <div className="board-title-group">
           <h1>{meta?.title || t('Whiteboard')}</h1>
           {streaming ? (
@@ -252,18 +263,22 @@ export function WhiteboardCanvas({
                   <i className="tall" aria-hidden="true" />
                   <span><b>{t('Reel')}</b><small>{t('Upright, 9:16, for Reels, Shorts and TikTok')}</small></span>
                 </button>
+                <button type="button" role="menuitem" className="board-menu-pdf" onClick={() => { setChoosing(false); print(); }}>
+                  <i className="sheet" aria-hidden="true" />
+                  <span><b>{t('PDF')}</b><small>{t('Print or save as PDF')}</small></span>
+                </button>
               </div>
             )}
           </div>
-          <button type="button" className="board-ctrl-btn" onClick={print} disabled={locked} title={t('Print or save as PDF')}>
+          <button type="button" className="board-ctrl-btn board-wide-only" onClick={print} disabled={locked} title={t('Print or save as PDF')}>
             <IconDownload size={15} />
             <span>{t('PDF')}</span>
           </button>
-          <button type="button" className="board-ctrl-btn" onClick={onResetLesson}>
+          <button type="button" className="board-ctrl-btn board-wide-only" onClick={onResetLesson}>
             <IconPlus size={15} />
             <span>{t('New lesson')}</span>
           </button>
-          <button type="button" className="board-ctrl-btn" onClick={switchFullscreen} title={t('Full screen')} aria-label={t('Full screen')}>
+          <button type="button" className="board-ctrl-btn board-wide-only" onClick={switchFullscreen} title={t('Full screen')} aria-label={t('Full screen')}>
             <IconExpand size={15} />
           </button>
         </div>
@@ -312,7 +327,7 @@ export function WhiteboardCanvas({
           <canvas ref={canvasRef} role="img" aria-label={meta?.title || t('Whiteboard')} onClick={() => { if (ready && !open) player.toggle(); }} />
           {!ready && streaming && <div className="board-cover"><Stage text={stage || t('Setting up the whiteboard…')} /></div>}
           {card && step?.kind === 'ask' && (
-            <AnswerButtons card={card} question={step.question} options={step.options} onAnswer={(choice) => player.answer(choice)} />
+            <AnswerButtons card={card} shape={shape} question={step.question} options={step.options} onAnswer={(choice) => player.answer(choice)} />
           )}
           {!open && (status === 'paused' || status === 'ended') && (
             <button type="button" className="board-big-play" onClick={() => player.play()} aria-label={status === 'ended' ? t('Play again') : t('Play')}>
@@ -322,6 +337,7 @@ export function WhiteboardCanvas({
         </div>
       </div>
 
+      <div className="board-foot">
       {(!voice || !step?.voice) && subtitle && <p className="board-subtitle" dir="auto">{subtitle}</p>}
 
       <footer className="board-dock">
@@ -353,13 +369,14 @@ export function WhiteboardCanvas({
             <button type="button" className="board-ctrl-btn" onClick={() => setSpeedIdx((i) => (i + 1) % SPEEDS.length)} title={t('Playback speed')}>
               {speed}×
             </button>
-            <button type="button" className={`board-ctrl-btn${voice ? ' on' : ''}`} onClick={() => setVoice((on) => !on)} aria-pressed={voice} title={t('Voice narration')}>
+            <button type="button" className={`board-ctrl-btn${voice ? ' on' : ''}`} onClick={() => setVoice((on) => !on)} aria-pressed={voice} aria-label={t('Voice narration')} title={t('Voice narration')}>
               {voice ? <IconVolume size={15} /> : <IconVolumeOff size={15} />}
-              <span>{voice ? t('Voice on') : t('Voice off')}</span>
+              <span className="board-voice-label">{voice ? t('Voice on') : t('Voice off')}</span>
             </button>
           </div>
         </div>
       </footer>
+      </div>
 
       {prints.length > 0 && <div className="board-print">{prints.map((src, i) => <img key={i} src={src} alt="" />)}</div>}
     </div>

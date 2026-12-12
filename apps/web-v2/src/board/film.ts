@@ -30,6 +30,14 @@ export const TALL: BoardShape = {
   w: 720, h: 1280, area: { left: 28, right: 692, top: 262, bottom: 1010 },
   title: { y: 192, size: 46, small: 36, lines: 2, margin: 40 }, sign: { x: 360, y: 1056, size: 32, align: 'center' },
 };
+/** A phone held upright: as wide as a reel and as high as the room there is, with nothing over it but the subtitles. */
+export function phoneShape(width: number, height: number): BoardShape {
+  const h = Math.round(clamp((TALL.w * height) / Math.max(1, width), 940, 1560));
+  return {
+    w: TALL.w, h, area: { left: 28, right: 692, top: 150, bottom: h - 165 },
+    title: { ...TALL.title, y: 82 }, sign: { x: 360, y: h - 20, size: 26, align: 'center' },
+  };
+}
 const GAP = 26;
 
 const HAND = '"Caveat Variable", "Aref Ruqaa", "Cairo Variable", "Noto Sans Devanagari", "Yu Gothic", "Malgun Gothic", "Microsoft YaHei", cursive';
@@ -216,7 +224,7 @@ function build(move: DrawMove, key: string, scale: number): Item | null {
       const w = Math.max(item.text.w, item.note?.w ?? 0);
       const h = item.text.h + (item.note ? item.note.h + 4 : 0);
       const round = move.shape === 'circle';
-      sized(round ? w * 1.3 + 48 : w + 48, round ? h * 1.4 + 40 : h + 30);
+      sized((round ? w * 1.3 : w) + 48 * scale, round ? h * 1.4 + 40 * scale : h + 30 * scale);
       item.strokes = (round ? [sketchCirclePath(item.rect.w, item.rect.h, key)] : sketchRectPaths(item.rect.w, item.rect.h, 16, key)).map(stroke);
       return item;
     }
@@ -261,16 +269,18 @@ const overlap = (a: Rect, b: Rect, gap = GAP): number => {
   return w > 0 && h > 0 ? w * h : 0;
 };
 
+const within = (cx: number, cy: number, w: number, h: number, area: BoardShape['area']): Rect => ({
+  x: clamp(cx - w / 2, area.left, Math.max(area.left, area.right - w)),
+  y: clamp(cy - h / 2, area.top, Math.max(area.top, area.bottom - h)),
+  w, h,
+});
+
 /** Where a thing of this size goes: where the tutor wants it, or as near as there is room. */
 function place(w: number, h: number, at: BoardPoint | undefined, taken: Rect[], rtl: boolean, shape: BoardShape): { rect: Rect; clash: number } {
   const { area } = shape;
   let best = { rect: { x: 0, y: 0, w, h }, clash: Infinity };
   const tryAt = (cx: number, cy: number): boolean => {
-    const rect = {
-      x: clamp(cx - w / 2, area.left, Math.max(area.left, area.right - w)),
-      y: clamp(cy - h / 2, area.top, Math.max(area.top, area.bottom - h)),
-      w, h,
-    };
+    const rect = within(cx, cy, w, h, area);
     const clash = taken.reduce((sum, other) => sum + overlap(rect, other), 0);
     if (clash < best.clash) best = { rect, clash };
     return clash === 0;
@@ -301,6 +311,92 @@ function place(w: number, h: number, at: BoardPoint | undefined, taken: Rect[], 
   }
   if (best.clash === Infinity) tryAt(shape.w / 2, shape.h / 2);
   return best;
+}
+
+interface Spot { base: number; scale: number; cx: number; cy: number; w: number; h: number; born: number; gone: number; at: BoardPoint; settled: boolean }
+
+/** The pages of the wide board on an upright one: everything keeps its place among the others, as large as there is room for.
+ * `settled`: what has been seen already, which stays as it is when more of the lesson comes in. */
+function upright(wide: Film, shape: BoardShape, settled: ReadonlyMap<string, Item>): Map<string, Spot> {
+  const { area } = shape;
+  const squeeze = (area.right - area.left) / (WIDE.area.right - WIDE.area.left);
+  const stretch = (area.bottom - area.top) / (WIDE.area.bottom - WIDE.area.top);
+  const spots = new Map<string, Spot>();
+  const pages = new Map<string, Spot[]>();
+  const linked = new Map<Spot, Set<Spot>>();
+  let now = 0;
+  for (const step of wide.steps) {
+    for (const action of step.actions) {
+      now += 1;
+      if (action.type === 'item') {
+        const { x, y, w, h } = action.rect;
+        const [cx, cy] = [x + w / 2, y + h / 2];
+        const seen = settled.get(action.key);
+        const spot: Spot = {
+          base: action.scale, scale: seen ? seen.scale / action.scale : 1, settled: Boolean(seen),
+          cx: seen ? seen.rect.x + seen.rect.w / 2 : area.left + (cx - WIDE.area.left) * squeeze,
+          cy: seen ? seen.rect.y + seen.rect.h / 2 : area.top + (cy - WIDE.area.top) * stretch,
+          w, h, born: now, gone: Infinity, at: [(cx / WIDE.w) * 100, (cy / WIDE.h) * 100],
+        };
+        spots.set(action.key, spot);
+        pages.set(step.page, [...(pages.get(step.page) ?? []), spot]);
+      } else if (action.type === 'erase') {
+        const spot = spots.get(action.on.key);
+        if (spot) spot.gone = now;
+      } else if (action.type === 'arrow') {
+        const [a, b] = action.ends.map((end) => spots.get(end.key));
+        if (a && b) linked.set(a, (linked.get(a) ?? new Set()).add(b));
+      }
+    }
+  }
+  const rectOf = (s: Spot) => within(s.cx, s.cy, s.w * s.scale, s.h * s.scale, area);
+  for (const page of pages.values()) {
+    const pairs = page.flatMap((a, i) => page.slice(i + 1).filter((b) => a.gone > b.born).map((b) => {
+      // An arrow needs some length to be seen.
+      const gap = linked.get(a)?.has(b) || linked.get(b)?.has(a) ? 58 : 22;
+      return { a, b, gap };
+    }));
+    const canShrink = (s: Spot) => !s.settled && s.scale > squeeze;
+    /** Parts everything that meets: by moving up and down, of which there is plenty of room, and by size. */
+    const part = (move: boolean): boolean => {
+      for (let round = 0; round < 240; round += 1) {
+        let met = false;
+        for (const { a, b, gap } of pairs) {
+          const [ra, rb] = [rectOf(a), rectOf(b)];
+          if (!overlap(ra, rb, gap)) continue;
+          const [large, small] = a.scale >= b.scale ? [a, b] : [b, a];
+          const [over, under] = a.cy <= b.cy ? [a, b] : [b, a];
+          // Side by side stays side by side; what was above the other may go further up.
+          const stacked = under.cy - over.cy > 0.3 * ((ra.h + rb.h) / 2);
+          if (move && stacked && large.scale <= 0.86) {
+            const deep = Math.min(ra.y + ra.h, rb.y + rb.h) + gap - Math.max(ra.y, rb.y);
+            const step = Math.min(12, deep / 2 + 1);
+            const up = !over.settled && over.cy - step - (over.h * over.scale) / 2 >= area.top;
+            const down = !under.settled && under.cy + step + (under.h * under.scale) / 2 <= area.bottom;
+            if (up) over.cy -= step;
+            if (down) under.cy += step;
+            if (up || down) { met = true; continue; }
+          }
+          const which = canShrink(large) ? large : canShrink(small) ? small : null;
+          if (!which) continue;
+          which.scale = Math.max(squeeze, which.scale * 0.96);
+          met = true;
+        }
+        if (!met) return !pairs.some(({ a, b }) => overlap(rectOf(a), rectOf(b), 4));
+      }
+      return false;
+    };
+    const before = page.map((s) => ({ ...s }));
+    if (!part(true)) {
+      // Too full for that. Made as small as the board itself was, everything fits just as it did there.
+      page.forEach((s, i) => Object.assign(s, before[i]));
+      part(false);
+    }
+    // Things that were alike stay alike.
+    const least = Math.min(...page.map((s) => s.scale));
+    for (const s of page) if (!s.settled) s.scale = Math.min(s.scale, least * 1.5);
+  }
+  return spots;
 }
 
 function edgePoint(rect: Rect, toX: number, toY: number, gap: number): { x: number; y: number } {
@@ -448,7 +544,13 @@ function cueOf(say: string, item: Item): number | null {
 
 interface Page { items: Map<string, Item>; taken: Rect[]; title?: PageTitle }
 
-export function buildFilm(steps: BoardStep[], dir: 'ltr' | 'rtl', shape: BoardShape = WIDE): Film {
+/** Everything drawn up to this step, for `buildFilm` to keep where it is. */
+export const drawnUpTo = (film: Film, index: number): Map<string, Item> => new Map(
+  film.steps.slice(0, index + 1).flatMap(({ actions }) => actions.flatMap((action) => (action.type === 'item' ? [[action.key, action] as const] : []))),
+);
+
+export function buildFilm(steps: BoardStep[], dir: 'ltr' | 'rtl', shape: BoardShape = WIDE, settled: ReadonlyMap<string, Item> = new Map()): Film {
+  const spots = shape === WIDE ? null : upright(buildFilm(steps, dir, WIDE), shape, settled);
   const pages = new Map<string, Page>();
   let pageId = '';
   const out: FilmStep[] = [];
@@ -492,7 +594,17 @@ export function buildFilm(steps: BoardStep[], dir: 'ltr' | 'rtl', shape: BoardSh
       const before = move.id ? page.items.get(move.id) : undefined;
       if (before) remove(move.id!, before, `${key}-old`); // the same id again means "instead of"
       let item: Item | null = null;
-      for (const scale of [1, 0.84, 0.7]) {
+      const spot = spots?.get(key);
+      if (spot) {
+        item = build(move, key, spot.base * spot.scale);
+        if (item) {
+          const { w, h } = item.rect;
+          item.rect = within(spot.cx, spot.cy, w, h, shape.area);
+          const others = [...page.items.values()].map((other) => other.rect);
+          if (others.some((other) => overlap(item!.rect, other, 4))) item.rect = place(w, h, spot.at, others, dir === 'rtl', shape).rect;
+        }
+      }
+      for (const scale of spots ? [] : [1, 0.84, 0.7]) {
         const tried = build(move, key, scale);
         if (!tried) break;
         const spot = place(tried.rect.w, tried.rect.h, move.at, page.taken, dir === 'rtl', shape);

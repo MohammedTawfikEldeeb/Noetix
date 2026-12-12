@@ -1,7 +1,7 @@
 /** The lesson as a video file: the same film and the same painter as on the screen, frame by frame. */
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { t } from '../i18n';
-import { ASK_VOICE_AT, REACT_TAIL, REACT_VOICE_AT, TALL, buildFilm, guessSpeech, reactionTo, timeBeat, type Film } from './film';
+import { ASK_VOICE_AT, REACT_TAIL, REACT_VOICE_AT, TALL, WIDE, buildFilm, guessSpeech, reactionTo, timeBeat, type Film } from './film';
 import { isMoving, paintBoard, type Frame } from './paint';
 import type { BoardMeta, BoardTheme } from './types';
 import type { BoardVoice } from './voice';
@@ -184,7 +184,9 @@ async function encodeMp4(config: VideoEncoderConfig & { framerate: number }, ree
   let broken: Error | null = null;
   const error = (cause: DOMException) => { broken ??= cause; };
   const video = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error });
-  const audio = new AudioEncoder({ output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error });
+  // Safari describes its AAC in a form that makes the sound of the file silent (bugs.webkit.org/302253).
+  // The muxer writes the right description for AUDIO itself when it is given none.
+  const audio = new AudioEncoder({ output: (chunk) => muxer.addAudioChunk(chunk), error });
   const guard = () => { check(signal); if (broken) throw broken; };
 
   try {
@@ -240,15 +242,17 @@ async function encodeMp4(config: VideoEncoderConfig & { framerate: number }, ree
   }
 }
 
-// ─────────────────────────── WebM, recorded as it plays, where there is no MP4 encoder ───────────────────────────
+// ─────────────────────────── recorded as it plays, where there is no MP4 encoder ───────────────────────────
 
-async function recordWebm(reel: Reel, film: Film, theme: BoardTheme, signal: AbortSignal | undefined, report: Report): Promise<Blob> {
+/** MP4 first: an iPhone does not play WebM. */
+const RECORDINGS = ['video/mp4;codecs=avc1.42e028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+
+async function recordPlaying(audio: AudioContext, reel: Reel, film: Film, theme: BoardTheme, signal: AbortSignal | undefined, report: Report): Promise<Blob> {
   if (typeof MediaRecorder === 'undefined') throw failure();
   const { canvas, ctx } = film.shape === TALL ? makeCanvas(1080, 1920) : makeCanvas(1920, 1080);
   const frameAt = frameFinder(reel);
   const paint = (seconds: number) => paintFrame(ctx, film, frameAt(seconds), theme);
   paint(0);
-  const audio = new AudioContext({ sampleRate: SAMPLE_RATE });
   const speaker = audio.createMediaStreamDestination();
   const buffer = audio.createBuffer(1, reel.pcm.length, SAMPLE_RATE);
   buffer.copyToChannel(reel.pcm, 0);
@@ -257,7 +261,7 @@ async function recordWebm(reel: Reel, film: Film, theme: BoardTheme, signal: Abo
   source.connect(speaker);
   const stream = canvas.captureStream(60);
   for (const track of speaker.stream.getAudioTracks()) stream.addTrack(track);
-  const mimeType = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((type) => MediaRecorder.isTypeSupported(type));
+  const mimeType = RECORDINGS.find((type) => MediaRecorder.isTypeSupported(type));
   const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: 8_000_000 });
   const chunks: Blob[] = [];
   recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
@@ -284,11 +288,10 @@ async function recordWebm(reel: Reel, film: Film, theme: BoardTheme, signal: Abo
     });
     recorder.stop();
     await saved;
-    return new Blob(chunks, { type: mimeType ?? 'video/webm' });
+    return new Blob(chunks, { type: (recorder.mimeType || mimeType || 'video/webm').split(';')[0]! });
   } finally {
     if (recorder.state !== 'inactive') recorder.stop();
     stream.getTracks().forEach((track) => track.stop());
-    await audio.close().catch(() => undefined);
   }
 }
 
@@ -303,9 +306,13 @@ export async function exportWhiteboardVideo(opts: {
 }): Promise<{ blob: Blob; filename: string }> {
   const { theme, signal, onProgress } = opts;
   const reelFormat = opts.format === 'reel';
-  const film = reelFormat ? buildFilm(opts.film.steps.map(({ step }) => step), opts.film.dir, TALL) : opts.film;
+  const shape = reelFormat ? TALL : WIDE;
+  const film = opts.film.shape === shape ? opts.film : buildFilm(opts.film.steps.map(({ step }) => step), opts.film.dir, shape);
   if (!film.steps.length) throw failure();
   const name = (ext: string) => fileName(opts.meta?.title, reelFormat ? `reel.${ext}` : ext);
+  // Phones start sound only right after a tap, so this one is started now, before anything is waited for.
+  const speaker = typeof AudioEncoder === 'undefined' ? new AudioContext({ sampleRate: SAMPLE_RATE }) : null;
+  void speaker?.resume().catch(() => undefined);
   const reel = await buildReel(film, opts.voice, signal, onProgress);
   const config = await videoConfig(reelFormat);
   if (config) {
@@ -313,8 +320,14 @@ export async function exportWhiteboardVideo(opts: {
       return { blob: await encodeMp4(config, reel, film, theme, signal, onProgress), filename: name('mp4') };
     } catch (cause) {
       if (signal?.aborted) throw aborted();
-      console.warn('MP4 encoding failed, recording WebM instead', cause);
+      console.warn('MP4 encoding failed, recording it instead', cause);
     }
   }
-  return { blob: await recordWebm(reel, film, theme, signal, onProgress), filename: name('webm') };
+  const audio = speaker ?? new AudioContext({ sampleRate: SAMPLE_RATE });
+  try {
+    const blob = await recordPlaying(audio, reel, film, theme, signal, onProgress);
+    return { blob, filename: name(blob.type === 'video/mp4' ? 'mp4' : 'webm') };
+  } finally {
+    void audio.close().catch(() => undefined);
+  }
 }

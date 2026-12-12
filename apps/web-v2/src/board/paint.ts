@@ -290,7 +290,7 @@ function drawSurface(ctx: Ctx, theme: BoardTheme, shape: BoardShape): void {
   const { w, h, sign } = shape;
   const scale = ctx.getTransform().a || 1;
   handReady ||= document.fonts.check(handFont(24), SIGNATURE);
-  const key = `${theme}|${w}|${scale.toFixed(3)}|${handReady}`;
+  const key = `${theme}|${w}x${h}|${scale.toFixed(3)}|${handReady}`;
   let canvas = surfaces.get(key);
   if (!canvas) {
     if (surfaces.size > 6) surfaces.clear();
