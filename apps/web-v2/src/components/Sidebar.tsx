@@ -59,6 +59,21 @@ export function Sidebar() {
     reviewQueue(undefined, 1).then((q) => setDue(q.dueCount)).catch(() => undefined);
   }, [session, area]);
 
+  // On a phone the pages are a line that scrolls: the open one is brought into view.
+  const nav = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const show = () => {
+      const line = nav.current;
+      const here = line?.querySelector<HTMLElement>('.nav-item.active');
+      if (!line || !here || line.scrollWidth <= line.clientWidth) return;
+      const [a, b] = [line.getBoundingClientRect(), here.getBoundingClientRect()];
+      line.scrollBy({ left: b.left + b.width / 2 - (a.left + a.width / 2) });
+    };
+    show();
+    // The names get wider when their font arrives.
+    void document.fonts?.ready.then(show);
+  }, [area, session]);
+
   const toggle = () => {
     const next = !collapsed;
     setCollapsed(next);
@@ -84,7 +99,7 @@ export function Sidebar() {
         <button className="icon-btn sm collapse" onClick={toggle} aria-label={collapsed ? t('Expand the sidebar') : t('Collapse the sidebar')} aria-expanded={!collapsed}><IconPanel size={15} /></button>
       </div>
       {session && <NewMenu collapsed={collapsed} />}
-      <div className="nav">
+      <div className="nav" ref={nav}>
         {link({ to: '/library', label: t('Library'), icon: IconLibrary, match: (p) => p.startsWith('/library') })}
         {session && !collapsed && recent.length > 0 && (
           <div className="nav-recent">

@@ -1341,7 +1341,7 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
 @media (max-width: 760px) {
   .sidebar, .sidebar.collapsed { padding: 10px 14px; gap: 10px; align-items: center; flex-wrap: wrap; }
   .sidebar .sidebar-top, .sidebar.collapsed .sidebar-top { flex-direction: row; flex: 0 0 auto; gap: 8px; padding: 0; }
-  .sidebar .sidebar-bottom, .sidebar.collapsed .sidebar-bottom { width: auto; flex: 0 1 auto; margin: 0 0 0 auto; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 6px; }
+  .sidebar .sidebar-bottom, .sidebar.collapsed .sidebar-bottom { width: auto; flex: 0 1 auto; margin: 0; margin-inline-start: auto; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 6px; }
   .sidebar .side-links { display: none; }
   .sidebar .lang-btn { width: 38px; padding: 0; justify-content: center; }
   .sidebar .lang-btn .label { display: none; }
@@ -1351,9 +1351,12 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
   .sidebar .user-row { padding: 0; }
   .sidebar .credit-mini { flex-direction: row; gap: 5px; padding: 0 12px; height: 38px; margin: 0; font-size: 12px; }
   .sidebar .upgrade-mini { flex: 0 0 38px; width: 38px; height: 38px; margin: 0; display: grid; place-items: center; }
-  /* Nav: one row of tabs with their names, scrolling sideways if the phone is very narrow. */
-  .sidebar .nav, .sidebar.collapsed .nav { order: 3; width: 100%; flex-direction: row; flex-wrap: nowrap; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; }
-  .sidebar .nav .nav-item { flex: 1 1 auto; min-width: 0; height: 38px; padding: 0 6px; justify-content: center; gap: 6px; font-size: 13px; }
+  /* Nav: one row of tabs with their names that scrolls sideways: there are more than a phone is wide. */
+  .sidebar .nav, .sidebar.collapsed .nav { order: 3; flex-direction: row; flex-wrap: nowrap; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; width: calc(100% + 28px);
+    /* Fades at both ends, so a page that is cut off reads as more to scroll to. */
+    mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 28px), transparent); }
+  .sidebar .nav .nav-label, .sidebar .nav .nav-recent { display: none; }
+  .sidebar .nav .nav-item, .sidebar.collapsed .nav .nav-item { flex: 0 0 auto; width: auto; height: 38px; padding: 0 12px; justify-content: center; gap: 7px; font-size: 13.5px; white-space: nowrap; }
   .sidebar.collapsed .nav .nav-item .label { display: inline; }
   /* The falling cards stay small and behind the headline and the link box. */
   .tile { scale: 0.62; }
@@ -1537,4 +1540,4 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
 /* A title in another script keeps its own direction but lines up with the rest of the row. */
 .sp-row-main > *, .ns-item-text > *, .nav-recent a, .ns-step span { text-align: match-parent; }
 .sidebar > * { flex-shrink: 0; }
-.sidebar-bottom > .lang-pick + .btn { margin-top: 10px; }
+@media (min-width: 761px) { .sidebar-bottom > .lang-pick + .btn { margin-top: 10px; } }
