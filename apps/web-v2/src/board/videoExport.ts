@@ -3,6 +3,7 @@ import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { t } from '../i18n';
 import { ASK_VOICE_AT, REACT_TAIL, REACT_VOICE_AT, TALL, WIDE, buildFilm, guessSpeech, reactionTo, timeBeat, type Film } from './film';
 import { isMoving, paintBoard, type Frame } from './paint';
+import type { AacPacket } from './softAac';
 import type { BoardMeta, BoardTheme } from './types';
 import type { BoardVoice } from './voice';
 
@@ -148,12 +149,46 @@ function makeCanvas(width: number, height: number): { canvas: HTMLCanvasElement;
 
 const AUDIO: AudioEncoderConfig = { codec: 'mp4a.40.2', numberOfChannels: 1, sampleRate: SAMPLE_RATE, bitrate: 128_000 };
 
+/** Safari is slow to say what it can do, or never says. Then it is tried: an encoder that stops is given up on anyway. */
+const asked = <T,>(question: Promise<T>, unanswered: T): Promise<T> =>
+  Promise.race([question, new Promise<T>((resolve) => { window.setTimeout(resolve, 1000, unanswered); })]);
+
+/** Whether the sound is left to the browser. Not to Safari, which is what every browser on an iPhone is. */
+async function encodesSound(): Promise<boolean> {
+  if (typeof AudioEncoder === 'undefined' || navigator.vendor.startsWith('Apple')) return false;
+  return asked(AudioEncoder.isConfigSupported(AUDIO).then(({ supported }) => Boolean(supported), () => false), false);
+}
+
+/** The share of the progress that the sound takes when the page encodes it. */
+const SOUND_PERCENT = 15;
+
+async function ownSound(reel: Reel, signal: AbortSignal | undefined, report: Report): Promise<AacPacket[]> {
+  const { encodeAac } = await import('./softAac');
+  let last = performance.now();
+  let timer = 0;
+  const alive = (done: number) => {
+    check(signal);
+    last = performance.now();
+    report?.({ phase: 'render', percent: Math.round(done * SOUND_PERCENT) });
+  };
+  const stalled = new Promise<never>((_, reject) => {
+    timer = window.setInterval(() => {
+      if (signal?.aborted) reject(aborted());
+      else if (performance.now() - last > 15_000) reject(new Error('sound encoder stalled'));
+    }, 250);
+  });
+  try {
+    return await Promise.race([encodeAac(reel.pcm, SAMPLE_RATE, AUDIO.bitrate!, alive), stalled]);
+  } finally {
+    window.clearInterval(timer);
+  }
+}
+
 type Mp4Config = VideoEncoderConfig & { framerate: number };
 
 /** What this device says it can encode, best first. It may still fail at one of them, so the others are kept. */
 async function videoConfigs(upright: boolean): Promise<Mp4Config[]> {
-  if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined') return [];
-  if (!(await AudioEncoder.isConfigSupported(AUDIO).catch(() => null))?.supported) return [];
+  if (typeof VideoEncoder === 'undefined') return [];
   // A phone would take twice as long and twice the memory for a smoothness nobody sees on it.
   const phone = window.matchMedia('(pointer: coarse)').matches;
   const found: Mp4Config[] = [];
@@ -162,7 +197,7 @@ async function videoConfigs(upright: boolean): Promise<Mp4Config[]> {
     const [width, height] = upright ? [short, long] : [long, short];
     for (const codec of codecs) {
       const config = { codec, width, height, bitrate, framerate: fps, avc: { format: 'avc' as const } };
-      if (!(await VideoEncoder.isConfigSupported(config).catch(() => null))?.supported) continue;
+      if (!(await asked(VideoEncoder.isConfigSupported(config).then(({ supported }) => Boolean(supported), () => false), true))) continue;
       found.push(config);
       break;
     }
@@ -211,7 +246,8 @@ async function finish(encoders: (VideoEncoder | AudioEncoder)[], made: () => num
   }
 }
 
-async function encodeMp4(config: Mp4Config, reel: Reel, film: Film, theme: BoardTheme, signal: AbortSignal | undefined, report: Report): Promise<Blob> {
+/** `sound`: the sound, encoded already; without it the browser does that too. */
+async function encodeMp4(config: Mp4Config, sound: AacPacket[] | null, reel: Reel, film: Film, theme: BoardTheme, signal: AbortSignal | undefined, report: Report): Promise<Blob> {
   const { width, height, framerate: fps } = config;
   const { canvas, ctx } = makeCanvas(width, height);
   const frameAt = frameFinder(reel);
@@ -227,25 +263,25 @@ async function encodeMp4(config: Mp4Config, reel: Reel, film: Film, theme: Board
   let chunks = 0;
   const made = () => chunks;
   const video = new VideoEncoder({ output: (chunk, meta) => { chunks += 1; muxer.addVideoChunk(chunk, meta); }, error });
-  // Safari describes its AAC in a form that makes the sound of the file silent (bugs.webkit.org/302253).
-  // The muxer writes the right description for AUDIO itself when it is given none.
-  const audio = new AudioEncoder({ output: (chunk) => { chunks += 1; muxer.addAudioChunk(chunk); }, error });
+  // The muxer writes the description of AUDIO itself.
+  const audio = sound ? null : new AudioEncoder({ output: (chunk) => { chunks += 1; muxer.addAudioChunk(chunk); }, error });
   const guard = () => { check(signal); if (broken) throw broken; };
 
   report?.({ phase: 'render', percent: 0 });
   try {
     video.configure(config);
-    audio.configure(AUDIO);
+    audio?.configure(AUDIO);
+    for (const { data, timestamp, duration } of sound ?? []) muxer.addAudioChunkRaw(data, 'key', timestamp, duration);
     // The sound goes in a little ahead of the picture, and is not waited for: it is small, and a phone may hold it back.
     const block = 4800;
     let heard = 0;
     const speak = (until: number) => {
-      while (heard < reel.pcm.length && heard < until * SAMPLE_RATE) {
+      while (audio && heard < reel.pcm.length && heard < until * SAMPLE_RATE) {
         guard();
         const data = reel.pcm.slice(heard, heard + block);
-        const sound = new AudioData({ format: 'f32-planar', sampleRate: SAMPLE_RATE, numberOfFrames: data.length, numberOfChannels: 1, timestamp: Math.round((heard / SAMPLE_RATE) * 1e6), data });
-        audio.encode(sound);
-        sound.close();
+        const piece = new AudioData({ format: 'f32-planar', sampleRate: SAMPLE_RATE, numberOfFrames: data.length, numberOfChannels: 1, timestamp: Math.round((heard / SAMPLE_RATE) * 1e6), data });
+        audio.encode(piece);
+        piece.close();
         heard += block;
       }
     };
@@ -282,13 +318,13 @@ async function encodeMp4(config: Mp4Config, reel: Reel, film: Film, theme: Board
     }
     report?.({ phase: 'mux', percent: 100 });
     speak(Infinity);
-    await finish([video, audio], made);
+    await finish(audio ? [video, audio] : [video], made);
     guard();
     muxer.finalize();
     return new Blob([target.buffer], { type: 'video/mp4' });
   } finally {
     if (video.state !== 'closed') video.close();
-    if (audio.state !== 'closed') audio.close();
+    if (audio && audio.state !== 'closed') audio.close();
   }
 }
 
@@ -344,10 +380,14 @@ async function recordPlaying(audio: AudioContext, reel: Reel, film: Film, theme:
     recorder.start(500);
     const begin = audio.currentTime;
     source.start(begin);
+    let [heard, since] = [-1, performance.now()];
     await new Promise<void>((resolve, reject) => {
       const loop = () => {
         if (signal?.aborted) { reject(aborted()); return; }
         const seconds = audio.currentTime - begin;
+        if (seconds !== heard) [heard, since] = [seconds, performance.now()];
+        // The phone has taken the sound away, and the clock with it.
+        else if (performance.now() - since > 8000) { reject(failure()); return; }
         if (seconds >= reel.seconds) { resolve(); return; }
         paint(Math.max(0, seconds));
         report?.({ phase: 'render', percent: Math.min(99, Math.round((seconds / reel.seconds) * 100)) });
@@ -380,16 +420,30 @@ export async function exportWhiteboardVideo(opts: {
   if (!film.steps.length) throw failure();
   const name = (ext: string) => fileName(opts.meta?.title, reelFormat ? `reel.${ext}` : ext);
   // Phones start sound only right after a tap, so this one is started now, before anything is waited for.
-  const speaker = typeof AudioEncoder === 'undefined' ? new AudioContext({ sampleRate: SAMPLE_RATE }) : null;
+  const speaker = typeof VideoEncoder === 'undefined' ? new AudioContext({ sampleRate: SAMPLE_RATE }) : null;
   void speaker?.resume().catch(() => undefined);
   // A phone that goes to sleep stops making the video.
   const awake = await navigator.wakeLock?.request('screen').catch(() => null);
   let audio = speaker;
   try {
     const reel = await buildReel(film, opts.voice, signal, onProgress);
-    for (const config of await videoConfigs(reelFormat)) {
+    onProgress?.({ phase: 'render', percent: 0 });
+    const configs = await videoConfigs(reelFormat);
+    let sound: AacPacket[] | null = null;
+    if (configs.length && !(await encodesSound())) {
       try {
-        return { blob: await encodeMp4(config, reel, film, theme, signal, onProgress), filename: name('mp4') };
+        sound = await ownSound(reel, signal, onProgress);
+      } catch (cause) {
+        if (signal?.aborted) throw aborted();
+        console.warn('The sound could not be encoded', cause);
+        configs.length = 0;
+      }
+    }
+    const pictures: Report = (progress) => onProgress?.(sound && progress.phase === 'render'
+      ? { ...progress, percent: SOUND_PERCENT + Math.round((progress.percent * (100 - SOUND_PERCENT)) / 100) } : progress);
+    for (const config of configs) {
+      try {
+        return { blob: await encodeMp4(config, sound, reel, film, theme, signal, pictures), filename: name('mp4') };
       } catch (cause) {
         if (signal?.aborted) throw aborted();
         console.warn(`MP4 encoding failed at ${config.width}×${config.height}, ${config.framerate} fps`, cause);
