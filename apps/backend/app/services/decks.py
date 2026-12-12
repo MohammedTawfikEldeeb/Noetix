@@ -297,6 +297,15 @@ def parse_line(line: str) -> Any:
         return None
 
 
+def _escape_stray_backslashes(text: str) -> str:
+    """Models write LaTeX such as `\\sigma` with one backslash, which is not valid JSON."""
+    return re.sub(
+        r'\\(u[0-9a-fA-F]{4}|["\\/bfnrt]|)',
+        lambda match: match.group(0) if match.group(1) else "\\\\",
+        text,
+    )
+
+
 async def json_lines(chunks: AsyncIterator[str]) -> AsyncIterator[Any]:
     """Complete top-level JSON objects from a stream of model text, as soon as each one closes.
 
@@ -358,7 +367,10 @@ async def json_lines(chunks: AsyncIterator[str]) -> AsyncIterator[Any]:
                 try:
                     yield json.loads(text)
                 except json.JSONDecodeError:
-                    continue
+                    try:
+                        yield json.loads(_escape_stray_backslashes(text))
+                    except json.JSONDecodeError:
+                        continue
 
 
 # ─────────────────────────── the prompt ───────────────────────────
@@ -543,6 +555,7 @@ PURPOSES = {
     "slides": ("slides", "slides", "slides"),
     "quiz": ("quiz questions", "a quiz", "a quiz"),
     "flashcards": ("flashcards", "flashcards", "flashcards"),
+    "whiteboard": ("a lesson taught on a whiteboard", "a whiteboard lesson", "a whiteboard lesson"),
 }
 
 

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
@@ -14,6 +17,7 @@ from app.config.settings import settings
 from app.main import app
 from app.routes import content as content_routes
 from app.services.billing.quotas import Quotas
+from app.services import r2_storage
 from app.services.r2_storage import pdf_storage_key, presign_get_pdf, presign_put_pdf
 from tests.billing_factories import catalog as make_catalog, model, plan, pricing
 
@@ -43,6 +47,9 @@ class _StubSession:
         if "sum(" in text_sql.lower():
             return self.used_bytes
         return self.content
+
+    async def scalars(self, _statement):
+        return []
 
     async def delete(self, item):
         self.deleted.append(item)
@@ -196,3 +203,53 @@ def test_starter_storage_cap_refuses_file_over_500mb_limit(monkeypatch):
         assert err["required_plan"] == "pro"
     finally:
         app.dependency_overrides.clear()
+
+
+def test_signed_list_request_matches_the_published_aws_example(monkeypatch):
+    """docs.aws.amazon.com, "Signature Calculations: Transferring Payload in a Single Chunk", GET Bucket (List Objects)."""
+    monkeypatch.setattr(settings, "r2_endpoint_url", "https://examplebucket.s3.amazonaws.com")
+    monkeypatch.setattr(settings, "r2_access_key_id", "AKIAIOSFODNN7EXAMPLE")
+    monkeypatch.setattr(settings, "r2_secret_access_key", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
+    monkeypatch.setattr(settings, "r2_bucket_name", "examplebucket")
+    monkeypatch.setattr(r2_storage, "_R2_REGION", "us-east-1")
+    monkeypatch.setattr(r2_storage, "_canonical_uri", lambda *_args: "/")
+    url, headers = r2_storage._signed_headers(
+        "GET", "", now=datetime(2013, 5, 24, tzinfo=timezone.utc), query={"prefix": "J", "max-keys": "2"}
+    )
+    assert url == "https://examplebucket.s3.amazonaws.com/?max-keys=2&prefix=J"
+    assert headers["Authorization"].endswith("Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7")
+
+
+@pytest.mark.asyncio
+async def test_small_files_are_stored_read_and_deleted_by_prefix(monkeypatch):
+    for name in ("r2_account_id", "r2_access_key_id", "r2_secret_access_key", "r2_bucket_name"):
+        monkeypatch.setattr(settings, name, "test")
+    files: dict[str, tuple[bytes, str]] = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        key = request.url.path.removeprefix("/test/")
+        assert request.headers["x-amz-content-sha256"] == hashlib.sha256(request.content).hexdigest()
+        if request.method == "PUT":
+            files[key] = (request.content, request.headers["content-type"])
+            return httpx.Response(200)
+        if not key:
+            found = [k for k in sorted(files) if k.startswith(request.url.params["prefix"])][:2]  # pages of two
+            return httpx.Response(200, text="".join(f"<Contents><Key>{k}</Key></Contents>" for k in found))
+        if key not in files:
+            return httpx.Response(404)
+        data, media_type = files[key]
+        return httpx.Response(200, content=data, headers={"content-type": media_type})
+
+    async def delete(key):
+        files.pop(key)
+        return True
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(r2_storage, "shared_client", lambda *_args, **_kwargs: client)
+    monkeypatch.setattr(r2_storage, "delete_object", delete)
+    for name in ("a/1", "a/2", "a/3", "b/1"):
+        await r2_storage.put_object(name, name.encode(), "audio/mpeg")
+    assert await r2_storage.get_object("a/1") == (b"a/1", "audio/mpeg")
+    assert await r2_storage.get_object("a/9") is None
+    assert await r2_storage.delete_prefix("a/") is True
+    assert list(files) == ["b/1"]

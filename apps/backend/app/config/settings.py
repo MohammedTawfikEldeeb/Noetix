@@ -104,6 +104,25 @@ class Settings(BaseSettings):
     r2_endpoint_url: str | None = None
     r2_presign_ttl_seconds: int = Field(default=600, ge=60, le=3600)
 
+    # Neural Text-to-Speech for Whiteboard Tutor ("auto" prefers Cartesia -> OpenAI -> local edge in dev).
+    tts_provider: str = "auto"
+    tts_fallback_provider: str | None = None
+    cartesia_api_key: str | None = None
+    cartesia_api_base: str = "https://api.cartesia.ai"
+    cartesia_api_version: str = "2026-08-14"
+    cartesia_model_id: str = "sonic-3.6"
+    cartesia_voice_id: str = "30894953-bcce-41fe-892c-15ce19c843ff"
+    cartesia_voices: dict[str, str] = {}
+    # The Egyptian voices of the tutor; without a key Egyptian is not offered.
+    elevenlabs_api_key: str | None = None
+    elevenlabs_model_id: str = "eleven_v4_turbo"
+    # Requests at once, as the plan allows (Starter: 3); the rest wait their turn.
+    elevenlabs_concurrency: int = Field(default=3, ge=1, le=100)
+    openai_api_key: str | None = None
+    openai_tts_base: str = "https://api.openai.com/v1"
+    openai_tts_model: str = "gpt-4o-mini-tts"
+    openai_tts_voice: str = "coral"
+
     @property
     def r2_configured(self) -> bool:
         return bool(

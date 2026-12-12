@@ -83,12 +83,14 @@ class UnmeteredLLM:
         temperature: float | None = DEFAULT_TEMPERATURE,
         max_tokens: int | None = None,
         response_format: dict[str, object] | None = None,
+        reasoning_effort: str | None = None,
     ) -> AsyncIterator[str]:
         return get_llm_provider().stream_chat(
             messages,
             temperature=temperature,
             max_tokens=max_tokens,
             response_format=response_format,
+            reasoning_effort=reasoning_effort,
         )
 
     async def complete(
@@ -241,6 +243,7 @@ class MeteredLLM:
         temperature: float | None = DEFAULT_TEMPERATURE,
         max_tokens: int | None = None,
         response_format: dict[str, object] | None = None,
+        reasoning_effort: str | None = None,
     ) -> AsyncIterator[str]:
         request_id = uuid.uuid4()
         input_chars = sum(len(message.get("content", "")) for message in messages)
@@ -258,6 +261,7 @@ class MeteredLLM:
                 temperature=temperature,
                 response_format=response_format,
                 cache_prompt=self.model.explicit_cache,
+                **({"reasoning_effort": reasoning_effort} if reasoning_effort else {}),
             )
             async with aclosing(stream):
                 async for chunk in stream:
@@ -401,6 +405,7 @@ async def authorize_ai_call(
     route: str,
     requested_model: str | None = None,
     pinned_models: Sequence[str] | None = None,
+    flat_price: bool = False,
 ) -> MeteredLLM | UnmeteredLLM:
     """Resolve the model for this request and spend its unit of quota, or refuse before any
     response starts.
@@ -408,6 +413,7 @@ async def authorize_ai_call(
     `pinned_models` is for routes that choose their own models (slide decks): the first one
     that is active runs, the rest are fallbacks for `MeteredLLM.switch_model`, and the user's
     own model choice is ignored. Only basic-tier models count, so the quota stays the same.
+    With `flat_price` the action costs its base price whichever of them runs.
 
     `requested_model` is checked against the user's plan (400 unknown, 403 not in plan);
     without one the plan default is used.
@@ -429,7 +435,7 @@ async def authorize_ai_call(
             fallbacks = [(spec, catalog.max_output_for(spec)) for spec in pinned[1:]]
         else:
             model = resolve_model(catalog, quotas.plan_id, requested=requested_model)
-        multiplier = catalog.credits_for(model)
+        multiplier = 1 if flat_price else catalog.credits_for(model)
         cost = action_credits(route, multiplier)
         fair_use_spent = False
         spent = CreditSpend()

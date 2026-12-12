@@ -172,12 +172,14 @@ async def stream_items(
     max_items: int,
     meta_event: Callable[[dict | None], dict],
     temperature: float = 0.5,
+    reasoning_effort: str | None = None,
 ) -> AsyncIterator[str]:
     """Streams the model's JSON Lines: an optional `{"type": meta_type, …}` line (kept raw in
     `holder.meta`), then one item per line, each checked by `normalize(raw, index)` and sent as an
     `item_event` event. A `meta` event built by `meta_event(holder.meta)` goes just before the first item. Too few items moves to the next pinned model (a `reset` event tells the
     client to clear what it drew); when none is left, raises NothingUsable after the refund, or
     the provider's error when the last model failed outright."""
+    options: dict[str, Any] = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
     while True:
         holder.items, holder.meta = [], None
         failure: LLMProviderError | None = None
@@ -190,7 +192,7 @@ async def stream_items(
                 yield piece
 
         try:
-            stream = watched(llm.stream_chat(messages, temperature=temperature, max_tokens=max_tokens))
+            stream = watched(llm.stream_chat(messages, temperature=temperature, max_tokens=max_tokens, **options))
             async with aclosing(json_lines(stream)) as lines:
                 async for raw in lines:
                     if isinstance(raw, dict) and raw.get("type") == meta_type:

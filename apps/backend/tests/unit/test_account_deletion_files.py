@@ -29,7 +29,11 @@ def _storage(monkeypatch, rows, *, configured=True, failing=()):
         return key not in failing
 
     monkeypatch.setattr(auth_routes, "get_user_session", user_session)
+    async def delete_prefix(_prefix):
+        return True
+
     monkeypatch.setattr(auth_routes, "delete_r2_object", delete)
+    monkeypatch.setattr(auth_routes, "delete_r2_prefix", delete_prefix)
     monkeypatch.setattr(auth_routes, "is_r2_configured", lambda: configured)
     return deleted
 

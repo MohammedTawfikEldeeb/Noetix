@@ -1,4 +1,4 @@
-"""Quiz, flashcard and slide generation that outlives the request that started it.
+"""Quiz, flashcard, slide and whiteboard generation that outlives the request that started it.
 
 A generation used to run inside its HTTP response: a refresh, a closed tab or a switched panel
 dropped the connection, the generator was cancelled and nothing was saved, although the model
@@ -26,7 +26,7 @@ from app.utils.sse import sse_event
 
 logger = logging.getLogger(__name__)
 
-JobKind = Literal["quiz", "flashcards", "deck"]
+JobKind = Literal["quiz", "flashcards", "deck", "whiteboard"]
 
 # How long a finished job stays readable, so a client that comes back just after the end still
 # sees the final event (the saved quiz, set or deck).

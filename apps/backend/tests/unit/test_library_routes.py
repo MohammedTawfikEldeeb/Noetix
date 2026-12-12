@@ -140,6 +140,9 @@ def test_delete_content_removes_owned_item_and_returns_404_when_missing():
                 return item
             return None
 
+        async def scalars(self, _statement):
+            return []  # no whiteboard lessons were made from it
+
         async def delete(self, row):
             deleted.append(row)
 

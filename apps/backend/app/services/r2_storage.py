@@ -7,9 +7,12 @@ browser and R2 — never through the API server's RAM or bandwidth.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
+import html
 import logging
+import re
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode, urlparse
 from uuid import UUID
@@ -17,6 +20,7 @@ from uuid import UUID
 import httpx
 
 from app.config.settings import settings
+from app.utils.http import shared_client
 
 logger = logging.getLogger(__name__)
 
@@ -136,8 +140,18 @@ def presign_get_pdf(key: str, *, ttl_seconds: int | None = None) -> tuple[str, i
     return presign_url("GET", key, ttl_seconds=ttl_seconds)
 
 
-def _signed_headers(method: str, key: str, *, now: datetime | None = None) -> tuple[str, dict[str, str]]:
-    """Build URL and SigV4 Authorization headers for server-side `HEAD` / `DELETE`."""
+def _signed_headers(
+    method: str,
+    key: str,
+    *,
+    now: datetime | None = None,
+    payload: bytes = b"",
+    query: dict[str, str] | None = None,
+) -> tuple[str, dict[str, str]]:
+    """Build URL and SigV4 Authorization headers for a server-side request. An empty `key` is the
+    bucket itself."""
+    payload_sha256 = hashlib.sha256(payload).hexdigest() if payload else _EMPTY_SHA256
+    canonical_query = urlencode(sorted((query or {}).items()), quote_via=quote, safe="-_.~")
     if not is_r2_configured():
         raise R2StorageError("Cloudflare R2 is not configured.")
 
@@ -155,16 +169,16 @@ def _signed_headers(method: str, key: str, *, now: datetime | None = None) -> tu
     signed_headers = "host;x-amz-content-sha256;x-amz-date"
     canonical_headers = (
         f"host:{netloc}\n"
-        f"x-amz-content-sha256:{_EMPTY_SHA256}\n"
+        f"x-amz-content-sha256:{payload_sha256}\n"
         f"x-amz-date:{amz_date}\n"
     )
     canonical_request = "\n".join([
         method.upper(),
         canonical_uri,
-        "",
+        canonical_query,
         canonical_headers,
         signed_headers,
-        _EMPTY_SHA256,
+        payload_sha256,
     ])
     string_to_sign = "\n".join([
         "AWS4-HMAC-SHA256",
@@ -181,9 +195,9 @@ def _signed_headers(method: str, key: str, *, now: datetime | None = None) -> tu
         f"AWS4-HMAC-SHA256 Credential={access_key}/{credential_scope}, "
         f"SignedHeaders={signed_headers}, Signature={signature}"
     )
-    url = f"{scheme}://{netloc}{canonical_uri}"
+    url = f"{scheme}://{netloc}{canonical_uri}" + (f"?{canonical_query}" if canonical_query else "")
     headers = {
-        "x-amz-content-sha256": _EMPTY_SHA256,
+        "x-amz-content-sha256": payload_sha256,
         "x-amz-date": amz_date,
         "Authorization": authorization,
     }
@@ -204,6 +218,60 @@ async def head_object(key: str) -> int | None:
         return int(length) if length is not None else 0
     except ValueError as error:
         raise R2StorageError("R2 returned an invalid Content-Length header.") from error
+
+
+# Small files (a sentence of the whiteboard tutor's voice) do go through the API server.
+_SMALL_FILE_TIMEOUT = httpx.Timeout(10.0, connect=3.0)
+_DELETE_CONCURRENCY = 16
+
+
+async def get_object(key: str) -> tuple[bytes, str] | None:
+    """A small object and its media type, or None if it is not in R2."""
+    url, headers = _signed_headers("GET", key)
+    response = await shared_client("r2", timeout=_SMALL_FILE_TIMEOUT).get(url, headers=headers)
+    if response.status_code == 404:
+        return None
+    if response.status_code != 200:
+        raise R2StorageError(f"R2 GET failed with HTTP {response.status_code}.")
+    return response.content, response.headers.get("content-type") or "application/octet-stream"
+
+
+async def put_object(key: str, data: bytes, media_type: str) -> None:
+    url, headers = _signed_headers("PUT", key, payload=data)
+    response = await shared_client("r2", timeout=_SMALL_FILE_TIMEOUT).put(
+        url, headers=headers | {"Content-Type": media_type}, content=data
+    )
+    if response.status_code not in (200, 201):
+        raise R2StorageError(f"R2 PUT failed with HTTP {response.status_code}.")
+
+
+async def delete_prefix(prefix: str) -> bool:
+    """Delete every object under `prefix`. True when nothing is left, also when R2 is not in use."""
+    if not is_r2_configured():
+        return True
+    limit = asyncio.Semaphore(_DELETE_CONCURRENCY)
+
+    async def remove(key: str) -> bool:
+        async with limit:
+            return await delete_object(key)
+
+    try:
+        for _ in range(100):
+            # Always the first page: what was on it before is deleted by now.
+            url, headers = _signed_headers("GET", "", query={"list-type": "2", "prefix": prefix})
+            response = await shared_client("r2", timeout=_SMALL_FILE_TIMEOUT).get(url, headers=headers)
+            if response.status_code != 200:
+                logger.warning("R2 LIST %s returned HTTP %s", prefix, response.status_code)
+                return False
+            keys = [html.unescape(key) for key in re.findall(r"<Key>(.*?)</Key>", response.text)]
+            if not keys:
+                return True
+            if not all(await asyncio.gather(*(remove(key) for key in keys))):
+                return False
+        return False
+    except (httpx.HTTPError, R2StorageError) as error:
+        logger.warning("R2 LIST %s failed: %s", prefix, error)
+        return False
 
 
 async def delete_object(key: str) -> bool:

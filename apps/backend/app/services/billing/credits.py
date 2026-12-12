@@ -43,6 +43,8 @@ ACTION_CREDITS: dict[str, int] = {
     "quiz": 2,
     "flashcards": 2,
     "slide_deck": 3,
+    # Mostly the tutor's voice: about $0.14 a lesson, $0.24 at most (2026-12-12).
+    "whiteboard": 50,
     "pdf_ocr": 1,
     "questions": 0,
     "slide_rewrite": 0,
@@ -56,6 +58,7 @@ PUBLIC_ACTION_CREDITS: dict[str, int] = {
     "quiz": ACTION_CREDITS["quiz"],
     "flashcards": ACTION_CREDITS["flashcards"],
     "slides": ACTION_CREDITS["slide_deck"],
+    "whiteboard": ACTION_CREDITS["whiteboard"],
     "ocr_page": ACTION_CREDITS["pdf_ocr"],
 }
 

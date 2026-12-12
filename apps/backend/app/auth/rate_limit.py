@@ -50,6 +50,18 @@ EXTENSION_CONNECT_LIMIT = 30
 EXTENSION_CONNECT_WINDOW = timedelta(hours=1)
 
 
+# A sentence of a whiteboard lesson is fetched once and kept by the page; the rest is room for a
+# failed download or a second tab.
+BOARD_VOICE_LIMIT = 4
+BOARD_VOICE_WINDOW = timedelta(days=7)
+
+
+async def limit_board_voice(key: str) -> None:
+    """Caps how often one sentence of a paid whiteboard lesson is turned into speech."""
+    await _limit(f"board-voice:{key}", BOARD_VOICE_LIMIT, BOARD_VOICE_WINDOW,
+                 "This part of the lesson was already played too many times.")
+
+
 async def limit_user_questions(user_id) -> None:
     """Caps unmetered suggested-question calls per signed-in user."""
     await _limit(f"user-questions:{user_id}", USER_QUESTIONS_LIMIT, USER_QUESTIONS_WINDOW,

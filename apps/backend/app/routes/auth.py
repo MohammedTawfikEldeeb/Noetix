@@ -25,7 +25,8 @@ from app.services.email import send_email, welcome_email
 from app.services.payments.base import PaymentError
 from app.services.payments.registry import get_provider
 from app.schemas.decks import DeckLength, Theme
-from app.services.r2_storage import delete_object as delete_r2_object, is_r2_configured, pdf_storage_key
+from app.services.r2_storage import delete_object as delete_r2_object, delete_prefix as delete_r2_prefix, is_r2_configured, pdf_storage_key
+from app.services.whiteboards import voice_prefix
 
 logger = logging.getLogger("noetix.auth")
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -344,7 +345,8 @@ async def _delete_cloud_files(user_id: UUID) -> None:
         async with limit:
             return await delete_r2_object(key)
 
-    results = await asyncio.gather(*(remove(key) for key in sorted(keys)))
+    results = list(await asyncio.gather(*(remove(key) for key in sorted(keys))))
+    results.append(await delete_r2_prefix(voice_prefix(user_id)))  # the voice of kept whiteboard lessons
     if not all(results):
         logger.warning(
             "auth.account_deletion_files_failed",

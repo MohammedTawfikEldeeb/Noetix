@@ -16,6 +16,7 @@ from app.routes.decks import router as decks_router
 from app.routes.quizzes import router as quizzes_router
 from app.routes.flashcards import router as flashcards_router
 from app.routes.study_jobs import router as study_jobs_router
+from app.routes.whiteboard import router as whiteboard_router
 
 api_router = APIRouter()
 api_router.include_router(health_router)
@@ -34,3 +35,4 @@ api_router.include_router(decks_router)
 api_router.include_router(quizzes_router)
 api_router.include_router(flashcards_router)
 api_router.include_router(study_jobs_router)
+api_router.include_router(whiteboard_router)

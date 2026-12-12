@@ -168,7 +168,7 @@ def test_each_plan_has_its_monthly_credits(make_user):
         user = make_user(plan=None if plan == "free" else plan)
         body = balance(user)
         assert body["plan"]["limit"] == monthly and body["balance"] == monthly and body["plan"]["resets_at"]
-        assert body["actions"] == {"summary": 1, "chat": 1, "note_draft": 1, "quiz": 2, "flashcards": 2, "slides": 3, "ocr_page": 1}
+        assert body["actions"] == {"summary": 1, "chat": 1, "note_draft": 1, "quiz": 2, "flashcards": 2, "slides": 3, "whiteboard": 50, "ocr_page": 1}
         assert [p["id"] for p in body["packs"]] == ["credits_300", "credits_1000", "credits_2500"]
 
 

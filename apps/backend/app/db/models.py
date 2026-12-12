@@ -404,6 +404,35 @@ class QuizAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class Whiteboard(TimestampMixin, Base):
+    """A whiteboard lesson kept for a paying plan. `steps` is what the tutor says and draws
+    (app/services/whiteboard.py). The recordings of the voice are in R2 (app/services/whiteboards.py)."""
+
+    __tablename__ = "whiteboards"
+    __table_args__ = (
+        CheckConstraint("dir IN ('ltr', 'rtl')", name="ck_whiteboards_dir"),
+        CheckConstraint("style IN ('simple', 'structured', 'exam')", name="ck_whiteboards_style"),
+        CheckConstraint("jsonb_typeof(steps) = 'array'", name="ck_whiteboards_steps_array"),
+        ForeignKeyConstraint(["content_id", "user_id"], ["content_items.id", "content_items.user_id"], ondelete="CASCADE", name="fk_whiteboards_content_owner"),
+        Index("ix_whiteboards_user_content", "user_id", "content_id"),
+        Index("ix_whiteboards_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    content_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    subtitle: Mapped[str] = mapped_column(String(300), nullable=False, server_default=text("''"))
+    language: Mapped[str] = mapped_column(String(35), nullable=False)
+    dir: Mapped[str] = mapped_column(String(3), nullable=False)
+    style: Mapped[str] = mapped_column(String(16), nullable=False)
+    # An id of app/services/tts/catalog.py.
+    voice: Mapped[str | None] = mapped_column(String(32))
+    steps: Mapped[list] = mapped_column(JSONB, nullable=False)
+    complete: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    model: Mapped[str | None] = mapped_column(String(128))
+
+
 class FlashcardDeck(TimestampMixin, Base):
     """A set of flashcards made from a library item; its cards are rows of their own so a review
     updates one card, not the whole deck."""

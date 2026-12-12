@@ -3,12 +3,12 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import desc, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
-from app.db.models import ContentItem, Conversation, FlashcardDeck, Highlight, Note, Quiz, SlideDeck, Summary, UserPreference
+from app.db.models import ContentItem, Conversation, FlashcardDeck, Highlight, Note, Quiz, SlideDeck, Summary, UserPreference, Whiteboard
 from app.db.session import get_system_session, get_user_session
 from app.routes.highlights import highlight_payload
 from app.routes.notes import note_payload
@@ -48,6 +48,7 @@ from app.services.pdf_documents import (
     upsert_pdf_content,
 )
 from app.services.transcripts import transcript_source_hash
+from app.services.whiteboards import delete_voices
 
 router = APIRouter(prefix="/content", tags=["content"])
 
@@ -166,6 +167,7 @@ async def list_library(
 @router.delete("/{content_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_content(
     content_id: UUID,
+    background: BackgroundTasks,
     user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_authenticated_db),
 ) -> None:
@@ -176,7 +178,10 @@ async def delete_content(
     if item.source_type == "pdf":
         body = await pdf_for_content(db, item.id, user.id)
         storage_key = body.storage_key if body else None
+    boards = list(await db.scalars(select(Whiteboard.id).where(Whiteboard.user_id == user.id, Whiteboard.content_id == item.id)))
     await db.delete(item)
+    if boards:
+        background.add_task(delete_voices, user.id, boards)
     if storage_key and is_r2_configured():
         await delete_r2_object(storage_key)
 
