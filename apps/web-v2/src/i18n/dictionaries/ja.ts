@@ -990,7 +990,11 @@ const dictionary: Record<string, string> = {
   "That card would come back in {time}.": "このカードは{time}後にまた出ます。",
   "The time under each button is when the card comes back.": "各ボタンの下の時間は、カードがまた出るまでの時間です。",
   "Your score, and what to review": "スコアと復習するところ",
-  "Go on, answer it": "答えてみてください"
+  "Go on, answer it": "答えてみてください",
+  "On the free plan, the lesson and its voice aren’t saved.": "無料プランでは、レッスンと音声は保存されません。",
+  "If you leave the page, making it again uses credits again. To keep it, download it as a video before you leave.": "ページを離れると、作り直すのに再びクレジットが必要です。残しておくには、離れる前に動画としてダウンロードしてください。",
+  "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "このレッスンは保存されていません。離れると、作り直すのに再びクレジットが必要です。このまま離れますか？",
+  "Got it": "了解"
 };
 
 export default dictionary;

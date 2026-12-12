@@ -990,7 +990,11 @@ const dictionary: Record<string, string> = {
   "That card would come back in {time}.": "Esse cartão voltaria em {time}.",
   "The time under each button is when the card comes back.": "O tempo abaixo de cada botão mostra quando o cartão volta.",
   "Your score, and what to review": "Sua pontuação e o que revisar",
-  "Go on, answer it": "Vá em frente, responda"
+  "Go on, answer it": "Vá em frente, responda",
+  "On the free plan, the lesson and its voice aren’t saved.": "No plano gratuito, a aula e a voz não são salvas.",
+  "If you leave the page, making it again uses credits again. To keep it, download it as a video before you leave.": "Se você sair da página, criar de novo gasta créditos outra vez. Para guardar a aula, baixe-a como vídeo antes de sair.",
+  "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "Esta aula não está salva. Se você sair, criar de novo gasta créditos outra vez. Sair mesmo assim?",
+  "Got it": "Entendi"
 };
 
 export default dictionary;

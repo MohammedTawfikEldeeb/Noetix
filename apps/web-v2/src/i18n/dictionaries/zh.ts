@@ -990,7 +990,11 @@ const dictionary: Record<string, string> = {
   "That card would come back in {time}.": "这张卡片会在{time}后再次出现。",
   "The time under each button is when the card comes back.": "每个按钮下方的时间表示卡片何时再次出现。",
   "Your score, and what to review": "你的得分和需要复习的内容",
-  "Go on, answer it": "来，试着回答"
+  "Go on, answer it": "来，试着回答",
+  "On the free plan, the lesson and its voice aren’t saved.": "免费方案不会保存课程和语音。",
+  "If you leave the page, making it again uses credits again. To keep it, download it as a video before you leave.": "离开页面后，重新制作会再次消耗积分。如需保留，请在离开前将其下载为视频。",
+  "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "此课程未保存。离开后，重新制作会再次消耗积分。仍要离开吗？",
+  "Got it": "知道了"
 };
 
 export default dictionary;

@@ -1,7 +1,7 @@
 /** Plays the lesson: keeps the board on the clock of the voice, and waits for the student at a
  * question. It runs outside React, which only hears about what changes the buttons. */
 import {
-  ASK_VOICE_AT, REACT_TAIL, REACT_VOICE_AT, TURN_SECONDS, WIDE, buildFilm, prepareStep, reactionTo, timeBeat, type Film, type Timeline,
+  ASK_VOICE_AT, REACT_TAIL, REACT_VOICE_AT, TURN_SECONDS, WIDE, buildFilm, prepareStep, reactionTo, timeBeat, type BoardShape, type Film, type Timeline,
 } from './film';
 import { paintBoard, type Frame } from './paint';
 import { BoardVoice, silentClip, type Clip } from './voice';
@@ -25,6 +25,7 @@ const AHEAD = 3;
 export class BoardPlayer {
   readonly voice: BoardVoice;
   film: Film = { steps: [], dir: 'ltr', shape: WIDE };
+  private shape: BoardShape = WIDE;
   readonly replies = new Map<string, number | null>();
   state: PlayerState = { status: 'waiting', step: null, index: -1, ready: 0, open: false };
 
@@ -86,12 +87,25 @@ export class BoardPlayer {
   attach(canvas: HTMLCanvasElement | null): void { this.canvas = canvas; this.dirty = true; }
   redraw(): void { this.dirty = true; }
   setTheme(theme: BoardTheme): void { this.theme = theme; this.dirty = true; }
+  /** Lays the lesson out for another screen, for example when the phone is turned; it goes on from the same moment. */
+  setShape(shape: BoardShape): void {
+    if (shape.w === this.shape.w && shape.h === this.shape.h) return;
+    this.shape = shape;
+    this.film = buildFilm(this.film.steps.map(({ step }) => step), this.film.dir, shape);
+    const current = this.film.steps[this.index];
+    if (current && this.timeline) {
+      // The same things are further apart or closer now, so the pen needs other times for them.
+      const turns = this.from !== null && this.film.steps[this.from]?.page !== current.page;
+      this.timeline = timeBeat(current, this.timeline.speech, turns, this.timelineTurns);
+    }
+    this.dirty = true;
+  }
   setRate(rate: number): void { this.rate = rate; this.talk?.clip?.setRate(rate); }
   setVoice(on: boolean): void { this.voiceOn = on; this.talk?.clip?.setMuted(!on); if (on) this.loadAhead(); }
 
   /** The steps so far. New ones are added at the end; what plays is not disturbed. */
   setLesson(meta: BoardMeta | null, steps: BoardStep[], streaming: boolean): void {
-    if (meta !== this.meta) { this.meta = meta; this.film = { steps: [], dir: meta?.dir ?? 'ltr', shape: WIDE }; this.index = -1; }
+    if (meta !== this.meta) { this.meta = meta; this.film = { steps: [], dir: meta?.dir ?? 'ltr', shape: this.shape }; this.index = -1; }
     this.wanted = steps;
     this.voice.allow(steps);
     this.streaming = streaming;
@@ -153,7 +167,7 @@ export class BoardPlayer {
 
   private reset(): void {
     this.silence();
-    this.film = { steps: [], dir: this.meta?.dir ?? 'ltr', shape: WIDE };
+    this.film = { steps: [], dir: this.meta?.dir ?? 'ltr', shape: this.shape };
     this.prepared.clear();
     this.index = -1;
     this.from = null;
@@ -187,7 +201,7 @@ export class BoardPlayer {
     if (same || !steps.length) return;
     const currentId = this.film.steps[this.index]?.step.id;
     const fromId = this.from === null ? undefined : this.film.steps[this.from]?.step.id;
-    this.film = buildFilm(steps, this.meta?.dir ?? 'ltr');
+    this.film = buildFilm(steps, this.meta?.dir ?? 'ltr', this.shape);
     const find = (id: string | undefined) => (id === undefined ? -1 : this.film.steps.findIndex((s) => s.step.id === id));
     this.index = find(currentId);
     const from = find(fromId);
@@ -341,7 +355,7 @@ export class BoardPlayer {
   private paint(): void {
     const ctx = this.canvas?.getContext('2d');
     if (!ctx || !this.canvas) return;
-    const scale = this.canvas.width / WIDE.w;
+    const scale = this.canvas.width / this.film.shape.w;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     paintBoard(ctx, this.film, this.frame(), this.theme, this.replies);
   }

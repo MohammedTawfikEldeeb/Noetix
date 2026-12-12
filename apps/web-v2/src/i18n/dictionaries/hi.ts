@@ -990,7 +990,11 @@ const dictionary: Record<string, string> = {
   "That card would come back in {time}.": "यह कार्ड {time} बाद वापस आएगा।",
   "The time under each button is when the card comes back.": "हर बटन के नीचे लिखा समय बताता है कि कार्ड कब वापस आएगा।",
   "Your score, and what to review": "आपका स्कोर और क्या दोहराना है",
-  "Go on, answer it": "चलिए, जवाब दीजिए"
+  "Go on, answer it": "चलिए, जवाब दीजिए",
+  "On the free plan, the lesson and its voice aren’t saved.": "मुफ़्त प्लान में पाठ और उसकी आवाज़ सेव नहीं होती।",
+  "If you leave the page, making it again uses credits again. To keep it, download it as a video before you leave.": "पेज छोड़ने पर इसे दोबारा बनाने में फिर से क्रेडिट लगेंगे। इसे रखने के लिए, जाने से पहले वीडियो के रूप में डाउनलोड करें।",
+  "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "यह पाठ सेव नहीं है। जाने पर इसे दोबारा बनाने में फिर से क्रेडिट लगेंगे। फिर भी जाएँ?",
+  "Got it": "समझ गया"
 };
 
 export default dictionary;

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { t, formatDate, formatNumber } from '../i18n';
 import { CostTag } from '../components/Credits';
 import { serverStage } from '../components/GenProgress';
-import { IconArrowRight, IconBoard, IconCheck, IconTrash, IconUpload, IconVolume, PdfMark } from '../components/icons';
+import { IconArrowRight, IconBoard, IconCheck, IconTrash, IconInfo, IconUpload, IconVolume, PdfMark } from '../components/icons';
 import { ErrorNote, SourcePicker, Stage, type SourceKind } from '../components/ui';
 import { BoardExample } from '../board/BoardExample';
 import { VoicePicker } from '../board/VoicePicker';
@@ -31,7 +31,7 @@ import {
 import { boardLanguage, boardLanguages } from '../lib/languages';
 import { extractWebPdf } from '../lib/pdf-extract';
 import { saveWebPdf } from '../lib/pdf-store';
-import { Link, useRouter } from '../lib/router';
+import { Link, useLeaveQuestion, useRouter } from '../lib/router';
 import { SourceBadge } from './HomePage';
 
 const STYLES: { id: BoardStyle; label: string; hint: string }[] = [
@@ -287,7 +287,13 @@ export function BoardPage() {
     }
   };
 
+  // On the free plan nothing is kept: leaving the lesson loses it, and making it again is paid for again.
+  const unsaved = inStudio && !lessonId && (meta ? !meta.boardId : lessons?.keepsLessons === false) && (streaming || steps.length > 0);
+  const leaveQuestion = unsaved ? t('This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?') : null;
+  useLeaveQuestion(leaveQuestion);
+
   const resetLesson = () => {
+    if (leaveQuestion && !window.confirm(leaveQuestion)) return;
     abortRef.current?.abort();
     setInStudio(false);
     setStreaming(false);
@@ -307,6 +313,7 @@ export function BoardPage() {
           streaming={streaming}
           stage={stage}
           error={error}
+          unsaved={unsaved}
           onResetLesson={resetLesson}
         />
       </main>
@@ -518,6 +525,17 @@ export function BoardPage() {
               placeholder={t('For example: focus on the math intuition, or explain as if I am new to this topic.')}
             />
           </label>
+
+          {lessons && !lessons.keepsLessons && (
+            <p className="board-unsaved">
+              <IconInfo size={17} />
+              <span>
+                <b>{t('On the free plan, the lesson and its voice aren’t saved.')}</b>{' '}
+                {t('If you leave the page, making it again uses credits again. To keep it, download it as a video before you leave.')}{' '}
+                <Link to="/pricing">{t('See plans')}</Link>
+              </span>
+            </p>
+          )}
 
           <div className="row">
             <button

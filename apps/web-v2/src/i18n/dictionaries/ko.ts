@@ -990,7 +990,11 @@ const dictionary: Record<string, string> = {
   "That card would come back in {time}.": "이 카드는 {time} 후에 다시 나옵니다.",
   "The time under each button is when the card comes back.": "각 버튼 아래의 시간은 카드가 다시 나오는 때입니다.",
   "Your score, and what to review": "점수와 복습할 내용",
-  "Go on, answer it": "직접 답해 보세요"
+  "Go on, answer it": "직접 답해 보세요",
+  "On the free plan, the lesson and its voice aren’t saved.": "무료 요금제에서는 수업과 음성이 저장되지 않습니다.",
+  "If you leave the page, making it again uses credits again. To keep it, download it as a video before you leave.": "페이지를 나가면 다시 만들 때 크레딧이 또 사용됩니다. 보관하려면 나가기 전에 동영상으로 다운로드하세요.",
+  "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "이 수업은 저장되지 않았습니다. 나가면 다시 만들 때 크레딧이 또 사용됩니다. 그래도 나갈까요?",
+  "Got it": "확인"
 };
 
 export default dictionary;

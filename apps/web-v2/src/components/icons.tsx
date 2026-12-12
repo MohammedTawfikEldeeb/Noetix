@@ -24,6 +24,7 @@ export const IconChevronDown = make('m6 9 6 6 6-6');
 export const IconChevronRight = makeDirectional('m9 6 6 6-6 6');
 export const IconChevronLeft = makeDirectional('m15 6-6 6 6 6');
 export const IconCheck = make('m5 12 5 5 9-10');
+export const IconInfo = make('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v5M12 7.8v.2');
 export const IconPlus = make('M12 5v14M5 12h14');
 export const IconSearch = make('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M20 20l-3.5-3.5');
 export const IconDownload = make('M12 4v12M6 11l6 6 6-6M5 20h14');

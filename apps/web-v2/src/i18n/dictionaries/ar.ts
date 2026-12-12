@@ -1068,7 +1068,11 @@ const dictionary: Record<string, string> = {
   "The key points and formulas on one page": "أهم النقط والمعادلات في صفحة واحدة",
   "Download it as a video, a reel or a PDF": "نزّله فيديو أو ريل أو PDF",
   "Play with the voice": "شغّله بالصوت",
-  "Turn the voice off": "اقفل الصوت"
+  "Turn the voice off": "اقفل الصوت",
+  "On the free plan, the lesson and its voice aren’t saved.": "في الخطة المجانية، الدرس وصوته لا يُحفظان.",
+  "If you leave the page, making it again uses credits again. To keep it, download it as a video before you leave.": "إذا خرجت من الصفحة، فإعادة إنشائه تستهلك رصيدًا من جديد. للاحتفاظ به، نزّله كفيديو قبل أن تخرج.",
+  "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "هذا الدرس غير محفوظ. إذا خرجت، فإعادة إنشائه تستهلك رصيدًا من جديد. هل تريد الخروج؟",
+  "Got it": "فهمت"
 };
 
 export default dictionary;
