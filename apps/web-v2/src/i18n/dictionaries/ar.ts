@@ -1074,6 +1074,11 @@ const dictionary: Record<string, string> = {
   "On the free plan, the lesson and its voice aren’t saved.": "في الخطة المجانية، الدرس وصوته لا يُحفظان.",
   "If you leave the page, making it again uses credits again. To keep it, download it as a video before you leave.": "إذا خرجت من الصفحة، فإعادة إنشائه تستهلك رصيدًا من جديد. للاحتفاظ به، نزّله كفيديو قبل أن تخرج.",
   "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "هذا الدرس غير محفوظ. إذا خرجت، فإعادة إنشائه تستهلك رصيدًا من جديد. هل تريد الخروج؟",
+  "Your video is ready": "الفيديو جاهز",
+  "Voice in {n} of {total} parts.": "الصوت موجود في {n} من {total} جزءًا.",
+  "No sound? Turn off silent mode and turn the volume up.": "لا تسمع شيئًا؟ أوقف الوضع الصامت وارفع مستوى الصوت.",
+  "This video has no sound: the voice could not be loaded.": "هذا الفيديو بلا صوت: تعذّر تحميل الصوت.",
+  "Save or share": "حفظ أو مشاركة",
   "Got it": "فهمت"
 };
 

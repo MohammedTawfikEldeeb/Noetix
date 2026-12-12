@@ -8,7 +8,10 @@ import { ErrorNote, Stage } from '../components/ui';
 import { WIDE, buildFilm, phoneShape, reactionTo, type AskCard, type BoardShape, type Rect } from './film';
 import { finishedPages, paintBoard } from './paint';
 import { BoardPlayer } from './player';
-import { exportWhiteboardVideo, type VideoExportProgress, type VideoFormat } from './videoExport';
+import { createPortal } from 'react-dom';
+import { isPhone } from '../lib/phone';
+import { exportWhiteboardVideo, type ExportedVideo, type VideoExportProgress, type VideoFormat } from './videoExport';
+import { VideoReady } from './VideoReady';
 import type { BoardMeta, BoardStep, BoardTheme } from './types';
 
 const THEME_KEY = 'noetix.v2.boardTheme';
@@ -64,6 +67,7 @@ export function WhiteboardCanvas({
   const [theme, setTheme] = useState<BoardTheme>(savedTheme);
   const [speedIdx, setSpeedIdx] = useState(1);
   const [exporting, setExporting] = useState<VideoExportProgress | null>(null);
+  const [made, setMade] = useState<ExportedVideo | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [prints, setPrints] = useState<string[]>([]);
@@ -203,9 +207,12 @@ export function WhiteboardCanvas({
     exportRef.current = ctrl;
     setExporting({ phase: 'audio', percent: 0 });
     try {
-      const { blob, filename } = await exportWhiteboardVideo({
+      const video = await exportWhiteboardVideo({
         film: player.film, format, meta, theme, voice: player.voice, signal: ctrl.signal, onProgress: setExporting,
       });
+      if (isPhone()) { setMade(video); return; }
+      if (voice && !video.sound.voiced) setExportError(t('This video has no sound: the voice could not be loaded.'));
+      const { blob, filename } = video;
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -378,6 +385,7 @@ export function WhiteboardCanvas({
       </footer>
       </div>
 
+      {made && createPortal(<VideoReady video={made} onClose={() => setMade(null)} />, document.body)}
       {prints.length > 0 && <div className="board-print">{prints.map((src, i) => <img key={i} src={src} alt="" />)}</div>}
     </div>
   );

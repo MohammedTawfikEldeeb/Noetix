@@ -997,6 +997,11 @@ const dictionary: Record<string, string> = {
   "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "このレッスンは保存されていません。離れると、作り直すのに再びクレジットが必要です。このまま離れますか？",
   "Tap here to start making the video": "ここをタップして動画の作成を開始",
   "Finalizing video…": "動画を仕上げています…",
+  "Your video is ready": "動画ができました",
+  "Voice in {n} of {total} parts.": "{total} 個中 {n} 個のパートに音声があります。",
+  "No sound? Turn off silent mode and turn the volume up.": "音が出ない場合は、消音モードを解除して音量を上げてください。",
+  "This video has no sound: the voice could not be loaded.": "この動画には音声がありません。音声を読み込めませんでした。",
+  "Save or share": "保存または共有",
   "Got it": "了解"
 };
 

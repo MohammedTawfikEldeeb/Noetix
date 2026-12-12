@@ -997,6 +997,11 @@ const dictionary: Record<string, string> = {
   "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "Diese Lektion ist nicht gespeichert. Wenn du gehst, kostet das erneute Erstellen wieder Credits. Trotzdem verlassen?",
   "Tap here to start making the video": "Tippe hier, um die Videoerstellung zu starten",
   "Finalizing video…": "Video wird fertiggestellt…",
+  "Your video is ready": "Dein Video ist fertig",
+  "Voice in {n} of {total} parts.": "Stimme in {n} von {total} Teilen.",
+  "No sound? Turn off silent mode and turn the volume up.": "Kein Ton? Schalte den Stummmodus aus und dreh die Lautstärke auf.",
+  "This video has no sound: the voice could not be loaded.": "Dieses Video hat keinen Ton: Die Stimme konnte nicht geladen werden.",
+  "Save or share": "Sichern oder teilen",
   "Got it": "Verstanden"
 };
 

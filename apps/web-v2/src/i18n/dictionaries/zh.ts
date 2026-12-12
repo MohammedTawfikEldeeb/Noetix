@@ -997,6 +997,11 @@ const dictionary: Record<string, string> = {
   "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "此课程未保存。离开后，重新制作会再次消耗积分。仍要离开吗？",
   "Tap here to start making the video": "点按此处开始制作视频",
   "Finalizing video…": "正在完成视频…",
+  "Your video is ready": "视频已准备好",
+  "Voice in {n} of {total} parts.": "{total} 个部分中有 {n} 个带有语音。",
+  "No sound? Turn off silent mode and turn the volume up.": "没有声音？请关闭静音模式并调高音量。",
+  "This video has no sound: the voice could not be loaded.": "此视频没有声音：无法加载语音。",
+  "Save or share": "保存或分享",
   "Got it": "知道了"
 };
 

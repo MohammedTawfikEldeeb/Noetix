@@ -32,7 +32,10 @@ const FORMATS = [
 ] as const;
 
 interface Shot { start: number; end: number; frame: (seconds: number) => Frame }
-interface Reel { shots: Shot[]; pcm: Float32Array<ArrayBuffer>; seconds: number }
+/** `voiced`: how many of the `parts` that are spoken have a voice in it. `decoded`: by the browser (b) or the page (p). */
+interface Voiced { voiced: number; parts: number; decoded: string }
+interface Reel extends Voiced { shots: Shot[]; pcm: Float32Array<ArrayBuffer>; seconds: number }
+export interface ExportedVideo { blob: Blob; filename: string; sound: { voiced: number; parts: number; way: string } }
 type Report = ((progress: VideoExportProgress) => void) | undefined;
 
 const aborted = () => new DOMException('Video export aborted', 'AbortError');
@@ -51,6 +54,30 @@ const breathe = () => new Promise<void>((resolve) => {
   port2.postMessage(null);
 });
 
+/** An answer within this time, or a failure: a phone may leave a question open for good. */
+const within = <T,>(job: Promise<T>, ms: number): Promise<T> => {
+  let timer = 0;
+  const late = new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error('no answer')), ms); });
+  return Promise.race([job, late]).finally(() => window.clearTimeout(timer));
+};
+const audible = (sound: Float32Array) => {
+  for (let i = 0; i < sound.length; i += 7) if (Math.abs(sound[i]!) > 0.004) return true;
+  return false;
+};
+
+/** A recording as samples. Where the browser fails at it, or gives silence, the page reads it itself. */
+async function samplesOf(blob: Blob, decoder: OfflineAudioContext): Promise<{ sound: Float32Array; by: 'b' | 'p' }> {
+  try {
+    // Decoded at the rate of the context, so it needs no conversion.
+    const sound = (await within(decoder.decodeAudioData(await blob.arrayBuffer()), 8000)).getChannelData(0);
+    if (audible(sound)) return { sound, by: 'b' };
+  } catch (cause) {
+    console.warn('The browser could not read a recording', cause);
+  }
+  const { decodeMp3 } = await import('./softMp3');
+  return { sound: await decodeMp3(await blob.arrayBuffer(), SAMPLE_RATE), by: 'p' };
+}
+
 // ─────────────────────────── the reel: what is shown and heard when ───────────────────────────
 
 async function buildReel(film: Film, voice: BoardVoice, signal: AbortSignal | undefined, report: Report): Promise<Reel> {
@@ -59,15 +86,24 @@ async function buildReel(film: Film, voice: BoardVoice, signal: AbortSignal | un
   const decoder = new OfflineAudioContext(1, 1, SAMPLE_RATE);
   const sounds = new Map<string, Float32Array | null>();
   let loaded = 0;
+  let voiced = 0;
+  const ways = new Set<string>();
   const load = async (): Promise<void> => {
     for (let text = texts.shift(); text !== undefined; text = texts.shift()) {
       check(signal);
       const blob = await voice.recording(text);
       let sound: Float32Array | null = null;
-      try {
-        // Decoded at the rate of the context, so it needs no conversion.
-        if (blob) sound = (await decoder.decodeAudioData(await blob.arrayBuffer())).getChannelData(0);
-      } catch { /* shown without a voice */ }
+      if (blob) {
+        try {
+          const read = await samplesOf(blob, decoder);
+          sound = read.sound;
+          voiced += 1;
+          ways.add(read.by);
+        } catch (cause) {
+          console.warn('A part of the lesson has no voice', cause);
+          ways.add('x');
+        }
+      }
       sounds.set(text, sound);
       loaded += 1;
       report?.({ phase: 'audio', percent: Math.round((loaded / count) * 100), current: loaded, total: count });
@@ -119,7 +155,7 @@ async function buildReel(film: Film, voice: BoardVoice, signal: AbortSignal | un
     const sound = sounds.get(text);
     if (sound) pcm.set(sound, Math.round(at * SAMPLE_RATE));
   }
-  return { shots, pcm, seconds };
+  return { shots, pcm, seconds, voiced, parts: count, decoded: [...ways].sort().join('') || '-' };
 }
 
 function frameFinder(reel: Reel): (seconds: number) => Frame {
@@ -155,7 +191,7 @@ const asked = <T,>(question: Promise<T>, unanswered: T): Promise<T> =>
 
 /** Whether the sound is left to the browser. Not to Safari, which is what every browser on an iPhone is. */
 async function encodesSound(): Promise<boolean> {
-  if (typeof AudioEncoder === 'undefined' || navigator.vendor.startsWith('Apple')) return false;
+  if (typeof AudioEncoder === 'undefined' || navigator.vendor.startsWith('Apple') || /iPhone|iPad|iPod/.test(navigator.userAgent)) return false;
   return asked(AudioEncoder.isConfigSupported(AUDIO).then(({ supported }) => Boolean(supported), () => false), false);
 }
 
@@ -404,6 +440,8 @@ async function recordPlaying(audio: AudioContext, reel: Reel, film: Film, theme:
   }
 }
 
+const heard = ({ voiced, parts, decoded }: Reel, by: string) => ({ voiced, parts, way: `${decoded}-${by}` });
+
 export async function exportWhiteboardVideo(opts: {
   film: Film;
   format: VideoFormat;
@@ -412,7 +450,7 @@ export async function exportWhiteboardVideo(opts: {
   voice: BoardVoice;
   signal?: AbortSignal;
   onProgress?: (progress: VideoExportProgress) => void;
-}): Promise<{ blob: Blob; filename: string }> {
+}): Promise<ExportedVideo> {
   const { theme, signal, onProgress } = opts;
   const reelFormat = opts.format === 'reel';
   const shape = reelFormat ? TALL : WIDE;
@@ -443,7 +481,8 @@ export async function exportWhiteboardVideo(opts: {
       ? { ...progress, percent: SOUND_PERCENT + Math.round((progress.percent * (100 - SOUND_PERCENT)) / 100) } : progress);
     for (const config of configs) {
       try {
-        return { blob: await encodeMp4(config, sound, reel, film, theme, signal, pictures), filename: name('mp4') };
+        const blob = await encodeMp4(config, sound, reel, film, theme, signal, pictures);
+        return { blob, filename: name('mp4'), sound: heard(reel, sound ? 'page' : 'browser') };
       } catch (cause) {
         if (signal?.aborted) throw aborted();
         console.warn(`MP4 encoding failed at ${config.width}×${config.height}, ${config.framerate} fps`, cause);
@@ -451,7 +490,7 @@ export async function exportWhiteboardVideo(opts: {
     }
     audio ??= new AudioContext({ sampleRate: SAMPLE_RATE });
     const blob = await recordPlaying(audio, reel, film, theme, signal, onProgress);
-    return { blob, filename: name(blob.type === 'video/mp4' ? 'mp4' : 'webm') };
+    return { blob, filename: name(blob.type === 'video/mp4' ? 'mp4' : 'webm'), sound: heard(reel, 'recorded') };
   } finally {
     void audio?.close().catch(() => undefined);
     void awake?.release().catch(() => undefined);

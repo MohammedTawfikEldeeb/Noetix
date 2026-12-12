@@ -997,6 +997,11 @@ const dictionary: Record<string, string> = {
   "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "이 수업은 저장되지 않았습니다. 나가면 다시 만들 때 크레딧이 또 사용됩니다. 그래도 나갈까요?",
   "Tap here to start making the video": "여기를 탭하여 동영상 만들기 시작",
   "Finalizing video…": "동영상 마무리 중…",
+  "Your video is ready": "동영상이 준비되었습니다",
+  "Voice in {n} of {total} parts.": "{total}개 중 {n}개 부분에 음성이 있습니다.",
+  "No sound? Turn off silent mode and turn the volume up.": "소리가 안 나나요? 무음 모드를 끄고 볼륨을 높이세요.",
+  "This video has no sound: the voice could not be loaded.": "이 동영상에는 소리가 없습니다. 음성을 불러오지 못했습니다.",
+  "Save or share": "저장 또는 공유",
   "Got it": "확인"
 };
 

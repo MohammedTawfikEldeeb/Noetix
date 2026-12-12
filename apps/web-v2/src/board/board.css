@@ -551,3 +551,9 @@
   .board-dots-bar { order: 0; flex: 1 1 0; }
   .board-subtitle { padding: 3px 14px 5px; font-size: 13px; line-height: 1.35; }
 }
+
+/* The finished video on a phone. */
+.board-ready-video { display: block; width: 100%; max-height: 52dvh; border-radius: 14px; background: #000; }
+.board-ready-note { margin: 0; font-size: 14px; line-height: 1.55; color: var(--muted); }
+.board-ready-note.bad { color: var(--red-ink, #b3261e); font-weight: 600; }
+.board-ready-code { margin-inline-end: auto; font: 500 11px var(--mono); color: var(--muted-2); }
