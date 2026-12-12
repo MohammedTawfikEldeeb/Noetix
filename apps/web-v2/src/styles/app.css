@@ -412,11 +412,6 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 
 @media (max-width: 760px) {
   .app { flex-direction: column; }
-  .sidebar { position: static; height: auto; width: 100% !important; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-inline-end: 0; border-bottom: 1px solid var(--line); }
-  .sidebar .nav { flex-direction: row; flex-wrap: wrap; order: 3; width: 100%; }
-  .sidebar .nav-item { height: 38px; padding: 0 10px; }
-  .sidebar-bottom { margin: 0 0 0 auto; flex-direction: row; align-items: center; }
-  .upgrade-card, .sidebar-top .icon-btn.collapse, .user-row .who { display: none; }
   .ws-right { height: 600px; }
   .tx-search { width: 120px; }
 }
@@ -1337,27 +1332,7 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
 .btn.primary svg rect[fill="#fff"] { stroke: #fff; fill: transparent; }
 .btn.primary svg path[stroke="#111"] { stroke: #fff; }
 
-/* ---------- phones: the sidebar becomes a two-row header ---------- */
 @media (max-width: 760px) {
-  .sidebar, .sidebar.collapsed { padding: 10px 14px; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .sidebar .sidebar-top, .sidebar.collapsed .sidebar-top { flex-direction: row; flex: 0 0 auto; gap: 8px; padding: 0; }
-  .sidebar .sidebar-bottom, .sidebar.collapsed .sidebar-bottom { width: auto; flex: 0 1 auto; margin: 0; margin-inline-start: auto; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 6px; }
-  .sidebar .side-links { display: none; }
-  .sidebar .lang-btn { width: 38px; padding: 0; justify-content: center; }
-  .sidebar .lang-btn .label { display: none; }
-  .sidebar .sidebar-bottom > .nav-item { width: 38px; height: 38px; padding: 0; justify-content: center; }
-  .sidebar .sidebar-bottom .btn.block { width: auto; height: 38px; padding: 0 16px; }
-  .sidebar .sidebar-bottom .btn .label { display: inline; }
-  .sidebar .user-row { padding: 0; }
-  .sidebar .credit-mini { flex-direction: row; gap: 5px; padding: 0 12px; height: 38px; margin: 0; font-size: 12px; }
-  .sidebar .upgrade-mini { flex: 0 0 38px; width: 38px; height: 38px; margin: 0; display: grid; place-items: center; }
-  /* Nav: one row of tabs with their names that scrolls sideways: there are more than a phone is wide. */
-  .sidebar .nav, .sidebar.collapsed .nav { order: 3; flex-direction: row; flex-wrap: nowrap; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; width: calc(100% + 28px);
-    /* Fades at both ends, so a page that is cut off reads as more to scroll to. */
-    mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 28px), transparent); }
-  .sidebar .nav .nav-label, .sidebar .nav .nav-recent { display: none; }
-  .sidebar .nav .nav-item, .sidebar.collapsed .nav .nav-item { flex: 0 0 auto; width: auto; height: 38px; padding: 0 12px; justify-content: center; gap: 7px; font-size: 13.5px; white-space: nowrap; }
-  .sidebar.collapsed .nav .nav-item .label { display: inline; }
   /* The falling cards stay small and behind the headline and the link box. */
   .tile { scale: 0.62; }
   .tile:not(.far) { opacity: 0.55; }
@@ -1541,3 +1516,58 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
 .sp-row-main > *, .ns-item-text > *, .nav-recent a, .ns-step span { text-align: match-parent; }
 .sidebar > * { flex-shrink: 0; }
 @media (min-width: 761px) { .sidebar-bottom > .lang-pick + .btn { margin-top: 10px; } }
+
+/* ---------- phones: a bar at the top, the pages in a drawer, menus from the bottom ---------- */
+.sheet-back { display: none; }
+.side-menu-who { display: none; }
+@media (max-width: 760px) {
+  html { scroll-padding-top: 72px; }
+  .phone-bar { position: sticky; top: 0; z-index: 60; display: flex; align-items: center; gap: 8px; height: 58px; padding: 0 14px; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+  .phone-bar .spacer { flex: 1; }
+  .phone-bar .brand, .drawer .brand { min-width: 0; margin-inline-start: 4px; }
+  .phone-bar .icon-btn, .drawer .icon-btn { width: 42px; height: 42px; border-radius: 12px; color: var(--ink); }
+  .phone-bar > .btn { flex: 0 0 auto; width: auto; height: 42px; padding: 0 16px; border-radius: 12px; white-space: nowrap; }
+  .phone-bar .user-row { flex: 0 0 auto; width: 42px; height: 42px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+  .phone-bar .avatar { width: 38px; height: 38px; }
+  .phone-bar .user-row .label { display: none; }
+
+  .sheet-back { display: block; position: fixed; inset: 0; z-index: 170; background: rgba(15, 16, 20, 0.45); animation: sheet-dim 0.18s ease-out; touch-action: none; }
+  .sheet-back.lang-back { z-index: 195; }
+  .side-menu, .lang-menu { inset: auto 0 0 0; width: auto; max-height: min(78dvh, 620px); overflow-y: auto; overscroll-behavior: contain; padding: 12px 12px calc(16px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 22px 22px 0 0; animation: sheet-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .side-menu > a, .side-menu > button, .side-menu-lang .lang-btn, .lang-menu button { min-height: 48px; padding: 0 12px; font-size: 16px; border-radius: 12px; flex-shrink: 0; }
+  .side-menu-who { display: flex; flex-direction: column; gap: 2px; padding: 6px 12px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .side-menu-who b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: match-parent; }
+  .side-menu-who span { color: var(--muted-2); font-size: 13px; }
+  .side-menu-links { gap: 4px; padding: 0 4px; font-size: 14px; }
+  .side-menu-links a, .drawer .side-links a { padding: 10px 8px; }
+
+  .drawer { position: fixed; inset-block: 0; inset-inline-start: 0; z-index: 180; width: min(320px, 86vw); display: flex; flex-direction: column; background: var(--surface); box-shadow: 0 0 60px rgba(15, 16, 20, 0.3); outline: none; animation: drawer-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .drawer-top { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; height: 58px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+  .drawer .nav { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px; gap: 2px; }
+  .drawer .nav > * { flex-shrink: 0; }
+  .drawer .nav-item { height: 46px; font-size: 15.5px; }
+  .drawer .nav-recent a { padding: 8px; font-size: 13.5px; }
+  .drawer-bottom { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+  .drawer .lang-btn { height: 46px; font-size: 15px; }
+  .drawer .side-links { padding: 0; gap: 4px; font-size: 13px; }
+  [dir='rtl'] .drawer { animation-name: drawer-in-rtl; }
+  /* Below the bar, not behind it. */
+  .studio-rail, .studio-stage, .brand-preview, .prefs-nav { top: 70px; }
+}
+/* A phone on its side: the drawer scrolls as a whole, there is no room for two fixed ends. */
+@media (max-width: 760px) and (max-height: 520px) {
+  .drawer { overflow-y: auto; }
+  .drawer .nav { flex: 0 0 auto; overflow: visible; }
+}
+/* On a short window the pages scroll, and the account stays in sight. */
+@media (min-width: 761px) and (min-height: 480px) {
+  .sidebar { overflow: hidden; }
+  .sidebar .nav { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; margin: -2px; padding: 2px; }
+  .sidebar .nav > * { flex-shrink: 0; }
+}
+@keyframes sheet-dim { from { opacity: 0; } }
+/* Short ways: a phone that is slow to start them shows the menu all the same. */
+@keyframes sheet-up { from { transform: translateY(28px); } }
+@keyframes drawer-in { from { transform: translateX(-28px); } }
+@keyframes drawer-in-rtl { from { transform: translateX(28px); } }
+@media (prefers-reduced-motion: reduce) { .sheet-back, .side-menu, .lang-menu, .drawer { animation: none !important; } }

@@ -227,6 +227,7 @@ const dictionary: Record<string, string> = {
   "Loading…": "लोड हो रहा है…",
   "Location": "स्थान",
   "Logo & brand": "लोगो और ब्रांड",
+  "Menu": "मेन्यू",
   "Main": "मुख्य",
   "Make it shorter": "छोटा करें",
   "Make it yours": "इसे अपना बनाएँ",

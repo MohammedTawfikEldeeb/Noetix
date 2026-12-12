@@ -37,6 +37,8 @@ export const IconChat = make('M21 12a8 8 0 0 1-11.8 7L4 20l1-5A8 8 0 1 1 21 12z'
 export const IconTrash = make('M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3');
 export const IconPuzzle = make('M20 7h-3a2 2 0 0 1-2-2V2M9 18a2 2 0 1 1 4 0v3h3a2 2 0 0 0 2-2v-3a2 2 0 1 1 0-4V9a2 2 0 0 0-2-2h-3V5a2 2 0 1 0-4 0v2H6a2 2 0 0 0-2 2v3a2 2 0 1 1 0 4v3a2 2 0 0 0 2 2h3z');
 export const IconPlay = ({ size = 16, ...rest }: P) => <svg {...base(size, rest)} fill="currentColor" stroke="none"><path d="M7 4v16l13-8z" /></svg>;
+export const IconMenu = make('M4 7h16M4 12h16M4 17h16');
+export const IconLogin = make('M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l4-4-4-4M14 12H4');
 export const IconX = make('M6 6l12 12M18 6 6 18');
 export const IconSave = make('M5 4h14v17l-7-4-7 4z');
 export const IconHighlight = make('m9 11-6 6v3h3l6-6M14 4l6 6-8 8-6-6z');

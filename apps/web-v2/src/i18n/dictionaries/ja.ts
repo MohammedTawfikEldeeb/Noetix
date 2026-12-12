@@ -227,6 +227,7 @@ const dictionary: Record<string, string> = {
   "Loading…": "読み込んでいます…",
   "Location": "所在地",
   "Logo & brand": "ロゴとブランド",
+  "Menu": "メニュー",
   "Main": "メイン",
   "Make it shorter": "短くして",
   "Make it yours": "自分らしく",

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { LOCALES, getLocale, localeInfo, setLocale, t } from '../i18n';
+import { isPhone } from '../lib/phone';
 import { IconCheck, IconGlobe } from './icons';
 
 /** The app's own language (menus, buttons, pages). What Noetix writes in is a separate choice. */
@@ -10,10 +11,11 @@ export function LanguagePicker({ compact = false }: { compact?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLUListElement>(null);
   const current = localeInfo(getLocale());
-  // The menu is fixed to the window so the sidebar never clips it.
+  // The menu is fixed to the window so the sidebar never clips it. On a phone it comes up from the bottom (app.css).
   const toggle = () => {
     const r = root.current?.getBoundingClientRect();
-    if (r && !open) {
+    if (isPhone()) setPlace({});
+    else if (r && !open) {
       const rtl = document.documentElement.dir === 'rtl';
       const below = r.top < 360;
       const vertical: CSSProperties = below ? { top: r.bottom + 6 } : { bottom: window.innerHeight - (compact ? r.bottom : r.top - 6) };
@@ -26,9 +28,11 @@ export function LanguagePicker({ compact = false }: { compact?: boolean }) {
   };
   useEffect(() => {
     if (!open) return;
-    const close = () => setOpen(false);
+    const { innerWidth } = window;
+    // A phone's address bar comes and goes, which changes the height only.
+    const close = () => { if (window.innerWidth !== innerWidth) setOpen(false); };
     window.addEventListener('resize', close);
-    const away = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node) && !menu.current?.contains(e.target as Node)) setOpen(false); };
+    const away = (e: PointerEvent) => { if ((e.target as Element).closest?.('.sheet-back')) return; if (!root.current?.contains(e.target as Node) && !menu.current?.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
     document.addEventListener('pointerdown', away);
     document.addEventListener('keydown', esc);
@@ -42,6 +46,8 @@ export function LanguagePicker({ compact = false }: { compact?: boolean }) {
       </button>
       {/* Rendered on the page body: the sidebar's blur would otherwise clip it. */}
       {open && createPortal(
+        <>
+        <div className="sheet-back lang-back" onClick={() => setOpen(false)} />
         <ul className="lang-menu" ref={menu} style={place} role="listbox" aria-label={t('App language')}>
           {LOCALES.map((l) => (
             <li key={l.code}>
@@ -50,7 +56,8 @@ export function LanguagePicker({ compact = false }: { compact?: boolean }) {
               </button>
             </li>
           ))}
-        </ul>,
+        </ul>
+        </>,
         document.body,
       )}
     </div>

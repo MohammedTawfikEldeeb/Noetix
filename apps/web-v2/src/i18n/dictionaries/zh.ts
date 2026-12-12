@@ -227,6 +227,7 @@ const dictionary: Record<string, string> = {
   "Loading…": "正在加载…",
   "Location": "地址",
   "Logo & brand": "徽标与品牌",
+  "Menu": "菜单",
   "Main": "主要",
   "Make it shorter": "写短一点",
   "Make it yours": "打造你的风格",
