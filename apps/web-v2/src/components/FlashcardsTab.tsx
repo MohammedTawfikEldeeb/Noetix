@@ -156,7 +156,7 @@ export function FlashcardsTab({ item, sourceWord, onSeek }: { item: ItemDetail |
   );
 }
 
-const RATINGS: { id: Rating; label: string; key: string }[] = [
+export const RATINGS: { id: Rating; label: string; key: string }[] = [
   { id: 'again', label: 'Again', key: '1' },
   { id: 'hard', label: 'Hard', key: '2' },
   { id: 'good', label: 'Good', key: '3' },
@@ -164,10 +164,10 @@ const RATINGS: { id: Rating; label: string; key: string }[] = [
 ];
 
 /** "<1m", "10m", "4d": when the card comes back for a rating, in the app's language. */
-function comesBack(seconds: number): string {
+export function comesBack(seconds: number, unitDisplay: 'narrow' | 'long' = 'narrow'): string {
   const lang = localeInfo().lang;
   const unit = (value: number, u: 'minute' | 'hour' | 'day' | 'month') =>
-    new Intl.NumberFormat(lang, { style: 'unit', unit: u, unitDisplay: 'narrow', maximumFractionDigits: 0 }).format(value);
+    new Intl.NumberFormat(lang, { style: 'unit', unit: u, unitDisplay, maximumFractionDigits: 0 }).format(value);
   if (seconds < 60) return `<${unit(1, 'minute')}`;
   if (seconds < 3600) return unit(Math.round(seconds / 60), 'minute');
   if (seconds < 86400) return unit(Math.round(seconds / 3600), 'hour');

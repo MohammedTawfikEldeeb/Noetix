@@ -17,6 +17,7 @@ const ACTIONS: { key: string; label: string; plural: string }[] = [
   { key: 'quiz', label: t('Quiz'), plural: t('quizzes') },
   { key: 'flashcards', label: t('Flashcard set'), plural: t('flashcard sets') },
   { key: 'slides', label: t('Slide deck'), plural: t('slide decks') },
+  { key: 'whiteboard', label: t('Whiteboard lesson'), plural: t('whiteboard lessons') },
   { key: 'note_draft', label: t('Note draft'), plural: t('note drafts') },
 ];
 /** "What N credits buy" lists these, each as if every credit went on it. */

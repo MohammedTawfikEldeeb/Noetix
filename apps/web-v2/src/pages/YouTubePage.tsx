@@ -6,7 +6,7 @@ import { StudyPanel, type AskRequest, type NoteDraft, type PanelTab, type Summar
 import { ExportDialog } from '../components/ExportDialog';
 import { RecentItems } from '../components/RecentItems';
 import { PAINT, SelectionMenu, type HighlightColor } from '../components/SelectionMenu';
-import { IconArrowRight, IconCards, IconChat, IconDownload, IconHighlight, IconPen, IconQuiz, IconRefresh, IconSlides, IconSummary, YtMark } from '../components/icons';
+import { IconArrowRight, IconBoard, IconCards, IconChat, IconDownload, IconHighlight, IconPen, IconQuiz, IconRefresh, IconSlides, IconSummary, YtMark } from '../components/icons';
 import { ErrorNote, Skeleton, toast } from '../components/ui';
 import {
   ApiError, createHighlight, createNote, draftVideoNote, formatSeconds, getItem, getPreferences, loadTranscript, streamVideoSummary, youtubeId,
@@ -245,6 +245,7 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
         {tool(t('Quiz'), <IconQuiz size={16} />, () => setTab('quiz'), tab === 'quiz')}
         {tool(t('Flashcards'), <IconCards size={16} />, () => setTab('cards'), tab === 'cards')}
         <button className="btn" style={{ marginLeft: 'auto' }} disabled={!item} onClick={() => setExporting(true)}><IconDownload size={16} />{t("Export")}</button>
+        <button className="btn" disabled={!item} onClick={() => item && navigate(`/board?content=${item.id}`)}><IconBoard size={16} />{t("Whiteboard")}</button>
         <button className="btn primary" disabled={!item} onClick={() => item && navigate(`/slides?content=${item.id}`)}><IconSlides size={16} />{t("Make slides")}</button>
       </div>
       <div className="ws">
@@ -293,6 +294,7 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
           }}
           ask={ask}
           onMakeSlides={() => item && navigate(`/slides?content=${item.id}`)}
+          onMakeBoard={() => item && navigate(`/board?content=${item.id}`)}
           noteDraft={noteDraft}
           highlights={highlights}
           onHighlights={setHighlights}

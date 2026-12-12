@@ -148,7 +148,7 @@ export function CreditPacks({ packs, signedIn, onSignIn }: { packs: CreditPack[]
 const ROUTE_LABEL: Record<string, string> = {
   video_summary: t('Video summary'), pdf_summary: t('PDF summary'), webpage_summary: t('Page summary'),
   chat: t('Chat message'), pdf_chat: t('Chat message'), note_draft: t('Note draft'),
-  quiz: t('Quiz'), flashcards: t('Flashcards'), slide_deck: t('Slides'), pdf_ocr: t('Scanned page'),
+  quiz: t('Quiz'), flashcards: t('Flashcards'), slide_deck: t('Slides'), whiteboard: t('Whiteboard lesson'), pdf_ocr: t('Scanned page'),
 };
 const KIND_LABEL: Record<string, string> = { welcome: t('Welcome credits'), purchase: t('Credits bought'), gift: t('Gift from Noetix'), refund: t('Refunded purchase') };
 

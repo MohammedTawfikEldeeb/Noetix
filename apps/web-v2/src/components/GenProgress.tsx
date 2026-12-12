@@ -8,6 +8,7 @@ export function serverStage(message: string): string {
     'Reading the video…': t('Reading the video…'), 'Reading the page…': t('Reading the page…'),
     'Reading the document…': t('Reading the document…'), 'Designing your slides…': t('Designing your slides…'),
     'Writing your questions…': t('Writing your questions…'), 'Writing your cards…': t('Writing your cards…'),
+    'Setting up the whiteboard…': t('Setting up the whiteboard…'),
   };
   return known[message] ?? message;
 }

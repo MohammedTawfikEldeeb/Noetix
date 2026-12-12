@@ -11,7 +11,7 @@ import { MARKS } from './ExportDialog';
 import { LanguagePicker } from './LanguagePicker';
 import { LogoMark, Wordmark } from './Logo';
 import {
-  IconBolt, IconCards, IconGlobe, IconLibrary, IconLogout, IconPanel, IconPdf, IconPlus, IconQuiz, IconSelector, IconSettings, IconSlides, IconStar, IconYouTube,
+  IconBoard, IconBolt, IconCards, IconGlobe, IconLibrary, IconLogout, IconPanel, IconPdf, IconPlus, IconQuiz, IconSelector, IconSettings, IconSlides, IconStar, IconYouTube,
 } from './icons';
 
 type Item = { to: string; label: string; icon: ComponentType<{ size?: number }>; match: (p: string) => boolean; badge?: ReactNode };
@@ -66,6 +66,7 @@ export function Sidebar() {
   };
 
   const create: Item[] = [
+    { to: '/board', label: t('Whiteboard'), icon: IconBoard, match: (p) => p.startsWith('/board') },
     { to: '/slides', label: t('Slides'), icon: IconSlides, match: (p) => p.startsWith('/slides') },
     { to: '/flashcards', label: t('Flashcards'), icon: IconCards, match: (p) => p.startsWith('/flashcards'), badge: due > 0 ? <span className="nav-badge" title={t('{n} cards due', { n: due })}>{due > 99 ? '99+' : due}</span> : null },
     { to: '/quizzes', label: t('Quizzes'), icon: IconQuiz, match: (p) => p.startsWith('/quizzes') },
@@ -179,6 +180,7 @@ function NewMenu({ collapsed }: { collapsed: boolean }) {
   const entries: { to: string; label: string; icon: ReactNode }[] = [
     { to: '/youtube', label: t('Study a YouTube video'), icon: <IconYouTube size={17} /> },
     { to: '/pdf', label: t('Study a PDF'), icon: <IconPdf size={17} /> },
+    { to: '/board', label: t('Explain on whiteboard'), icon: <IconBoard size={17} /> },
     { to: '/slides', label: t('Make slides'), icon: <IconSlides size={17} /> },
     { to: '/flashcards?new=1', label: t('Make flashcards'), icon: <IconCards size={17} /> },
     { to: '/quizzes?new=1', label: t('Make a quiz'), icon: <IconQuiz size={17} /> },

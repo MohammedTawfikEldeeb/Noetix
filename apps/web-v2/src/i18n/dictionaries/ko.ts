@@ -984,7 +984,13 @@ const dictionary: Record<string, string> = {
   "{n} cards to review today": "오늘 복습할 카드 {n}장",
   "{n} new": "새 카드 {n}",
   "{n} quizzes already": "퀴즈 {n}개 있음",
-  "{n} sets already": "세트 {n}개 있음"
+  "{n} sets already": "세트 {n}개 있음",
+  "Example": "예시",
+  "Tap the card, then say how well you knew it": "카드를 탭한 다음 얼마나 잘 알고 있었는지 선택하세요",
+  "That card would come back in {time}.": "이 카드는 {time} 후에 다시 나옵니다.",
+  "The time under each button is when the card comes back.": "각 버튼 아래의 시간은 카드가 다시 나오는 때입니다.",
+  "Your score, and what to review": "점수와 복습할 내용",
+  "Go on, answer it": "직접 답해 보세요"
 };
 
 export default dictionary;

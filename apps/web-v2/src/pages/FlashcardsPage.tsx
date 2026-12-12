@@ -4,6 +4,7 @@ import { deleteFlashSet, listFlashSets, reviewQueue, type FlashSet, type Flashca
 import { useRouter } from '../lib/router';
 import { Browse, Deck } from '../components/FlashcardsTab';
 import { IconCards, IconExternal, IconPen, IconPlus, IconTrash } from '../components/icons';
+import { CardsExample } from '../components/StudyExample';
 import { NewStudyDialog } from '../components/NewStudyDialog';
 import { ErrorNote, Skeleton } from '../components/ui';
 import { SourceBadge } from './HomePage';
@@ -96,11 +97,14 @@ export function FlashcardsPage() {
         <ErrorNote error={error} />
 
         {!sets || !queue ? <Skeleton shape="rows" count={4} /> : sets.length === 0 ? (
-          <div className="empty sp-empty">
-            <span className="study-icon"><IconCards size={26} /></span>
-            <h3>{t('Remember it for good')}</h3>
-            <p>{t('Make flashcards from any video or PDF. Noetix brings each card back right before you’d forget it.')}</p>
-            <button type="button" className="btn primary" onClick={() => setCreating(true)}><IconPlus size={16} />{t('Make your first set')}</button>
+          <div className="st-first">
+            <div className="st-first-text">
+              <span className="study-icon"><IconCards size={26} /></span>
+              <h2>{t('Remember it for good')}</h2>
+              <p>{t('Make flashcards from any video or PDF. Noetix brings each card back right before you’d forget it.')}</p>
+              <button type="button" className="btn primary lg" onClick={() => setCreating(true)}><IconPlus size={16} />{t('Make your first set')}</button>
+            </div>
+            <CardsExample />
           </div>
         ) : (
           <>

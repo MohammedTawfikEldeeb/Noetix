@@ -1,5 +1,6 @@
 import { t } from '../i18n';
 import { normalizeDeck, normalizeSlide, type Deck, type DeckLength, type Slide, type ThemeId } from '@noetix/slides';
+import { readBoardMeta, readBoardStep, type BoardMeta, type BoardStep, type BoardStyle } from '../board/types';
 import { apiBase, supabase } from './supabase';
 
 /* ------------------------------------------------------------------ errors */
@@ -750,3 +751,112 @@ export async function updateCard(card: Flashcard, patch: { front?: string; back?
 }
 export const deleteCard = (card: Flashcard) =>
   call<void>(`/flashcards/${encodeURIComponent(card.deckId)}/cards/${encodeURIComponent(card.id)}`, { method: 'DELETE' }, 'Could not delete the card');
+
+// ─────────────────────────── whiteboard ───────────────────────────
+
+export async function streamWhiteboard(
+  input: { contentId: string; style: BoardStyle; language?: string | null; voices?: string[]; instructions?: string },
+  h: { onStage?: (m: string) => void; onMeta?: (meta: BoardMeta) => void; onStep?: (index: number, step: BoardStep) => void; onReset?: () => void },
+  signal?: AbortSignal,
+): Promise<{ stepCount: number }> {
+  let stepCount = 0;
+  const body: Record<string, unknown> = {
+    content_id: input.contentId,
+    style: input.style,
+    language: input.language && input.language !== 'auto' ? input.language : null,
+  };
+  if (input.voices?.length) body.voices = input.voices;
+  if (input.instructions?.trim()) body.instructions = input.instructions.trim().slice(0, 600);
+  await stream('/whiteboard/stream', { method: 'POST', body: JSON.stringify(body) }, 'Could not start the whiteboard lesson', (e) => {
+    if (e.type === 'stage' && typeof e.message === 'string') h.onStage?.(e.message);
+    else if (e.type === 'meta') h.onMeta?.(readBoardMeta(e));
+    else if (e.type === 'step') {
+      const step = readBoardStep(e.step);
+      if (step) {
+        stepCount += 1;
+        h.onStep?.(num(e.index), step);
+      }
+    } else if (e.type === 'reset') {
+      stepCount = 0;
+      h.onReset?.();
+    } else if (e.type === 'done') {
+      stepCount = num(e.step_count, stepCount);
+    }
+  }, signal);
+  return { stepCount };
+}
+
+/** Who can teach, and in which language; the first of a language is its default. */
+export interface TutorVoice { id: string; language: OutputLanguage; name: string; gender: 'woman' | 'man'; tone: string }
+export const listVoices = async () => (await call<{ voices: TutorVoice[] }>('/whiteboard/voices', {}, 'Could not load the voices')).voices;
+
+const BOARD_LANGUAGE_KEY = 'noetix-board-language';
+/** The language last picked for lessons on this device; 'auto' follows the source. */
+export function getBoardLanguage(): OutputLanguage {
+  try { return (localStorage.getItem(BOARD_LANGUAGE_KEY) as OutputLanguage | null) ?? 'auto'; } catch { return 'auto'; }
+}
+export function saveBoardLanguage(language: OutputLanguage): void {
+  try { localStorage.setItem(BOARD_LANGUAGE_KEY, language); } catch { /* then it is only for this visit */ }
+}
+
+const VOICES_KEY = 'noetix-board-voices';
+/** The voice chosen for each language, remembered on this device. */
+export function getVoiceChoices(): Record<string, string> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(VOICES_KEY) ?? '{}');
+    return saved && typeof saved === 'object' ? (saved as Record<string, string>) : {};
+  } catch { return {}; }
+}
+export function saveVoiceChoices(choices: Record<string, string>): void {
+  try { localStorage.setItem(VOICES_KEY, JSON.stringify(choices)); } catch { /* then it is only for this visit */ }
+}
+
+/** A lesson that is kept (paid plans). */
+export interface SavedLesson {
+  id: string; contentId: string; title: string; style: BoardStyle; stepCount: number; createdAt: string;
+  /** Still being made on the server right now. */
+  drawing: boolean;
+  sourceType: LibraryItem['source_type']; sourceTitle: string;
+}
+const readSavedLesson = (raw: Record<string, unknown>): SavedLesson => {
+  const meta = readBoardMeta(raw);
+  return {
+    id: String(raw.id), contentId: String(raw.content_id), title: meta.title, style: meta.style, stepCount: num(raw.step_count),
+    createdAt: String(raw.created_at), drawing: raw.drawing === true, sourceType: meta.sourceType, sourceTitle: meta.sourceTitle,
+  };
+};
+
+export async function listLessons(): Promise<{ items: SavedLesson[]; keepsLessons: boolean }> {
+  const body = await call<{ items?: Record<string, unknown>[]; keeps_lessons?: boolean }>('/whiteboard/lessons', {}, 'Could not load your whiteboards');
+  return { items: (body.items ?? []).map(readSavedLesson), keepsLessons: body.keeps_lessons === true };
+}
+
+export async function getLesson(id: string, signal?: AbortSignal): Promise<{ lesson: SavedLesson; meta: BoardMeta; steps: BoardStep[] }> {
+  const raw = await call<Record<string, unknown>>(`/whiteboard/lessons/${encodeURIComponent(id)}`, { signal }, 'Could not open this whiteboard');
+  const steps = (Array.isArray(raw.steps) ? raw.steps : []).map(readBoardStep).filter((s): s is BoardStep => s !== null);
+  return { lesson: readSavedLesson(raw), meta: { ...readBoardMeta(raw), boardId: String(raw.id) }, steps };
+}
+
+export const deleteLesson = (id: string) => call<void>(`/whiteboard/lessons/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Could not delete this whiteboard');
+
+export async function fetchWhiteboardAudio(
+  input: { text: string; key: string; language: string; rate?: number; style?: BoardStyle; boardId?: string | null; voice?: string | null },
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const response = await fetch(`${apiBase()}/whiteboard/tts`, {
+    method: 'POST',
+    signal,
+    headers: await headers(true),
+    body: JSON.stringify({
+      text: input.text.trim(),
+      key: input.key,
+      language: input.language || 'en',
+      rate: input.rate ?? 1.0,
+      ...(input.style ? { style: input.style } : {}),
+      ...(input.boardId ? { board_id: input.boardId } : {}),
+      ...(input.voice ? { voice: input.voice } : {}),
+    }),
+  });
+  if (!response.ok) throw await parseError(response, 'Could not load voice audio');
+  return response.blob();
+}

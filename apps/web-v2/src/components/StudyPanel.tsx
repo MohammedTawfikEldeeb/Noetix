@@ -7,7 +7,7 @@ import { LogoMark } from './Logo';
 import { Markdown } from './Markdown';
 import { ModelBar } from './ModelBar';
 import { PAINT, SWATCH } from './SelectionMenu';
-import { IconArrowRight, IconArrowUp, IconCards, IconChat, IconCheck, IconHighlight, IconPen, IconCopy, IconPlay, IconQuiz, IconSlides, IconStar, IconSummary, IconTrash, IconX } from './icons';
+import { IconArrowRight, IconArrowUp, IconBoard, IconCards, IconChat, IconCheck, IconHighlight, IconPen, IconCopy, IconPlay, IconQuiz, IconSlides, IconStar, IconSummary, IconTrash, IconX } from './icons';
 import { ComingSoon, ErrorNote, Skeleton, Stage } from './ui';
 import { DeckList } from './DeckList';
 import { FlashcardsTab } from './FlashcardsTab';
@@ -42,6 +42,7 @@ type Props = {
   noteAnchor?: () => number | null;
   ask?: AskRequest;
   onMakeSlides?: () => void;
+  onMakeBoard?: () => void;
   noteDraft?: NoteDraft;
   highlights: Highlight[];
   onHighlights: (h: Highlight[]) => void;
@@ -154,7 +155,7 @@ const kindOf = (title: string | null) =>
         : /question|quiz|test yourself|review|أسئلة/i.test(title) ? 'quiz'
           : 'plain';
 
-function SummaryTab({ summary, summaryEmpty, summaryTools, onSeek, onTab, onMakeSlides, sourceWord }: Props) {
+function SummaryTab({ summary, summaryEmpty, summaryTools, onSeek, onTab, onMakeSlides, onMakeBoard, sourceWord }: Props) {
   const body = useRef<HTMLDivElement>(null);
   const [progress, setProgress] = useState(0);
   const sections = splitSections(summary.text);
@@ -216,6 +217,7 @@ function SummaryTab({ summary, summaryEmpty, summaryTools, onSeek, onTab, onMake
                 <button type="button" onClick={() => onTab('notes')}><IconPen size={16} /><span><b>{t("Write a note")}</b><small>{t("Put it in your own words")}</small></span></button>
                 <button type="button" onClick={() => onTab('quiz')}><IconQuiz size={16} /><span><b>{t("Take a quiz")}</b><small>{t("Check what you remember")}</small></span></button>
                 <button type="button" onClick={() => onTab('cards')}><IconCards size={16} /><span><b>{t("Flashcards")}</b><small>{t("Review it until it sticks")}</small></span></button>
+                {onMakeBoard && <button type="button" className="wide" onClick={onMakeBoard}><IconBoard size={16} /><span><b>{t('Explain on whiteboard')}</b><small>{t('Watch it drawn step by step')}</small></span></button>}
                 {onMakeSlides && <button type="button" className="wide" onClick={onMakeSlides}><IconSlides size={16} /><span><b>{sourceWord === 'video' ? t('Turn this video into slides') : t('Turn this PDF into slides')}</b><small>{t("A ready deck in a minute")}</small></span></button>}
               </div>
             </div>

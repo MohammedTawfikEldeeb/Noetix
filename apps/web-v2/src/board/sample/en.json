@@ -1,0 +1,196 @@
+{
+ "title": "Why is the sky blue?",
+ "dir": "ltr",
+ "steps": [
+  {
+   "id": "s1",
+   "kind": "beat",
+   "page": "Why is the sky blue?",
+   "say": "Sunlight looks plain white, right? But every colour of the rainbow is hiding inside it.",
+   "draw": [
+    {
+     "do": "icon",
+     "id": "sun",
+     "name": "sun",
+     "text": "sunlight",
+     "color": "amber",
+     "at": [
+      13,
+      48
+     ]
+    }
+   ]
+  },
+  {
+   "id": "s2",
+   "kind": "beat",
+   "say": "Red moves in long, lazy waves. Blue moves in short, jumpy ones.",
+   "draw": [
+    {
+     "do": "sketch",
+     "id": "red",
+     "path": "M0 50 C10 8 23 8 33 50 S56 92 66 50 S90 8 100 50",
+     "text": "red: long waves",
+     "color": "rose",
+     "at": [
+      42,
+      30
+     ]
+    },
+    {
+     "do": "arrow",
+     "from": "sun",
+     "to": "red",
+     "color": "rose"
+    },
+    {
+     "do": "sketch",
+     "id": "blue",
+     "path": "M0 50 C3 22 7 22 10 50 S17 78 20 50 S27 22 30 50 S37 78 40 50 S47 22 50 50 S57 78 60 50 S67 22 70 50 S77 78 80 50 S87 22 90 50 S97 78 100 50",
+     "text": "blue: short waves",
+     "color": "blue",
+     "at": [
+      42,
+      72
+     ]
+    },
+    {
+     "do": "arrow",
+     "from": "sun",
+     "to": "blue",
+     "color": "blue"
+    }
+   ]
+  },
+  {
+   "id": "s3",
+   "kind": "beat",
+   "say": "Then they meet the air. Red mostly slips through, but blue bounces off in every direction.",
+   "draw": [
+    {
+     "do": "icon",
+     "id": "air",
+     "name": "cloud",
+     "text": "air",
+     "color": "teal",
+     "at": [
+      70,
+      48
+     ]
+    },
+    {
+     "do": "arrow",
+     "from": "red",
+     "to": "air",
+     "color": "rose"
+    },
+    {
+     "do": "arrow",
+     "from": "blue",
+     "to": "air",
+     "color": "blue"
+    }
+   ]
+  },
+  {
+   "id": "s4",
+   "kind": "beat",
+   "say": "So wherever you look up, some of that bounced blue is landing in your eyes. That's your blue sky!",
+   "draw": [
+    {
+     "do": "write",
+     "id": "sky",
+     "text": "blue sky!",
+     "size": "m",
+     "color": "blue",
+     "at": [
+      87,
+      80
+     ]
+    },
+    {
+     "do": "icon",
+     "id": "eye",
+     "name": "eye",
+     "at": [
+      90,
+      48
+     ]
+    },
+    {
+     "do": "arrow",
+     "from": "air",
+     "to": "eye",
+     "color": "blue"
+    },
+    {
+     "do": "mark",
+     "on": "sky",
+     "how": "underline",
+     "color": "amber"
+    }
+   ]
+  },
+  {
+   "id": "s5",
+   "kind": "ask",
+   "say": "Now your turn. At sunset, light crosses much more air, and loses its blue on the way. What colour is left?",
+   "question": "Sunset light has lost its blue. What reaches you?",
+   "options": [
+    "Blue",
+    "Red and orange",
+    "Green"
+   ],
+   "answer": 1,
+   "right": "Exactly!",
+   "wrong": "Close, but follow the blue.",
+   "why": "The blue has bounced away, so red and orange are what reach your eyes."
+  },
+  {
+   "id": "s6",
+   "kind": "beat",
+   "page": "The whole idea",
+   "say": "And that's the whole trick. Short waves scatter far more than long ones. One small rule paints both the sky and the sunset.",
+   "draw": [
+    {
+     "do": "box",
+     "id": "short",
+     "text": "short wave",
+     "note": "scatters: blue sky",
+     "color": "blue",
+     "at": [
+      27,
+      34
+     ]
+    },
+    {
+     "do": "box",
+     "id": "long",
+     "text": "long wave",
+     "note": "passes: red sunset",
+     "color": "rose",
+     "at": [
+      73,
+      34
+     ]
+    },
+    {
+     "do": "formula",
+     "id": "f",
+     "latex": "I \\propto \\frac{1}{\\lambda^4}",
+     "color": "violet",
+     "at": [
+      50,
+      74
+     ]
+    },
+    {
+     "do": "mark",
+     "on": "f",
+     "how": "circle",
+     "color": "amber"
+    }
+   ]
+  }
+ ]
+}

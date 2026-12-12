@@ -984,7 +984,13 @@ const dictionary: Record<string, string> = {
   "{n} cards to review today": "आज दोहराने के लिए {n} कार्ड",
   "{n} new": "{n} नए",
   "{n} quizzes already": "पहले से {n} क्विज़",
-  "{n} sets already": "पहले से {n} सेट"
+  "{n} sets already": "पहले से {n} सेट",
+  "Example": "उदाहरण",
+  "Tap the card, then say how well you knew it": "कार्ड पर टैप करें, फिर बताएं कि आपको कितना याद था",
+  "That card would come back in {time}.": "यह कार्ड {time} बाद वापस आएगा।",
+  "The time under each button is when the card comes back.": "हर बटन के नीचे लिखा समय बताता है कि कार्ड कब वापस आएगा।",
+  "Your score, and what to review": "आपका स्कोर और क्या दोहराना है",
+  "Go on, answer it": "चलिए, जवाब दीजिए"
 };
 
 export default dictionary;

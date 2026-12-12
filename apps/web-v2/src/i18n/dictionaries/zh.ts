@@ -984,7 +984,13 @@ const dictionary: Record<string, string> = {
   "{n} cards to review today": "今天要复习 {n} 张卡片",
   "{n} new": "{n} 张新卡",
   "{n} quizzes already": "已有 {n} 个测验",
-  "{n} sets already": "已有 {n} 组"
+  "{n} sets already": "已有 {n} 组",
+  "Example": "示例",
+  "Tap the card, then say how well you knew it": "点击卡片，然后选择你的掌握程度",
+  "That card would come back in {time}.": "这张卡片会在{time}后再次出现。",
+  "The time under each button is when the card comes back.": "每个按钮下方的时间表示卡片何时再次出现。",
+  "Your score, and what to review": "你的得分和需要复习的内容",
+  "Go on, answer it": "来，试着回答"
 };
 
 export default dictionary;

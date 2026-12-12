@@ -1258,9 +1258,9 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
 .fc-stack .fc-flip:hover:not(.flipped) { transform: translateY(-3px) rotateX(3deg); }
 .fc-stack .fc-face { border-radius: 22px; padding: 38px 26px 34px; }
 .fc-face-front { background: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--blue) 8%, var(--surface)) 0%, var(--surface) 55%), var(--surface); }
-.fc-face-front::before { content: '?'; position: absolute; inset-inline-end: 18px; bottom: -14px; font-family: var(--display); font-size: 120px; font-weight: 800; line-height: 1; color: var(--blue); opacity: 0.06; pointer-events: none; }
+.fc-face-front::before { content: '?'; position: absolute; inset-inline-end: 18px; bottom: 0; overflow: hidden; font-family: var(--display); font-size: 120px; font-weight: 800; line-height: 1; color: var(--blue); opacity: 0.06; pointer-events: none; }
 .fc-face-back { background: linear-gradient(155deg, color-mix(in srgb, var(--blue) 14%, var(--surface)), var(--surface) 70%); }
-.fc-face-back::before { content: '✓'; position: absolute; inset-inline-end: 18px; bottom: -8px; font-size: 96px; font-weight: 800; line-height: 1; color: var(--blue); opacity: 0.07; pointer-events: none; }
+.fc-face-back::before { content: '✓'; position: absolute; inset-inline-end: 18px; bottom: 0; overflow: hidden; font-size: 96px; font-weight: 800; line-height: 1; color: var(--blue); opacity: 0.07; pointer-events: none; }
 .fc-face small { padding: 3px 9px; border-radius: 999px; background: var(--surface-2); color: var(--muted); letter-spacing: 0.05em; }
 .fc-face-back small { background: var(--blue-soft); color: var(--blue); }
 .fc-num { position: absolute; top: 14px; inset-inline-end: 16px; font-size: 11.5px; font-weight: 600; color: var(--muted-2); font-variant-numeric: tabular-nums; }
@@ -1438,7 +1438,19 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
 /* ---------- Flashcards and Quizzes pages ---------- */
 .study-page { max-width: 880px; gap: 20px; }
 .sp-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.sp-empty { padding: 56px 24px; border-radius: 20px; border: 1px dashed var(--line-2); background: var(--surface); }
+/* Before the first set or quiz: what it is on one side, one to try on the other */
+.st-first { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 36px; align-items: center; padding-top: 12px; }
+.st-first-text { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.st-first-text h2 { margin: 0; font: 700 26px/1.2 var(--display); letter-spacing: -0.02em; text-wrap: balance; }
+.st-first-text p { margin: 0 0 6px; font-size: 15px; line-height: 1.6; color: var(--muted); }
+.st-ex { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 18px; border-radius: 22px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-lift); }
+.st-ex > header { display: flex; align-items: center; gap: 10px; }
+.st-ex > header small { font-size: 13px; color: var(--muted-2); }
+.st-ex .panel-body { padding: 0; }
+.st-ex .fc-rate:disabled { opacity: 0.45; cursor: default; transform: none; }
+.st-ex-note { margin: 0; text-align: center; font-size: 12.5px; color: var(--muted-2); }
+.ex-tag { flex: none; padding: 3px 10px; border-radius: 99px; background: var(--blue-soft); color: var(--blue-ink); font-size: 12px; font-weight: 700; }
+@media (max-width: 860px) { .st-first { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
 .sp-hero { display: flex; align-items: center; gap: 18px; padding: 20px 22px; border-radius: 18px; background: var(--blue-soft); border: 1px solid var(--blue-line); }
 .sp-hero > div { flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .sp-hero b { font: 700 20px var(--display); letter-spacing: -0.02em; color: var(--blue-ink); }

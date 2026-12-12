@@ -209,7 +209,7 @@ export function QuizTab({ item, sourceWord, onSeek }: { item: ItemDetail | null;
 }
 
 export function TakeQuiz({ quiz, index, choices, onChoose, onNext, onQuit, onSeek, error }: {
-  quiz: Quiz; index: number; choices: (number | null)[]; onChoose: (c: number) => void; onNext: () => void; onQuit: () => void;
+  quiz: Quiz; index: number; choices: (number | null)[]; onChoose: (c: number) => void; onNext: () => void; onQuit?: () => void;
   onSeek?: (s: number) => void; error: unknown;
 }) {
   const q: QuizQuestion | undefined = quiz.questions[index];
@@ -220,7 +220,7 @@ export function TakeQuiz({ quiz, index, choices, onChoose, onNext, onQuit, onSee
   return (
     <div className="panel-body quiz-take" dir={quiz.dir}>
       <div className="quiz-top">
-        <button type="button" className="icon-btn" onClick={onQuit} aria-label={t('Back to quizzes')} title={t('Back to quizzes')}><IconX size={16} /></button>
+        {onQuit && <button type="button" className="icon-btn" onClick={onQuit} aria-label={t('Back to quizzes')} title={t('Back to quizzes')}><IconX size={16} /></button>}
         <div className="quiz-steps" aria-hidden="true">
           {quiz.questions.map((qq, i) => {
             const c = choices[i];
@@ -236,7 +236,7 @@ export function TakeQuiz({ quiz, index, choices, onChoose, onNext, onQuit, onSee
           const state = !answered ? '' : i === q.answer ? ' right' : i === chosen ? ' wrong' : ' dim';
           return (
             <button key={i} type="button" role="radio" aria-checked={chosen === i} className={`quiz-option${state}`} disabled={answered} onClick={() => onChoose(i)}>
-              <span className="quiz-letter">{q.type === 'mcq' ? 'ABCD'[i] : ''}{answered && i === q.answer ? <IconCheck size={14} /> : answered && i === chosen ? <IconX size={14} /> : null}</span>
+              <span className="quiz-letter">{answered && i === q.answer ? <IconCheck size={14} /> : answered && i === chosen ? <IconX size={14} /> : q.type === 'mcq' ? 'ABCD'[i] : ''}</span>
               <span>{option}</span>
             </button>
           );
@@ -259,7 +259,7 @@ export function TakeQuiz({ quiz, index, choices, onChoose, onNext, onQuit, onSee
   );
 }
 
-export function QuizResult({ quiz, attempt, onRetry, onBack, onSeek }: { quiz: Quiz; attempt: QuizAttempt; onRetry: () => void; onBack: () => void; onSeek?: (s: number) => void }) {
+export function QuizResult({ quiz, attempt, onRetry, onBack, onSeek }: { quiz: Quiz; attempt: QuizAttempt; onRetry: () => void; onBack?: () => void; onSeek?: (s: number) => void }) {
   const pct = attempt.total ? Math.round((attempt.score / attempt.total) * 100) : 0;
   const missed = quiz.questions.filter((q) => !attempt.answers.find((a) => a.questionId === q.id)?.correct);
   const verdict = pct >= 90 ? t('Excellent work!') : pct >= 70 ? t('Good job!') : pct >= 50 ? t('Getting there.') : t('Worth another look.');
@@ -286,7 +286,7 @@ export function QuizResult({ quiz, attempt, onRetry, onBack, onSeek }: { quiz: Q
         </div>
       )}
       <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-        <button type="button" className="btn" onClick={onBack}>{t('Back to quizzes')}</button>
+        {onBack && <button type="button" className="btn" onClick={onBack}>{t('Back to quizzes')}</button>}
         <button type="button" className="btn primary" onClick={onRetry}>{t('Try again')}</button>
       </div>
     </div>

@@ -1,0 +1,520 @@
+/* The whiteboard tutor: the board itself is drawn on a canvas (board/paint.ts) */
+
+.board-shell {
+  --board-bg: #fcfaf4;
+  --board-ink: #1e2024;
+  --board-muted: #585b64;
+  --board-card: rgba(255, 255, 255, 0.82);
+  --board-line: rgba(34, 35, 38, 0.11);
+  --board-dock: rgba(255, 255, 255, 0.92);
+
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 620px;
+  overflow: hidden;
+  background: var(--board-bg);
+  color: var(--board-ink);
+  position: relative;
+}
+
+.board-shell[data-board-theme='chalk'] {
+  --board-bg: #0b0c10;
+  --board-ink: #f4f4f6;
+  --board-muted: #a6a8b3;
+  --board-card: rgba(20, 21, 27, 0.86);
+  --board-line: rgba(255, 255, 255, 0.11);
+  --board-dock: rgba(15, 16, 20, 0.94);
+}
+
+/* ---------- Top Studio Bar ---------- */
+.board-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--board-line);
+  background: var(--board-dock);
+  backdrop-filter: blur(14px);
+  z-index: 12;
+}
+
+.board-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.board-title-group h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--board-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--board-line);
+  color: var(--board-muted);
+  background: transparent;
+  flex: 0 0 auto;
+}
+
+.board-pill.live {
+  border-color: rgba(31, 95, 243, 0.35);
+  color: var(--blue-ink);
+  background: rgba(31, 95, 243, 0.08);
+}
+
+.board-shell[data-board-theme='chalk'] .board-pill.live {
+  border-color: rgba(125, 177, 255, 0.4);
+  color: #b3d1ff;
+  background: rgba(125, 177, 255, 0.12);
+}
+
+.board-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: board-pulse 1.2s ease-in-out infinite;
+}
+
+.board-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.board-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--board-line);
+  background: transparent;
+  color: var(--board-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.board-ctrl-btn:hover:not(:disabled) {
+  background: rgba(127, 127, 127, 0.1);
+}
+
+.board-ctrl-btn.on {
+  border-color: var(--blue);
+  background: rgba(31, 95, 243, 0.12);
+}
+
+.board-ctrl-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.board-export-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--board-line);
+  background: var(--board-dock);
+  font-size: 13px;
+}
+
+.board-export-label {
+  font-weight: 600;
+  color: var(--board-ink);
+  white-space: nowrap;
+}
+
+.board-export-track {
+  flex: 1 1 140px;
+  max-width: 320px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--board-line);
+  overflow: hidden;
+}
+
+.board-export-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--blue);
+  transition: width 0.12s linear;
+}
+
+.board-export-error {
+  flex: 1;
+  color: #e11d48;
+  font-weight: 600;
+}
+
+.board-shell[data-board-theme='chalk'] .board-export-error {
+  color: #ff8fa3;
+}
+
+/* ---------- The board: one canvas, 16:9, as large as fits ---------- */
+.board-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.board-stage {
+  position: relative;
+}
+
+.board-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.board-cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.board-error {
+  flex: 0 0 auto;
+  padding: 10px 18px 0;
+}
+
+.board-answers {
+  position: absolute;
+  inset: 0;
+  animation: board-appear 0.3s 0.9s backwards;
+}
+
+.board-answers > button {
+  position: absolute;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  transition: background 0.15s, box-shadow 0.15s;
+}
+
+.board-answers > button:hover,
+.board-answers > button:focus-visible {
+  background: rgba(31, 95, 243, 0.1);
+  box-shadow: 0 0 0 2px var(--blue);
+  outline: 0;
+}
+
+.board-answers > .board-show-me {
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--board-line);
+  background: var(--board-dock);
+  color: var(--board-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.board-big-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 84px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--blue);
+  color: #fff;
+  box-shadow: 0 14px 40px rgba(31, 95, 243, 0.35);
+}
+
+/* What is said, only while the voice is off. */
+.board-subtitle {
+  flex: 0 0 auto;
+  margin: 0 auto;
+  padding: 8px 20px 10px;
+  max-width: 900px;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.board-print {
+  display: none;
+}
+
+/* ---------- Bottom Tutor Dock ---------- */
+.board-dock {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--board-line);
+  background: var(--board-dock);
+  backdrop-filter: blur(16px);
+  padding: 12px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 12;
+}
+
+.board-dock-inner {
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.board-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.board-dots-bar {
+  flex: 1 1 140px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 2px 0;
+}
+
+.board-step-dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 0;
+  padding: 0;
+  background: var(--board-line);
+  transition: width 0.2s, background 0.2s;
+}
+
+.board-step-dot.done {
+  background: var(--muted-2);
+}
+
+.board-step-dot.ask {
+  box-shadow: 0 0 0 2px var(--board-bg), 0 0 0 3.5px var(--blue);
+}
+
+.board-step-dot.active {
+  width: 24px;
+  background: var(--blue);
+}
+
+/* ---------- Animations ---------- */
+@keyframes board-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes board-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.65;
+  }
+}
+
+/* ---------- Launcher Style Cards ---------- */
+.style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 700px) {
+  /* The drawn answers are too small for a finger here: the same buttons, readable, under the board. */
+  .board-answers {
+    inset: 100% 0 auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 10px 12px 0;
+  }
+
+  .board-answers > button {
+    position: static;
+    width: auto !important;
+    height: auto !important;
+    min-height: 44px;
+    padding: 6px 10px;
+    border: 1px solid var(--board-line);
+    border-radius: 12px;
+    background: var(--board-dock);
+    color: inherit;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .board-answers > button:not(.board-show-me)::after {
+    content: attr(aria-label);
+    unicode-bidi: plaintext;
+  }
+
+  .board-answers > .board-show-me {
+    grid-column: 1 / -1;
+    transform: none;
+    min-height: 40px;
+  }
+
+  .board-top-actions .board-ctrl-btn > span {
+    display: none;
+  }
+
+  .board-big-play {
+    width: 60px;
+    height: 60px;
+  }
+}
+
+@media print {
+  .sidebar,
+  .board-topbar,
+  .board-export-bar,
+  .board-error,
+  .board-subtitle,
+  .board-dock {
+    display: none !important;
+  }
+
+  .board-shell {
+    display: block;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    background: #fff;
+  }
+
+  .board-shell:has(.board-print) .board-viewport {
+    display: none;
+  }
+
+  .board-print {
+    display: block;
+  }
+
+  .board-print img {
+    display: block;
+    width: 100%;
+    margin-bottom: 14px;
+    break-inside: avoid;
+  }
+}
+
+.board-recent { display: flex; flex-direction: column; gap: 12px; margin-top: 28px; }
+.board-recent h2 { margin: 0; font: 700 18px var(--display); letter-spacing: -0.02em; color: var(--ink-strong); }
+.board-recent p { margin: 0; font-size: 14px; }
+
+.board-download { position: relative; }
+.board-download-menu {
+  position: absolute; z-index: 30; top: calc(100% + 8px); inset-inline-end: 0; width: 270px; max-width: calc(100vw - 24px); padding: 6px;
+  border-radius: 14px; border: 1px solid var(--board-line); background: var(--board-card); color: var(--board-ink); box-shadow: 0 18px 44px rgba(15, 23, 42, 0.2);
+}
+.board-download-menu button {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: start; cursor: pointer;
+}
+.board-download-menu button:hover, .board-download-menu button:focus-visible { background: rgba(31, 95, 243, 0.1); }
+.board-download-menu i { flex: 0 0 auto; margin-inline: auto; border: 2px solid var(--blue); border-radius: 4px; }
+.board-download-menu i.wide { width: 32px; height: 18px; }
+.board-download-menu i.tall { width: 18px; height: 32px; margin-inline: 7px; }
+.board-download-menu span { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.board-download-menu b { font-size: 13.5px; }
+.board-download-menu small { font-size: 12px; color: var(--board-muted); }
+
+@media (max-width: 700px) {
+  .board-download { position: static; }
+  .board-download-menu { top: auto; inset-inline: 12px; width: auto; max-width: none; margin-top: 8px; }
+}
+
+/* ---------- Choosing the tutor's voice ---------- */
+.voice-field { display: flex; flex-direction: column; gap: 10px; }
+.voice-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.voice-head b { font-size: 14px; }
+.voice-head .select { height: 40px; max-width: 100%; }
+.voice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.voice-card { display: flex; align-items: center; gap: 2px; padding: 1px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); }
+.voice-card.on { border: 2px solid var(--blue); background: var(--blue-soft); padding: 0; }
+.voice-hear { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; margin-inline-start: 10px; border: 0; border-radius: 50%; background: var(--blue-soft); color: var(--blue-ink); }
+.voice-card.on .voice-hear { background: var(--blue); color: #fff; }
+.voice-pick { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 11px 10px; border: 0; border-radius: 12px; background: none; color: var(--ink); text-align: start; }
+.voice-pick b { font-size: 14px; }
+.voice-pick small { color: var(--muted-2); font-size: 12.5px; }
+.voice-hint { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13.5px; color: var(--muted); }
+@media (max-width: 480px) { .voice-grid { grid-template-columns: 1fr 1fr; gap: 8px; } .voice-hear { width: 32px; height: 32px; margin-inline-start: 6px; } .voice-pick { padding: 10px 6px; } }
+
+/* ---------- The example lesson on the whiteboard page ---------- */
+.ex-open { align-self: flex-start; }
+.ex {
+  --board-line: rgba(34, 35, 38, 0.11);
+  --board-dock: rgba(255, 255, 255, 0.92);
+  --board-ink: #1e2024;
+  display: flex; flex-direction: column; gap: 14px; padding: 16px 18px 18px; border-radius: 24px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-lift);
+}
+.ex[data-board-theme='chalk'] { --board-line: rgba(255, 255, 255, 0.11); --board-dock: rgba(15, 16, 20, 0.94); --board-ink: #f4f4f6; }
+.ex-head { display: flex; align-items: center; gap: 10px; }
+.ex-head b { flex: 1; font-size: 15px; }
+.ex-head .icon-btn { width: 32px; height: 32px; border-color: transparent; }
+/* The two pictures are equally high: 16/9 and 9/16 of one height. */
+.ex-body { display: grid; grid-template-columns: minmax(0, 256fr) minmax(0, 81fr) minmax(180px, 100fr); gap: 16px; align-items: start; }
+.ex figure { margin: 0; }
+.ex-screen { position: relative; overflow: hidden; border-radius: 14px; border: 1px solid var(--line-2); }
+.ex-tall .ex-screen { border-radius: 20px; border: 4px solid var(--inverse-2); }
+.ex-screen canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
+.ex-tall canvas { aspect-ratio: 9 / 16; }
+.ex-wide canvas { cursor: pointer; }
+.ex-side { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; height: 100%; }
+.ex-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ex-parts button { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 10px 12px; border: 0; border-radius: 12px; background: none; color: var(--ink); text-align: start; cursor: pointer; transition: background 0.2s; }
+.ex-parts button:hover { background: var(--surface-2); }
+.ex-parts button.on { background: var(--blue-soft); }
+.ex-parts b { font-size: 14px; }
+.ex-parts .on b { color: var(--blue-ink); }
+.ex-parts small { font-size: 12.5px; line-height: 1.4; color: var(--muted-2); }
+.ex-files { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 0 12px; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.ex-files svg { flex: none; color: var(--blue); }
+.ex-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 900px) {
+  .ex-body { grid-template-columns: minmax(110px, 34%) minmax(0, 1fr); }
+  .ex-wide { grid-column: 1 / -1; }
+}
+@media (max-width: 700px) {
+  .ex { padding: 12px; border-radius: 20px; }
+  .ex-body { gap: 12px; }
+  /* Drawn this small, the answers cannot be tapped; under the board they would push the page down each time. The example answers itself. */
+  .ex .board-answers { display: none; }
+}

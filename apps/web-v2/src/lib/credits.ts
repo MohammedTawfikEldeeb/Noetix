@@ -7,7 +7,7 @@ import { ApiError, getModels, selectedModel, type ModelCatalog, callApi } from '
  * every AI action.
  */
 
-export type CreditAction = 'summary' | 'chat' | 'note_draft' | 'quiz' | 'flashcards' | 'slides' | 'ocr_page';
+export type CreditAction = 'summary' | 'chat' | 'note_draft' | 'quiz' | 'flashcards' | 'slides' | 'whiteboard' | 'ocr_page';
 export interface CreditPack { id: string; credits: number; price_usd: number }
 export interface Credits {
   balance: number;
@@ -20,7 +20,7 @@ export interface Credits {
 export interface CreditEvent { id: string; created_at: string; kind: 'spend' | 'welcome' | 'purchase' | 'gift' | 'refund'; amount: number; route: string | null; model: string | null }
 
 /** What an action costs on a x1 model when the server has not answered yet (matches credits.py). */
-export const ACTION_CREDITS: Record<CreditAction, number> = { summary: 1, chat: 1, note_draft: 1, quiz: 2, flashcards: 2, slides: 3, ocr_page: 1 };
+export const ACTION_CREDITS: Record<CreditAction, number> = { summary: 1, chat: 1, note_draft: 1, quiz: 2, flashcards: 2, slides: 3, whiteboard: 50, ocr_page: 1 };
 /** Each block of this many input tokens is charged again (registry.INPUT_TOKENS_PER_ACTION). */
 const TOKENS_PER_BLOCK = 30_000;
 
@@ -122,7 +122,7 @@ export interface ActionCost { cost: number; approx: boolean; enough: boolean; ba
 /** What the next `action` will cost with the chosen model, before the user clicks. */
 /** These always run on the fixed standard models (backend study_common.PINNED_MODELS), so the
  * model picker does not change their price. */
-export const FIXED_MODEL_ACTIONS = new Set<CreditAction>(['quiz', 'flashcards', 'slides']);
+export const FIXED_MODEL_ACTIONS = new Set<CreditAction>(['quiz', 'flashcards', 'slides', 'whiteboard']);
 
 export function useActionCost(action: CreditAction, sourceChars?: number): ActionCost {
   const credits = useCredits();

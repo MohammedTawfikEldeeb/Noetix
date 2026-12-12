@@ -984,7 +984,13 @@ const dictionary: Record<string, string> = {
   "{n} cards to review today": "今日の復習：{n}枚",
   "{n} new": "新規 {n}",
   "{n} quizzes already": "クイズ作成済み：{n}件",
-  "{n} sets already": "セット作成済み：{n}件"
+  "{n} sets already": "セット作成済み：{n}件",
+  "Example": "例",
+  "Tap the card, then say how well you knew it": "カードをタップして、どれくらい覚えていたか選んでください",
+  "That card would come back in {time}.": "このカードは{time}後にまた出ます。",
+  "The time under each button is when the card comes back.": "各ボタンの下の時間は、カードがまた出るまでの時間です。",
+  "Your score, and what to review": "スコアと復習するところ",
+  "Go on, answer it": "答えてみてください"
 };
 
 export default dictionary;

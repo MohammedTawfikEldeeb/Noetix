@@ -984,7 +984,13 @@ const dictionary: Record<string, string> = {
   "{n} cards to review today": "{n} cartões para revisar hoje",
   "{n} new": "{n} novos",
   "{n} quizzes already": "Já tem {n} quizzes",
-  "{n} sets already": "Já tem {n} baralhos"
+  "{n} sets already": "Já tem {n} baralhos",
+  "Example": "Exemplo",
+  "Tap the card, then say how well you knew it": "Toque no cartão e diga o quanto você sabia",
+  "That card would come back in {time}.": "Esse cartão voltaria em {time}.",
+  "The time under each button is when the card comes back.": "O tempo abaixo de cada botão mostra quando o cartão volta.",
+  "Your score, and what to review": "Sua pontuação e o que revisar",
+  "Go on, answer it": "Vá em frente, responda"
 };
 
 export default dictionary;

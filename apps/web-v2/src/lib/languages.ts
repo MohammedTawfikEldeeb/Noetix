@@ -17,3 +17,10 @@ export const LANGUAGES: { id: OutputLanguage; label: string }[] = [
   { id: 'ko', label: '한국어' },
   { id: 'zh', label: '中文' },
 ];
+
+/** What the whiteboard tutor teaches in. It speaks dialects, so there is no plain Arabic; Egyptian is
+ * offered when the server has an Egyptian voice. */
+export const boardLanguages = (egyptian: boolean) => LANGUAGES.filter((l) => l.id !== 'ar' && (egyptian || l.id !== 'ar-EG'));
+
+export const boardLanguage = (id: OutputLanguage, egyptian: boolean): OutputLanguage =>
+  id === 'ar' || (id === 'ar-EG' && !egyptian) ? 'ar-SA' : id;

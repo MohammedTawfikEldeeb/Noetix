@@ -9,7 +9,7 @@ import { StudyPanel, type AskRequest, type NoteDraft, type PanelTab, type Summar
 import { ExportDialog } from '../components/ExportDialog';
 import { RecentItems } from '../components/RecentItems';
 import { SelectionMenu, type HighlightColor } from '../components/SelectionMenu';
-import { IconCheck, IconCloud, IconStar, IconCards, IconChat, IconDownload, IconHighlight, IconPen, IconQuiz, IconRefresh, IconExpand, IconSlides, IconSummary, IconUpload, IconX, PdfMark } from '../components/icons';
+import { IconBoard, IconCheck, IconCloud, IconStar, IconCards, IconChat, IconDownload, IconHighlight, IconPen, IconQuiz, IconRefresh, IconExpand, IconSlides, IconSummary, IconUpload, IconX, PdfMark } from '../components/icons';
 import { Markdown } from '../components/Markdown';
 import { ErrorNote, Modal, Skeleton, Stage, toast } from '../components/ui';
 import {
@@ -311,6 +311,7 @@ function PdfWorkspace({ pdfId }: { pdfId: string }) {
         <button type="button" className={`chip${tab === 'quiz' ? ' on' : ''}`} disabled={!item} onClick={() => setTab('quiz')} title={t("Quiz")} aria-label={t("Quiz")}><IconQuiz size={16} /><span className="lbl">{t("Quiz")}</span></button>
         <button type="button" className={`chip${tab === 'cards' ? ' on' : ''}`} disabled={!item} onClick={() => setTab('cards')} title={t("Flashcards")} aria-label={t("Flashcards")}><IconCards size={16} /><span className="lbl">{t("Flashcards")}</span></button>
         <button className="btn" style={{ marginLeft: 'auto' }} disabled={!item} onClick={() => setExporting(true)}><IconDownload size={16} />{t("Export")}</button>
+        <button className="btn" disabled={!item} onClick={() => item && navigate(`/board?content=${item.id}`)}><IconBoard size={16} />{t("Whiteboard")}</button>
         <button className="btn primary" disabled={!item} onClick={() => item && navigate(`/slides?content=${item.id}`)}><IconSlides size={16} />{t("Make slides")}</button>
       </div>
       <div className="ws">
@@ -368,6 +369,7 @@ function PdfWorkspace({ pdfId }: { pdfId: string }) {
           onDraftAbout={async (text) => (item ? (await draftPassageNote(item.id, text)).body : '')}
           ask={ask}
           onMakeSlides={() => item && navigate(`/slides?content=${item.id}`)}
+          onMakeBoard={() => item && navigate(`/board?content=${item.id}`)}
           noteDraft={noteDraft}
           highlights={highlights}
           onHighlights={setHighlights}

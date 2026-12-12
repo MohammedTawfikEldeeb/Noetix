@@ -3,6 +3,7 @@ import { formatDate, formatNumber, t } from '../i18n';
 import { deleteQuiz, getQuiz, listQuizzes, submitAttempt, type Difficulty, type Quiz, type QuizAttempt } from '../lib/api';
 import { useRouter } from '../lib/router';
 import { IconExternal, IconPlus, IconQuiz, IconRefresh, IconTrash } from '../components/icons';
+import { QuizExample } from '../components/StudyExample';
 import { NewStudyDialog } from '../components/NewStudyDialog';
 import { DIFFICULTIES, QuizResult, TakeQuiz } from '../components/QuizTab';
 import { ErrorNote, Skeleton } from '../components/ui';
@@ -112,11 +113,14 @@ export function QuizzesPage() {
         <ErrorNote error={error} />
 
         {!quizzes ? <Skeleton shape="rows" count={4} /> : quizzes.length === 0 ? (
-          <div className="empty sp-empty">
-            <span className="study-icon"><IconQuiz size={26} /></span>
-            <h3>{t('Test yourself')}</h3>
-            <p>{t('Make a quiz from any video or PDF. Noetix checks your answers and shows you what to review.')}</p>
-            <button type="button" className="btn primary" onClick={() => setCreating(true)}><IconPlus size={16} />{t('Make your first quiz')}</button>
+          <div className="st-first">
+            <div className="st-first-text">
+              <span className="study-icon"><IconQuiz size={26} /></span>
+              <h2>{t('Test yourself')}</h2>
+              <p>{t('Make a quiz from any video or PDF. Noetix checks your answers and shows you what to review.')}</p>
+              <button type="button" className="btn primary lg" onClick={() => setCreating(true)}><IconPlus size={16} />{t('Make your first quiz')}</button>
+            </div>
+            <QuizExample />
           </div>
         ) : (
           <>
