@@ -993,6 +993,7 @@ const dictionary: Record<string, string> = {
   "Drawing live…": "يرسم الآن…",
   "Everyday analogies and gentle step-by-step explanations": "تشبيهات يومية وشرح مبسط خطوة بخطوة",
   "Exam prep": "مراجعة للامتحان",
+  "Tap here to start making the video": "المس هنا لبدء إنشاء الفيديو",
   "Finalizing video…": "جارٍ حفظ الفيديو…",
   "Explain on whiteboard": "اشرح على السبورة",
   "For example: focus on the math intuition, or explain as if I am new to this topic.": "مثال: ركّز على الحدس الرياضي، أو اشرح كأنني أدرس هذا الموضوع لأول مرة.",

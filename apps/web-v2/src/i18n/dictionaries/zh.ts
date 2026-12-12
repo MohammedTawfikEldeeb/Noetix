@@ -994,6 +994,8 @@ const dictionary: Record<string, string> = {
   "On the free plan, the lesson and its voice aren’t saved.": "免费方案不会保存课程和语音。",
   "If you leave the page, making it again uses credits again. To keep it, download it as a video before you leave.": "离开页面后，重新制作会再次消耗积分。如需保留，请在离开前将其下载为视频。",
   "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "此课程未保存。离开后，重新制作会再次消耗积分。仍要离开吗？",
+  "Tap here to start making the video": "点按此处开始制作视频",
+  "Finalizing video…": "正在完成视频…",
   "Got it": "知道了"
 };
 

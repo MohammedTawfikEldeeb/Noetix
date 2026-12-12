@@ -994,6 +994,8 @@ const dictionary: Record<string, string> = {
   "On the free plan, the lesson and its voice aren’t saved.": "無料プランでは、レッスンと音声は保存されません。",
   "If you leave the page, making it again uses credits again. To keep it, download it as a video before you leave.": "ページを離れると、作り直すのに再びクレジットが必要です。残しておくには、離れる前に動画としてダウンロードしてください。",
   "This lesson isn’t saved. If you leave, making it again uses credits again. Leave anyway?": "このレッスンは保存されていません。離れると、作り直すのに再びクレジットが必要です。このまま離れますか？",
+  "Tap here to start making the video": "ここをタップして動画の作成を開始",
+  "Finalizing video…": "動画を仕上げています…",
   "Got it": "了解"
 };
 

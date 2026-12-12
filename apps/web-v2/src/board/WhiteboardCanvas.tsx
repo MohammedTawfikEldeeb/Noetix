@@ -304,7 +304,7 @@ export function WhiteboardCanvas({
               <span className="board-export-label">
                 {exporting.phase === 'audio'
                   ? t('Preparing audio {n}/{total}…', { n: exporting.current ?? 0, total: exporting.total ?? ready })
-                  : exporting.phase === 'mux' ? t('Finalizing video…') : t('Rendering video {pct}%…', { pct: exporting.percent })}
+                  : exporting.phase === 'mux' ? t('Finalizing video…') : exporting.phase === 'tap' ? t('Tap here to start making the video') : t('Rendering video {pct}%…', { pct: exporting.percent })}
               </span>
               <div className="board-export-track" aria-hidden="true">
                 <span style={{ width: `${Math.max(4, exporting.percent)}%` }} />
