@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
-from app.auth.rate_limit import limit_board_voice
+from app.auth.rate_limit import give_back_board_voice, limit_board_voice, start_drawing, stop_drawing
 from app.auth.security import AuthenticatedUser, get_authenticated_db, get_current_user
 from app.db.models import ContentItem, UserPreference, Whiteboard
 from app.db.session import get_user_session
@@ -44,7 +45,7 @@ from app.services.language import OUTPUT_LANGUAGES
 from app.services.language_detect import detect_language
 from app.services.llm.base import LLMProviderError
 from app.services.r2_storage import is_r2_configured
-from app.services.study_jobs import job_response, start_job
+from app.services.study_jobs import job_response, running_jobs, start_job
 from app.services.tts import TTSNotConfiguredError, TTSProviderError, TTSRequest, synthesize_speech
 from app.services.tts.pronunciation import recording_name
 from app.services.tts.catalog import ANY_LANGUAGE_BACKUP, available_voices, voice_by_id, voice_for
@@ -117,8 +118,10 @@ async def synthesize_whiteboard_tts(
             )
         )
     except TTSNotConfiguredError as error:
+        await give_back_board_voice(request.key)
         raise HTTPException(status_code=503, detail="Voice narration provider is not configured.") from error
     except TTSProviderError as error:
+        await give_back_board_voice(request.key)
         logger.warning(
             "whiteboard.tts_failed",
             extra={"provider": error.provider, "status_code": error.status_code, "error": str(error)},
@@ -214,6 +217,22 @@ async def create_whiteboard_stream(
     request: CreateWhiteboardRequest,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> StreamingResponse:
+    """Draws a lesson. Asked for again while it is being drawn (a reload, a second click), the same
+    lesson is followed, and paid for once."""
+    asked = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
+    for job in running_jobs(user.id, request.content_id, "whiteboard"):
+        if job.request == asked:
+            return job_response(job)
+    if not await start_drawing(user.id, asked):
+        raise HTTPException(status_code=409, detail="This lesson is already being made. Please wait a minute, then try again.")
+    try:
+        return await _draw(request, user, asked)
+    except BaseException:
+        await asyncio.shield(stop_drawing(user.id, asked))
+        raise
+
+
+async def _draw(request: CreateWhiteboardRequest, user: AuthenticatedUser, asked: str) -> StreamingResponse:
     async with get_user_session(user.id) as session:
         preference = await session.get(UserPreference, user.id)
         # Without a choice the lesson is in the source's own language, not the one summaries are saved in.
@@ -343,12 +362,15 @@ async def create_whiteboard_stream(
             yield sse_event({"type": "error", **error.payload()["error"]})
         except LLMProviderError:
             await saver.discard()
+            # Nothing was kept, even if a model had begun to write.
+            await llm.refund_unusable()
             yield sse_event(
                 {
                     "type": "error",
                     **error_payload("WHITEBOARD_FAILED", "The whiteboard tutor is temporarily unavailable.", True)[
                         "error"
                     ],
+                    **llm.usage_snapshot(),
                 }
             )
         except ValueError as error:
@@ -366,5 +388,14 @@ async def create_whiteboard_stream(
 
     unstarted = ReleaseIfUnstarted(llm)
     # Runs as its own job: the lesson is paid for, so closing the page does not cut it short.
-    job = start_job(user_id=user.id, content_id=request.content_id, kind="whiteboard", events=unstarted.wrap(events()), on_end=unstarted)
+
+    async def ended() -> None:
+        try:
+            await unstarted()
+        finally:
+            await stop_drawing(user.id, asked)
+
+    job = start_job(
+        user_id=user.id, content_id=request.content_id, kind="whiteboard", events=unstarted.wrap(events()), on_end=ended, request=asked,
+    )
     return job_response(job)

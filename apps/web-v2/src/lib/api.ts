@@ -138,7 +138,7 @@ async function stream(path: string, init: RequestInit, fallback: string, onEvent
 
 /** A quiz, flashcard set or slide deck being made. It keeps going on the server when the page
  * reloads or the tab changes; `findRunningJob` finds it again and `resume` follows it. */
-export type JobKind = 'quiz' | 'flashcards' | 'deck';
+export type JobKind = 'quiz' | 'flashcards' | 'deck' | 'whiteboard';
 export interface JobHandlers { onJob?: (id: string, total: number | null) => void }
 /** Start a new generation (POST `path`) or follow a running one again (`resume` = its id). */
 function generation(path: string, body: Record<string, unknown>, resume?: string): [string, RequestInit] {
@@ -758,6 +758,7 @@ export async function streamWhiteboard(
   input: { contentId: string; style: BoardStyle; language?: string | null; voices?: string[]; instructions?: string },
   h: { onStage?: (m: string) => void; onMeta?: (meta: BoardMeta) => void; onStep?: (index: number, step: BoardStep) => void; onReset?: () => void },
   signal?: AbortSignal,
+  resume?: string,
 ): Promise<{ stepCount: number }> {
   let stepCount = 0;
   const body: Record<string, unknown> = {
@@ -767,7 +768,8 @@ export async function streamWhiteboard(
   };
   if (input.voices?.length) body.voices = input.voices;
   if (input.instructions?.trim()) body.instructions = input.instructions.trim().slice(0, 600);
-  await stream('/whiteboard/stream', { method: 'POST', body: JSON.stringify(body) }, 'Could not start the whiteboard lesson', (e) => {
+  const [path, init] = generation('/whiteboard/stream', body, resume);
+  await stream(path, init, 'Could not start the whiteboard lesson', (e) => {
     if (e.type === 'stage' && typeof e.message === 'string') h.onStage?.(e.message);
     else if (e.type === 'meta') h.onMeta?.(readBoardMeta(e));
     else if (e.type === 'step') {

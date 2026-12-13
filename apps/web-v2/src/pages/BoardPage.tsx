@@ -9,7 +9,9 @@ import { VoicePicker } from '../board/VoicePicker';
 import { WhiteboardCanvas } from '../board/WhiteboardCanvas';
 import { type BoardMeta, type BoardStep, type BoardStyle } from '../board/types';
 import {
+  ApiError,
   deleteLesson,
+  findRunningJob,
   getLesson,
   getBoardLanguage,
   getVoiceChoices,
@@ -91,13 +93,16 @@ export function BoardPage() {
     };
   }, []);
 
-  const runLesson = async (resolvedContentId: string, signal?: AbortSignal) => {
+  /** Makes a new lesson, or with `resume` follows one already being made. */
+  const runLesson = async (resolvedContentId: string, signal?: AbortSignal, resume?: string) => {
     setInStudio(true);
     setStreaming(true);
     setError(null);
     setMeta(null);
     setSteps([]);
     setStage(t('Preparing your whiteboard…'));
+    // From here on a reload finds this lesson again, and never makes (and charges for) another one.
+    window.history.replaceState({}, '', `/board?content=${resolvedContentId}`);
     try {
       await streamWhiteboard(
         {
@@ -111,8 +116,7 @@ export function BoardPage() {
           onStage: (m) => setStage(serverStage(m)),
           onMeta: (m) => {
             setMeta(m);
-            // A reload opens the kept lesson, and never makes (and charges for) another one.
-            window.history.replaceState({}, '', m.boardId ? `/board?lesson=${m.boardId}` : `/board?content=${resolvedContentId}`);
+            if (m.boardId) window.history.replaceState({}, '', `/board?lesson=${m.boardId}`);
           },
           onReset: () => {
             setSteps([]);
@@ -123,9 +127,12 @@ export function BoardPage() {
           },
         },
         signal,
+        resume,
       );
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') return;
+      // It ended just before this page came back: there is nothing to follow.
+      if (resume && cause instanceof ApiError && cause.status === 404) { setInStudio(false); return; }
       setError(cause);
     } finally {
       if (!signal?.aborted) {
@@ -136,11 +143,15 @@ export function BoardPage() {
   };
 
   useEffect(() => {
-    if (!presetContent || !autoStart) return;
+    if (!presetContent) return;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     const timer = window.setTimeout(() => {
-      void runLesson(presetContent, ctrl.signal);
+      if (autoStart) { void runLesson(presetContent, ctrl.signal); return; }
+      void findRunningJob(presetContent, 'whiteboard').then((id) => {
+        // Not when another lesson was started meanwhile.
+        if (id && !ctrl.signal.aborted) void runLesson(presetContent, ctrl.signal, id);
+      });
     }, 0);
     return () => {
       window.clearTimeout(timer);

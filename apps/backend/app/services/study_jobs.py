@@ -46,6 +46,8 @@ class StudyJob:
     ended_at: float | None = None
     task: asyncio.Task[None] | None = None
     changed: asyncio.Event = field(default_factory=asyncio.Event)
+    # What exactly was asked for, where asking for the same again follows this job instead.
+    request: str | None = None
 
     def publish(self, event: str) -> None:
         self.events.append(event)
@@ -70,10 +72,11 @@ def _forget_old() -> None:
 def start_job(
     *, user_id: UUID, content_id: UUID | None, kind: JobKind, events: AsyncIterator[str],
     on_end: Callable[[], Awaitable[None]] | None = None, total: int | None = None,
+    request: str | None = None,
 ) -> StudyJob:
     """Runs `events` to the end on its own task, keeping every event it yields."""
     _forget_old()
-    job = StudyJob(id=uuid4().hex, user_id=user_id, content_id=content_id, kind=kind)
+    job = StudyJob(id=uuid4().hex, user_id=user_id, content_id=content_id, kind=kind, request=request)
     # The first event names the job, so the client can cancel it or come back to it.
     # `total` (questions, cards or slides asked for) lets a returning client draw the progress bar.
     job.publish(sse_event({"type": "job", "id": job.id, "kind": kind, "total": total}))

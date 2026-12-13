@@ -1,17 +1,20 @@
 """A whiteboard lesson on the real database: what it costs, and that its voice speaks only what was
 paid for, a limited number of times. Only the model and the voice provider are faked."""
 
+import hashlib
 import json
 
 import pytest
 from sqlalchemy import text
 
 from app.auth.rate_limit import BOARD_VOICE_LIMIT
+from app.auth.security import session_hash
 from app.config.settings import settings
 from app.routes import whiteboard as whiteboard_routes
+from app.schemas.whiteboard import CreateWhiteboardRequest
 from app.services import r2_storage
-from app.services.llm.base import ChatStream
-from app.services.tts import TTSResult
+from app.services.llm.base import ChatStream, LLMProviderError
+from app.services.tts import TTSProviderError, TTSResult
 from tests.integration.conftest import scalar
 from tests.integration.test_decks_flow import _events, _video
 
@@ -69,6 +72,63 @@ def test_a_lesson_costs_its_price_and_only_its_words_are_spoken(make_user, admin
     assert statuses == [200] * BOARD_VOICE_LIMIT + [429]
     reaction = {"text": "Yes! It is cargo.", "key": steps[-1]["voice"]["right"], "language": "en"}
     assert user.post("/whiteboard/tts", json=reaction).status_code == 200
+
+
+USED = "select coalesce(sum(used), 0) from feature_usage where user_id=:u and key='credits'"
+
+
+def test_a_lesson_cut_off_by_an_outage_gives_its_credits_back(make_user, admin_engine, spoken, monkeypatch):
+    class Broken:
+        def stream_chat(self, _messages, **_kwargs):
+            async def produce(_stream):
+                yield "\n".join(LESSON.split("\n")[:4]) + "\n"
+                raise LLMProviderError("down", status_code=503, provider="fake")
+
+            return ChatStream(produce)
+
+    monkeypatch.setitem(globals(), "FakeProvider", Broken)
+    user = make_user(plan="starter")
+    events = _events(user.post("/whiteboard/stream", json={"content_id": _video(admin_engine, user), "style": "simple", "language": "en"}))
+    assert [event["type"] for event in events].count("step") >= 3
+    assert events[-1]["type"] == "error"
+    assert scalar(admin_engine, USED, u=user.id) == 0
+
+
+def test_the_same_lesson_is_not_drawn_twice_at_once(make_user, admin_engine, spoken):
+    user = make_user(plan="starter")
+    body = {"content_id": _video(admin_engine, user), "style": "simple", "language": "en"}
+    asked = hashlib.sha256(CreateWhiteboardRequest(**body).model_dump_json().encode()).hexdigest()
+    # As if another server process were drawing it.
+    bucket = {"b": session_hash(f"board-drawing:{user.id}:{asked}")}
+    with admin_engine.begin() as connection:
+        connection.execute(text("insert into auth_rate_limits (bucket_hash, window_started_at, request_count, expires_at) "
+                                "values (:b, now(), 1, now() + interval '5 minutes')"), bucket)
+    assert user.post("/whiteboard/stream", json=body).status_code == 409
+    assert scalar(admin_engine, USED, u=user.id) == 0
+    assert user.post("/whiteboard/stream", json=body | {"style": "exam"}).status_code == 200  # another lesson
+    with admin_engine.begin() as connection:
+        connection.execute(text("delete from auth_rate_limits where bucket_hash = :b"), bucket)
+    # Once it is done it can be made again, as often as the student likes.
+    assert [user.post("/whiteboard/stream", json=body).status_code for _ in range(2)] == [200, 200]
+    assert scalar(admin_engine, USED, u=user.id) == 150
+
+
+def test_an_outage_of_the_voice_does_not_use_up_its_tries(make_user, admin_engine, spoken, monkeypatch):
+    user = make_user(plan="starter")
+    events = _events(user.post("/whiteboard/stream", json={"content_id": _video(admin_engine, user), "style": "simple", "language": "en"}))
+    step = next(event["step"] for event in events if event["type"] == "step")
+    line = {"text": step["say"], "key": step["voice"]["say"], "language": "en"}
+    works = whiteboard_routes.synthesize_speech
+
+    async def down(_request):
+        raise TTSProviderError("down", provider="fake", status_code=503)
+
+    assert user.post("/whiteboard/tts", json=line).status_code == 200
+    monkeypatch.setattr(whiteboard_routes, "synthesize_speech", down)
+    assert [user.post("/whiteboard/tts", json=line).status_code for _ in range(BOARD_VOICE_LIMIT + 2)] == [502] * (BOARD_VOICE_LIMIT + 2)
+    monkeypatch.setattr(whiteboard_routes, "synthesize_speech", works)
+    statuses = [user.post("/whiteboard/tts", json=line).status_code for _ in range(BOARD_VOICE_LIMIT)]
+    assert statuses == [200] * (BOARD_VOICE_LIMIT - 1) + [429]
 
 
 @pytest.fixture

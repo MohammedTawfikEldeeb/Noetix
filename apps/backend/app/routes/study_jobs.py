@@ -1,4 +1,4 @@
-"""Finding, following and stopping quiz, flashcard and slide generations (see services/study_jobs)."""
+"""Finding, following and stopping quiz, flashcard, slide and whiteboard generations (see services/study_jobs)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/study-jobs", tags=["study-jobs"])
 @router.get("")
 async def list_running(
     content_id: UUID | None = Query(default=None),
-    kind: str | None = Query(default=None, pattern="^(quiz|flashcards|deck)$"),
+    kind: str | None = Query(default=None, pattern="^(quiz|flashcards|deck|whiteboard)$"),
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict[str, object]:
     """Generations still running for this account (optionally for one item and one kind), newest first."""

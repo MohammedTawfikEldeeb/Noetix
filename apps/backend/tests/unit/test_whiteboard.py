@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -335,6 +336,12 @@ def _setup_route_mocks(monkeypatch, *, responses: list[list[str]]):
             source_language="en",
         )
 
+    async def free(*_args):
+        return True
+
+    monkeypatch.setattr(whiteboard_routes, "start_drawing", free)
+    monkeypatch.setattr(whiteboard_routes, "stop_drawing", free)
+
     async def fake_authorize(_uid, _route, **kwargs):
         # Whichever model runs, a lesson costs what the price list says.
         assert kwargs["flat_price"] is True
@@ -393,3 +400,27 @@ def test_only_egyptian_lessons_get_the_egyptian_speech_rules():
 
     assert "EGYPTIAN SPEECH" in prompt("ar-EG") and "Egyptian check" in prompt("ar-EG")
     assert "EGYPTIAN SPEECH" not in prompt("ar-SA") and "Egyptian check" not in prompt("en")
+
+
+@pytest.mark.asyncio
+async def test_asking_again_while_a_lesson_is_drawn_follows_it(monkeypatch):
+    """A reload or a second click: one lesson, paid for once."""
+    content_id, llm = _setup_route_mocks(monkeypatch, responses=[])
+    user = app.dependency_overrides.pop(get_current_user)()
+    gate, calls = asyncio.Event(), []
+
+    async def slow(*_args, **_kwargs):
+        calls.append(1)
+        await gate.wait()
+        for n in range(6):
+            yield json.dumps({"say": f"Sentence number {n}."}) + "\n"
+
+    llm.stream_chat = slow
+    request = whiteboard_routes.CreateWhiteboardRequest(content_id=content_id, language="en")
+    first = await whiteboard_routes.create_whiteboard_stream(request, user)
+    again = await whiteboard_routes.create_whiteboard_stream(request, user)
+    gate.set()
+    texts = ["".join([chunk async for chunk in response.body_iterator]) for response in (first, again)]
+    assert texts[0] == texts[1]
+    assert [event["type"] for event in _parse_sse(texts[0])].count("step") == 6
+    assert len(calls) == 1

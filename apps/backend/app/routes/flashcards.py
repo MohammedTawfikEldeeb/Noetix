@@ -202,7 +202,9 @@ async def create_flashcards_stream(request: CreateFlashcardsRequest, user: Authe
         except BillingError as error:
             yield sse_event({"type": "error", **error.payload()["error"]})
         except LLMProviderError:
-            yield sse_event({"type": "error", **error_payload("FLASHCARDS_FAILED", "The flashcards assistant is temporarily unavailable.", True)["error"]})
+            # Nothing was kept, even if a model had begun to write.
+            await llm.refund_unusable()
+            yield sse_event({"type": "error", **error_payload("FLASHCARDS_FAILED", "The flashcards assistant is temporarily unavailable.", True)["error"], **llm.usage_snapshot()})
         except ValueError as error:
             await llm.refund_unusable()
             yield sse_event({"type": "error", **error_payload("FLASHCARDS_FAILED", str(error), False)["error"], **llm.usage_snapshot()})

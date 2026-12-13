@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import case, or_
+from sqlalchemy import case, delete, or_, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.auth.security import session_hash
@@ -40,6 +40,16 @@ async def _limit(bucket: str, maximum: int, window: timedelta, detail: str) -> N
         raise HTTPException(status_code=429, detail=detail)
 
 
+async def _give_back(bucket: str) -> None:
+    """Takes one hit off a window again: what it was counted for did not happen."""
+    this = AuthRateLimit.bucket_hash == session_hash(bucket)
+    async with get_system_session() as session:
+        # The count is never 0: the last hit goes with its row.
+        gone = await session.execute(delete(AuthRateLimit).where(this, AuthRateLimit.request_count <= 1))
+        if not gone.rowcount:
+            await session.execute(update(AuthRateLimit).where(this).values(request_count=AuthRateLimit.request_count - 1))
+
+
 # Suggested questions spend no plan quota at the basic tier, so they get their own ceiling.
 USER_QUESTIONS_LIMIT = 60
 USER_QUESTIONS_WINDOW = timedelta(hours=1)
@@ -60,6 +70,25 @@ async def limit_board_voice(key: str) -> None:
     """Caps how often one sentence of a paid whiteboard lesson is turned into speech."""
     await _limit(f"board-voice:{key}", BOARD_VOICE_LIMIT, BOARD_VOICE_WINDOW,
                  "This part of the lesson was already played too many times.")
+
+
+async def give_back_board_voice(key: str) -> None:
+    """The voice could not be made: an outage must not use up the sentence's tries."""
+    await _give_back(f"board-voice:{key}")
+
+
+# Longer than drawing a lesson takes. It only runs out when the server stopped in the middle.
+BOARD_DRAWING_WINDOW = timedelta(minutes=5)
+
+
+async def start_drawing(user_id, request: str) -> bool:
+    """Marks this very lesson as being drawn, on every server process. False when it already is."""
+    async with get_system_session() as session:
+        return not await _consume(session, f"board-drawing:{user_id}:{request}", 1, BOARD_DRAWING_WINDOW, datetime.now(UTC))
+
+
+async def stop_drawing(user_id, request: str) -> None:
+    await _give_back(f"board-drawing:{user_id}:{request}")
 
 
 async def limit_user_questions(user_id) -> None:

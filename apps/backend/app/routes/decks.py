@@ -272,7 +272,9 @@ async def create_deck_stream(
             yield sse_event({"type": "error", **error.payload()["error"]})
         except LLMProviderError as error:
             logger.warning("decks.provider_failed", extra={"provider": error.provider, "status_code": error.status_code, "error": str(error)})
-            yield sse_event({"type": "error", **error_payload("DECK_FAILED", "The slides assistant is temporarily unavailable.", True)["error"]})
+            # Nothing was kept, even if a model had begun to write.
+            await llm.refund_unusable()
+            yield sse_event({"type": "error", **error_payload("DECK_FAILED", "The slides assistant is temporarily unavailable.", True)["error"], **llm.usage_snapshot()})
         except ValueError as error:
             # Reading the source in parts may already have used the model: nothing usable came of it.
             await llm.refund_unusable()
