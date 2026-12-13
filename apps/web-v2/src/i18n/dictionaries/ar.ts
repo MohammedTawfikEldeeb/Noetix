@@ -373,6 +373,7 @@ const dictionary: Record<string, string> = {
   "Remove the quote": "إزالة الاقتباس",
   "Removes your library, notes and highlights. This can’t be undone.": "يحذف مكتبتك وملاحظاتك وتظليلاتك. لا يمكن التراجع عن ذلك.",
   "Resize the study panel (drag, or use the arrow keys)": "غيّر حجم لوحة الدراسة (اسحب، أو استخدم مفاتيح الأسهم)",
+  "Resize the video and the transcript (drag, or use the arrow keys)": "غيّر حجم الفيديو والنص المكتوب (اسحب، أو استخدم مفاتيح الأسهم)",
   "Response time": "وقت الرد",
   "Rewrite slide {n}": "أعد كتابة الشريحة {n}",
   "Rewriting this slide…": "جارٍ إعادة كتابة هذه الشريحة…",
@@ -449,7 +450,6 @@ const dictionary: Record<string, string> = {
   "Support": "الدعم",
   "Switch to dark mode": "التبديل إلى الوضع الداكن",
   "Switch to light mode": "التبديل إلى الوضع الفاتح",
-  "Take a note": "اكتب ملاحظة",
   "Take a quiz": "خُض اختبارًا",
   "Takeaway {n}": "الخلاصة {n}",
   "Terminal output": "ناتج الطرفية",
@@ -1079,7 +1079,12 @@ const dictionary: Record<string, string> = {
   "No sound? Turn off silent mode and turn the volume up.": "لا تسمع شيئًا؟ أوقف الوضع الصامت وارفع مستوى الصوت.",
   "This video has no sound: the voice could not be loaded.": "هذا الفيديو بلا صوت: تعذّر تحميل الصوت.",
   "Save or share": "حفظ أو مشاركة",
-  "Got it": "فهمت"
+  "Got it": "فهمت",
+  "Could not delete this whiteboard": "تعذّر حذف هذه السبورة",
+  "Could not load voice audio": "تعذّر تحميل الصوت",
+  "Could not load your whiteboards": "تعذّر تحميل سبوراتك",
+  "Could not open this whiteboard": "تعذّر فتح هذه السبورة",
+  "Watch": "شاهد"
 };
 
 export default dictionary;

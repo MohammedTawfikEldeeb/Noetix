@@ -6,7 +6,8 @@ import { StudyPanel, type AskRequest, type NoteDraft, type PanelTab, type Summar
 import { ExportDialog } from '../components/ExportDialog';
 import { RecentItems } from '../components/RecentItems';
 import { PAINT, SelectionMenu, type HighlightColor } from '../components/SelectionMenu';
-import { IconArrowRight, IconBoard, IconCards, IconChat, IconDownload, IconHighlight, IconPen, IconQuiz, IconRefresh, IconSlides, IconSummary, YtMark } from '../components/icons';
+import { IconArrowRight, IconBoard, IconDownload, IconRefresh, IconSlides, YtMark } from '../components/icons';
+import { SplitView } from '../components/SplitView';
 import { ErrorNote, Skeleton, toast } from '../components/ui';
 import {
   ApiError, createHighlight, createNote, draftVideoNote, formatSeconds, getItem, getPreferences, loadTranscript, streamVideoSummary, youtubeId,
@@ -84,6 +85,7 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
   const [summary, setSummary] = useState<SummaryState>({ text: '', busy: false, stage: '', error: null });
   const [query, setQuery] = useState('');
   const [follow, setFollow] = useState(true);
+  const [resized, setResized] = useState(0);
   const [sel, setSel] = useState<Sel | null>(null);
   const [ask, setAsk] = useState<AskRequest>(null);
   const [noteDraft, setNoteDraft] = useState<NoteDraft>(null);
@@ -157,7 +159,7 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
     if (!follow || query || activeIndex < 0 || sel) return;
     const el = txBody.current?.querySelector<HTMLElement>(`[data-i="${activeIndex}"]`);
     if (el && txBody.current) txBody.current.scrollTo({ top: el.offsetTop - txBody.current.clientHeight / 3, behavior: 'smooth' });
-  }, [activeIndex, follow, query, sel]);
+  }, [activeIndex, follow, query, sel, resized]);
 
   // Selecting words in the transcript opens a small toolbar; it knows the moment they were said.
   useEffect(() => {
@@ -227,54 +229,52 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
   };
 
   const types: { id: Preferences['video_summary_type']; label: string }[] = [{ id: 'quick', label: t('Quick') }, { id: 'detailed', label: t('Detailed') }, { id: 'transcript', label: t('By section') }];
-  const tool = (label: string, icon: ReactNode, onClick: () => void, on = false) => (
-    <button type="button" className={`chip${on ? ' on' : ''}`} onClick={onClick} disabled={!item} title={label} aria-label={label}>{icon}<span className="lbl">{label}</span></button>
-  );
 
   return (
     <main className="main glow-tr workspace">
       <div className="crumbs">
         <Link to="/youtube">{t("YouTube")}</Link><span style={{ color: 'var(--muted-2)' }}>/</span>
         <h1 title={title}>{title || t('Loading…')}</h1>
-      </div>
-      <div className="toolbar" role="toolbar" aria-label={t("Study tools")}>
-        {tool(t('Summarize'), <IconSummary size={16} />, () => { if (summary.text || summary.busy) setTab('summary'); else void summarize(false); }, tab === 'summary')}
-        {tool(t('Take a note'), <IconPen size={16} />, () => { setTab('notes'); setNoteDraft(null); window.setTimeout(() => document.getElementById('note-input')?.focus(), 30); }, tab === 'notes')}
-        {tool(t('Highlights'), <IconHighlight size={16} />, () => setTab('highlights'), tab === 'highlights')}
-        {tool(t('Ask'), <IconChat size={16} />, () => { setTab('chat'); window.setTimeout(() => document.getElementById('chat-input')?.focus(), 30); }, tab === 'chat')}
-        {tool(t('Quiz'), <IconQuiz size={16} />, () => setTab('quiz'), tab === 'quiz')}
-        {tool(t('Flashcards'), <IconCards size={16} />, () => setTab('cards'), tab === 'cards')}
-        <button className="btn" style={{ marginLeft: 'auto' }} disabled={!item} onClick={() => setExporting(true)}><IconDownload size={16} />{t("Export")}</button>
-        <button className="btn" disabled={!item} onClick={() => item && navigate(`/board?content=${item.id}`)}><IconBoard size={16} />{t("Whiteboard")}</button>
-        <button className="btn primary" disabled={!item} onClick={() => item && navigate(`/slides?content=${item.id}`)}><IconSlides size={16} />{t("Make slides")}</button>
+        <div className="ws-actions">
+          <button className="btn sm" disabled={!item} onClick={() => setExporting(true)}><IconDownload size={16} />{t("Export")}</button>
+          <button className="btn sm" disabled={!item} onClick={() => item && navigate(`/board?content=${item.id}`)}><IconBoard size={16} />{t("Whiteboard")}</button>
+          <button className="btn primary sm" disabled={!item} onClick={() => item && navigate(`/slides?content=${item.id}`)}><IconSlides size={16} />{t("Make slides")}</button>
+        </div>
       </div>
       <div className="ws">
         <div className="ws-left">
-          <div className="player"><div ref={player.hostRef} /></div>
           {player.error && <div className="alert">{player.error}</div>}
           <ErrorNote error={error} />
-          <section className="transcript" aria-label={t("Transcript")}>
-            <div className="panel-head">
-              <b>{t("Transcript")}</b>
-              <span className="hint">{t("Select words to ask, highlight or note")}</span>
-              <div className="end">
-                <label className="sr-only" htmlFor="tx-q">{t("Search the transcript")}</label>
-                <input id="tx-q" className="tx-search" placeholder={t("Search…")} value={query} onChange={(e) => setQuery(e.target.value)} />
-                <button className={`chip sm${follow ? ' on' : ''}`} onClick={() => setFollow(!follow)} aria-pressed={follow}>{t("Follow")}</button>
-              </div>
-            </div>
-            <div className="tx-body" ref={txBody}>
-              {txState === 'loading' && <div style={{ padding: 12 }}><Skeleton shape="rows" count={7} label={t('Loading the transcript…')} /></div>}
-              {txState === 'error' && <div style={{ padding: 12 }}><ErrorNote error={txError instanceof ApiError || txError instanceof Error ? txError : new Error(t('Could not load the transcript.'))} /></div>}
-              {txState === 'ready' && filtered.length === 0 && <div className="empty"><p>{query ? t('Nothing matches that search.') : t('This video has no transcript.')}</p></div>}
-              {filtered.map(({ s, i }) => (
-                <div key={i} data-i={i} className={`tx-line${i === activeIndex ? ' now' : ''}`}>
-                  <button type="button" className="tx-time" onClick={() => player.seek(s.start_seconds)} title={t("Play from here")}>{formatSeconds(s.start_seconds)}</button>
-                  <span className="tx-text">{markLine(s.text, s.start_seconds, segments[i + 1]?.start_seconds ?? s.start_seconds + 10, highlights, spanning)}</span>
+          <SplitView
+            storageKey="noetix.v2.videoShare"
+            label={t('Resize the video and the transcript (drag, or use the arrow keys)')}
+            onResized={() => setResized((n) => n + 1)}
+            top={<div className="player"><div ref={player.hostRef} /></div>}
+            bottom={(
+              <section className="transcript" aria-label={t("Transcript")}>
+                <div className="panel-head">
+                  <b>{t("Transcript")}</b>
+                  <span className="hint">{t("Select words to ask, highlight or note")}</span>
+                  <div className="end">
+                    <label className="sr-only" htmlFor="tx-q">{t("Search the transcript")}</label>
+                    <input id="tx-q" className="tx-search" placeholder={t("Search…")} value={query} onChange={(e) => setQuery(e.target.value)} />
+                    <button className={`chip sm${follow ? ' on' : ''}`} onClick={() => setFollow(!follow)} aria-pressed={follow}>{t("Follow")}</button>
+                  </div>
                 </div>
-              ))}
-            </div>
-          </section>
+                <div className="tx-body" ref={txBody}>
+                  {txState === 'loading' && <div style={{ padding: 12 }}><Skeleton shape="rows" count={7} label={t('Loading the transcript…')} /></div>}
+                  {txState === 'error' && <div style={{ padding: 12 }}><ErrorNote error={txError instanceof ApiError || txError instanceof Error ? txError : new Error(t('Could not load the transcript.'))} /></div>}
+                  {txState === 'ready' && filtered.length === 0 && <div className="empty"><p>{query ? t('Nothing matches that search.') : t('This video has no transcript.')}</p></div>}
+                  {filtered.map(({ s, i }) => (
+                    <div key={i} data-i={i} className={`tx-line${i === activeIndex ? ' now' : ''}`}>
+                      <button type="button" className="tx-time" onClick={() => player.seek(s.start_seconds)} title={t("Play from here")}>{formatSeconds(s.start_seconds)}</button>
+                      <span className="tx-text">{markLine(s.text, s.start_seconds, segments[i + 1]?.start_seconds ?? s.start_seconds + 10, highlights, spanning)}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          />
         </div>
         <StudyPanel
           item={item}

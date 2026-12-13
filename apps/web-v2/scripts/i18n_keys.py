@@ -12,9 +12,10 @@ import sys
 SRC = pathlib.Path(__file__).resolve().parent.parent / 'src'
 LOCALES = ['ar', 'es', 'fr', 'de', 'pt', 'hi', 'ja', 'ko', 'zh']
 STR = r'''"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)\''''
+ERRORS = re.compile(r'new (?:Api)?Error\(\s*(?:' + STR + ')')
 PATTERNS = [
     re.compile(r'(?<![\w.])t\(\s*(?:' + STR + ')'),
-    re.compile(r'new (?:Api)?Error\(\s*(?:' + STR + ')'),
+    ERRORS,
     re.compile(r",\s*'(Could not [^'\n]*|Something went wrong)'\s*\)"),
 ]
 # Words passed to t() through a variable.
@@ -35,6 +36,9 @@ def keys() -> list[str]:
         for pattern in PATTERNS:
             for m in pattern.finditer(text):
                 raw = next((g for g in m.groups() if g is not None), None)
+                # An error that starts in lowercase ('encoder stalled') is for the console, never shown.
+                if pattern is ERRORS and raw and raw[0].islower():
+                    continue
                 if raw and re.search('[A-Za-z]', raw):
                     found.add(unquote(raw))
     return sorted(found)

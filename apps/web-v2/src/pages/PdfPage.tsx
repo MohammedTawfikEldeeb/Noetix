@@ -9,7 +9,7 @@ import { StudyPanel, type AskRequest, type NoteDraft, type PanelTab, type Summar
 import { ExportDialog } from '../components/ExportDialog';
 import { RecentItems } from '../components/RecentItems';
 import { SelectionMenu, type HighlightColor } from '../components/SelectionMenu';
-import { IconBoard, IconCheck, IconCloud, IconStar, IconCards, IconChat, IconDownload, IconHighlight, IconPen, IconQuiz, IconRefresh, IconExpand, IconSlides, IconSummary, IconUpload, IconX, PdfMark } from '../components/icons';
+import { IconBoard, IconCheck, IconCloud, IconStar, IconDownload, IconRefresh, IconExpand, IconSlides, IconUpload, IconX, PdfMark } from '../components/icons';
 import { Markdown } from '../components/Markdown';
 import { ErrorNote, Modal, Skeleton, Stage, toast } from '../components/ui';
 import {
@@ -302,17 +302,11 @@ function PdfWorkspace({ pdfId }: { pdfId: string }) {
       <div className="crumbs">
         <Link to="/pdf">{t("PDF")}</Link><span style={{ color: 'var(--muted-2)' }}>/</span>
         <h1 title={item?.title}>{item?.title || t('Opening…')}</h1>
-      </div>
-      <div className="toolbar" role="toolbar" aria-label={t("Study tools")}>
-        <button type="button" className={`chip${tab === 'summary' ? ' on' : ''}`} disabled={!item} onClick={() => { if (summary.text || summary.busy) setTab('summary'); else void summarize(false); }} title={t("Summarize")} aria-label={t("Summarize")}><IconSummary size={16} /><span className="lbl">{t("Summarize")}</span></button>
-        <button type="button" className={`chip${tab === 'notes' ? ' on' : ''}`} disabled={!item} onClick={() => { setTab('notes'); window.setTimeout(() => document.getElementById('note-input')?.focus(), 30); }} title={t("Take a note")} aria-label={t("Take a note")}><IconPen size={16} /><span className="lbl">{t("Take a note")}</span></button>
-        <button type="button" className={`chip${tab === 'highlights' ? ' on' : ''}`} disabled={!item} onClick={() => setTab('highlights')} title={t("Highlights")} aria-label={t("Highlights")}><IconHighlight size={16} /><span className="lbl">{t("Highlights")}</span></button>
-        <button type="button" className={`chip${tab === 'chat' ? ' on' : ''}`} disabled={!item} onClick={() => { setTab('chat'); window.setTimeout(() => document.getElementById('chat-input')?.focus(), 30); }} title={t("Ask")} aria-label={t("Ask")}><IconChat size={16} /><span className="lbl">{t("Ask")}</span></button>
-        <button type="button" className={`chip${tab === 'quiz' ? ' on' : ''}`} disabled={!item} onClick={() => setTab('quiz')} title={t("Quiz")} aria-label={t("Quiz")}><IconQuiz size={16} /><span className="lbl">{t("Quiz")}</span></button>
-        <button type="button" className={`chip${tab === 'cards' ? ' on' : ''}`} disabled={!item} onClick={() => setTab('cards')} title={t("Flashcards")} aria-label={t("Flashcards")}><IconCards size={16} /><span className="lbl">{t("Flashcards")}</span></button>
-        <button className="btn" style={{ marginLeft: 'auto' }} disabled={!item} onClick={() => setExporting(true)}><IconDownload size={16} />{t("Export")}</button>
-        <button className="btn" disabled={!item} onClick={() => item && navigate(`/board?content=${item.id}`)}><IconBoard size={16} />{t("Whiteboard")}</button>
-        <button className="btn primary" disabled={!item} onClick={() => item && navigate(`/slides?content=${item.id}`)}><IconSlides size={16} />{t("Make slides")}</button>
+        <div className="ws-actions">
+          <button className="btn sm" disabled={!item} onClick={() => setExporting(true)}><IconDownload size={16} />{t("Export")}</button>
+          <button className="btn sm" disabled={!item} onClick={() => item && navigate(`/board?content=${item.id}`)}><IconBoard size={16} />{t("Whiteboard")}</button>
+          <button className="btn primary sm" disabled={!item} onClick={() => item && navigate(`/slides?content=${item.id}`)}><IconSlides size={16} />{t("Make slides")}</button>
+        </div>
       </div>
       <div className="ws">
         <div className="ws-left">

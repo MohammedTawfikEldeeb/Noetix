@@ -104,7 +104,6 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .page-lede { margin: 0; max-width: 520px; font-size: 16.5px; line-height: 1.55; color: var(--muted); }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 24px 0; }
 .crumbs h1 { margin: 0; font-size: 15px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
-.crumbs .spacer { margin-inline-start: auto; display: flex; gap: 8px; }
 .crumbs > a { color: var(--muted-2); font-size: 13px; }
 
 .sidebar { position: sticky; top: 0; height: 100vh; flex: 0 0 auto; width: 248px; padding: 18px 14px; display: flex; flex-direction: column; gap: 22px; background: color-mix(in srgb, var(--surface) 80%, transparent); backdrop-filter: blur(14px); border-inline-end: 1px solid var(--line); transition: width 0.2s; z-index: 20; overflow-y: auto; }
@@ -239,17 +238,30 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .ws-left { flex: 999 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .ws-right { flex: 1 1 340px; max-width: 460px; min-width: 0; display: flex; flex-direction: column; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-lift); overflow: hidden; height: calc(100vh - 128px); position: sticky; top: 16px; }
 @media (max-width: 900px) { .ws-right { max-width: none; height: 640px; position: static; } }
-/* The player always spans its column. Its height is 16:9 of that width (cqi), but never so tall
-   that the transcript under it loses its room; YouTube centres the picture in what is left. */
+/* The player always spans its column. Until the divider under it is moved (--top), its height is
+   16:9 of that width (cqi), but never so tall that the transcript loses its room; YouTube centres
+   the picture in what is left. */
 .ws-left { container-type: inline-size; }
-.player { position: relative; flex: none; width: 100%; height: min(56.25cqi, max(240px, 100dvh - 430px)); border-radius: 18px; overflow: hidden; background: #14151a; box-shadow: 0 20px 50px -20px rgba(20, 21, 26, 0.45); }
+.split { --default-top: min(56.25cqi, max(240px, 100dvh - 380px)); flex: none; height: calc(var(--default-top) + 534px); display: flex; flex-direction: column; }
+.split-top { flex: none; height: clamp(180px, var(--top, var(--default-top)), 100% - 214px); }
+.split-bar { position: relative; z-index: 3; flex: none; height: 14px; display: grid; place-items: center; cursor: row-resize; touch-action: none; user-select: none; }
+.split-bar span { width: 44px; height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--muted-2) 55%, var(--line-2)); transition: background 0.15s, width 0.15s; }
+.split-bar:hover span, .split-bar:focus-visible span, body.resizing-y .split-bar span { background: var(--blue); width: 72px; }
+.split-bar:focus-visible { outline: 0; }
+.split-bar:focus-visible span { outline: 2px solid var(--blue); outline-offset: 3px; }
+body.resizing-y { cursor: row-resize; user-select: none; }
+body.resizing-y iframe { pointer-events: none; }
+/* A finger needs a taller target than the bar it sees. */
+@media (pointer: coarse) { .split-bar::before { content: ''; position: absolute; inset: -10px 0; } }
+.player { position: relative; width: 100%; height: 100%; border-radius: 18px; overflow: hidden; background: #14151a; box-shadow: 0 20px 50px -20px rgba(20, 21, 26, 0.45); }
 .player > div, .player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-.transcript { flex: 1; min-height: 260px; display: flex; flex-direction: column; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
+.transcript { flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
 .panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 18px; border-bottom: 1px solid var(--line); }
-.panel-head b { font-weight: 600; }
-.panel-head .end { margin-inline-start: auto; display: flex; gap: 6px; align-items: center; }
-.tx-search { height: 34px; width: 180px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); outline: 0; font-size: 13px; }
-.tx-body { flex: 1; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; max-height: 420px; }
+.panel-head b { flex: none; font-weight: 600; }
+.panel-head .end { margin-inline-start: auto; min-width: 0; display: flex; gap: 6px; align-items: center; }
+.panel-head .chip { flex: none; }
+.tx-search { flex: 0 1 180px; min-width: 0; height: 34px; width: 180px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); outline: 0; font-size: 13px; }
+.tx-body { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
 .tx-line { display: flex; gap: 14px; padding: 8px 10px; border-radius: 10px; color: var(--muted); border: 0; background: transparent; text-align: start; line-height: 1.55; }
 .tx-line:hover { background: var(--surface-2); }
 .tx-line.now { background: var(--blue-soft); color: var(--ink-strong); font-weight: 500; }
@@ -439,8 +451,9 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .md .katex-display { margin: 0.6em 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
 
 /* ---------- resizable study panel ---------- */
-.ws-right { flex: 0 0 var(--pw, 420px); max-width: none; position: sticky; }
-.ws-left { flex: 1 1 0; min-width: 380px; }
+/* In a narrow window the panel gives way, so neither side is ever cut off. */
+.ws-right { flex: 0 1 var(--pw, 420px); max-width: none; position: sticky; }
+.ws-left { flex: 1 0 min(380px, 50%); min-width: 0; }
 .ws { flex-wrap: nowrap; }
 .resizer { position: absolute; inset-inline-start: 0; top: 0; bottom: 0; width: 14px; cursor: col-resize; z-index: 3; display: grid; place-items: center; touch-action: none; }
 .resizer span { width: 4px; height: 44px; border-radius: 4px; background: var(--line-2); transition: background 0.15s, height 0.15s; }
@@ -481,10 +494,10 @@ body.resizing iframe { pointer-events: none; }
 .sidebar.collapsed .user-row .who, .sidebar.collapsed .label { display: none; }
 .sidebar.collapsed .sidebar-top { gap: 12px; }
 
-/* ---------- workspace tools bar + transcript ---------- */
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 24px 0; }
-.toolbar .chip svg { color: var(--blue); }
-.toolbar .chip.on svg { color: currentColor; }
+/* ---------- workspace title row + transcript ---------- */
+/* A long title shortens to leave room for the buttons; they wrap only when it would vanish. */
+.workspace .crumbs h1 { flex: 1 1 160px; }
+.ws-actions { margin-inline-start: auto; display: flex; gap: 8px; }
 .panel-head .hint { flex: 1; min-width: 0; font-size: 12px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .tx-line { display: flex; gap: 12px; padding: 8px 10px; border-radius: 10px; color: var(--muted); line-height: 1.6; text-align: start; cursor: text; }
@@ -495,7 +508,6 @@ body.resizing iframe { pointer-events: none; }
 .tx-line.now .tx-time { color: var(--blue-ink); }
 .tx-text { flex: 1; min-width: 0; }
 .tx-text mark, .md mark { background: color-mix(in srgb, #ffd54a 55%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
-.tx-body { max-height: 460px; }
 
 /* ---------- export dialog ---------- */
 .field-label { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.04em; }
@@ -513,8 +525,7 @@ body.resizing iframe { pointer-events: none; }
   .workspace .ws { flex: 1; min-height: 0; padding-bottom: 16px; }
   .workspace .ws-left { overflow-y: auto; min-height: 0; padding-inline-end: 2px; }
   .workspace .ws-right { height: auto; position: relative; top: 0; align-self: stretch; }
-  .workspace .transcript { flex: 1 0 260px; }
-  .workspace .tx-body { max-height: none; }
+  .workspace .split { flex: 1 0 454px; height: auto; min-height: 0; }
   .workspace .pdf-viewer { flex: 1; min-height: 0; }
   .workspace .pdf-scroll { max-height: none; }
 }
@@ -532,11 +543,6 @@ body.resizing iframe { pointer-events: none; }
 /* Six tabs: let the bar scroll on a narrow panel rather than squeeze the labels. */
 .ws-right .tabs3 { display: flex; flex-wrap: wrap; gap: 2px; }
 .ws-right .tabs3 button { flex: 1 1 auto; padding: 0 5px; font-size: 12.5px; white-space: nowrap; }
-/* The tools bar stays one row: on a narrow window the study tools show icons only. */
-.workspace .toolbar { flex-wrap: nowrap; container-type: inline-size; }
-.workspace .toolbar .btn { flex: 0 0 auto; white-space: nowrap; }
-.workspace .toolbar .chip { flex: 0 0 auto; white-space: nowrap; }
-@container (max-width: 1040px) { .toolbar .chip .lbl { display: none; } .toolbar .chip { padding: 0 12px; } }
 
 /* ======================================================================
    Study panel redesign: pickers, summary document, notes, chat, selection
@@ -847,7 +853,7 @@ body.resizing iframe { pointer-events: none; }
 .zoom-group { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; background: var(--surface-2); }
 .zoom-group .icon-btn { border: 0; background: transparent; }
 .zoom-val { min-width: 66px; height: 28px; padding: 0 6px; border: 0; border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
-.pdf-focus .ws-right, .pdf-focus .toolbar { display: none; }
+.pdf-focus .ws-right, .pdf-focus .ws-actions { display: none; }
 .pdf-focus .ws { padding-top: 12px; }
 .pdf-focus .ws-left { max-width: none; }
 /* Easier to read and pick text in. */
@@ -1336,10 +1342,10 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
   /* The falling cards stay small and behind the headline and the link box. */
   .tile { scale: 0.62; }
   .tile:not(.far) { opacity: 0.55; }
-  /* Study tools wrap, with Export and Make slides on their own line. */
-  .workspace .toolbar, .toolbar { flex-wrap: wrap; padding-inline: 16px; }
-  .toolbar > .btn[style] { margin-inline-start: 0 !important; }
-  .toolbar > .btn { flex: 1 1 0; justify-content: center; }
+  /* Export, Whiteboard and Make slides get their own line under the title. */
+  .workspace .crumbs { padding-inline: 16px; }
+  .ws-actions { flex: 1 0 100%; }
+  .ws-actions .btn { flex: 1 1 auto; justify-content: center; padding-inline: 8px; }
   .ws { padding-inline: 16px; }
 }
 .home-top, .hero { z-index: 1; }

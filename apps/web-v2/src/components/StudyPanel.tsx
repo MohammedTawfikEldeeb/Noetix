@@ -19,7 +19,7 @@ const TABS: { id: PanelTab; label: string }[] = [
 ];
 
 export interface SummaryState { text: string; busy: boolean; stage: string; error: unknown }
-/** A question sent from outside the panel (a selection, a tools-bar button). `id` makes repeats fire. */
+/** A question sent from outside the panel (a selection, a highlight). `id` makes repeats fire. */
 export type AskRequest = { id: number; text: string } | null;
 /** A note started from a selection: the quote it is about and, for videos, its moment. */
 export type NoteDraft = { id: number; quote: string; at: number | null } | null;
@@ -75,7 +75,8 @@ function usePanelWidth() {
   const start = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const startX = e.clientX;
-    const startW = width;
+    // What is on screen: a narrow window can show the panel smaller than the saved width.
+    const startW = e.currentTarget.parentElement!.offsetWidth;
     // In right-to-left layouts the panel sits on the left, so dragging works the other way.
     const sign = document.documentElement.dir === 'rtl' ? -1 : 1;
     const move = (ev: PointerEvent) => set(startW + sign * (startX - ev.clientX));
