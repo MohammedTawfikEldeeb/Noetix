@@ -3,7 +3,7 @@ import { dirname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { SEO_PAGES, SITE, jsonLd, type SeoPage } from './src/seo/pages';
+import { NOT_FOUND_PAGE, PRIVATE_PAGE, SEO_PAGES, SITE, jsonLd, type SeoPage } from './src/seo/pages';
 
 /** pdf.js loads its character maps and standard fonts at run time: serve them in dev, copy them on build. */
 function pdfjsAssetsPlugin(): Plugin {
@@ -74,6 +74,12 @@ function pageHtml(template: string, page: SeoPage): string {
   return out;
 }
 
+/** A page that is no address of its own (the 404 page, the private shell): a title, and out of search. */
+function bareHtml(template: string, page: { title: string }): string {
+  const head = `<title>${esc(page.title)}</title>\n    <meta name="robots" content="noindex" />`;
+  return template.replace(/<!-- seo:start -->[\s\S]*?<!-- seo:end -->/, head);
+}
+
 /** One HTML file per public page, so every URL has its own title, canonical and content; and the sitemap. */
 function seoPagesPlugin(): Plugin {
   let outDir = 'dist';
@@ -91,6 +97,8 @@ function seoPagesPlugin(): Plugin {
         // Cloudflare serves /pricing from pricing.html (html_handling: drop-trailing-slash).
         writeFileSync(page.path === '/' ? indexPath : join(outDir, `${page.path.slice(1)}.html`), html);
       }
+      writeFileSync(join(outDir, '404.html'), bareHtml(template, NOT_FOUND_PAGE));
+      writeFileSync(join(outDir, 'app-shell.html'), bareHtml(template, PRIVATE_PAGE));
       const today = new Date().toISOString().slice(0, 10);
       const urls = SEO_PAGES.filter((p) => p.inSitemap)
         .map((p) => `  <url><loc>${SITE}${p.path}</loc><lastmod>${today}</lastmod>${p.priority ? `<priority>${p.priority.toFixed(1)}</priority>` : ''}</url>`)

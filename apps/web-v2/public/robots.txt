@@ -1,12 +1,5 @@
+# Sign-in and private pages are kept out of search by their noindex tag, which crawlers must be able to read.
 User-agent: *
 Allow: /
-# Signed-in pages: a person's own library, videos, PDFs and decks.
-Disallow: /library
-Disallow: /preferences
-Disallow: /account/
-Disallow: /login
-Disallow: /youtube/
-Disallow: /pdf/
-Disallow: /slides/
 
 Sitemap: https://noetixhub.com/sitemap.xml

@@ -6,8 +6,9 @@
   "compatibility_date": "2026-12-10",
   "assets": {
     "directory": "./dist",
-    // Every path that is not a real file gets index.html, and the app's router draws the page.
-    "not_found_handling": "single-page-application",
+    // Public pages are files written by the build, private ones are rewritten by public/_redirects,
+    // and anything else gets 404.html with a 404 status.
+    "not_found_handling": "404-page",
     "html_handling": "drop-trailing-slash"
   }
 }

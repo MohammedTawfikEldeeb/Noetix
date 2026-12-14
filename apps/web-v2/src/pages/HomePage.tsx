@@ -12,6 +12,7 @@ import { useWelcomeOffer } from '../lib/credits';
 import { useAuth } from '../lib/auth';
 import { Link, useRouter } from '../lib/router';
 import { useTheme } from '../lib/theme';
+import { PROFILES } from '../seo/pages';
 
 export function itemPath(item: LibraryItem): string {
   if (item.source_type === 'youtube') return `/youtube/${item.source_id}`;
@@ -119,6 +120,11 @@ export function HomePage() {
             </div>
           )}
         </section>
+        {/* The address in plain text: search engines read it to tie the name to this site. */}
+        <footer className="home-foot" dir="ltr">
+          <span>© {new Date().getFullYear()} Noetix · noetixhub.com</span>
+          {PROFILES.map((p) => <a key={p.name} href={p.url} target="_blank" rel="noreferrer">{p.name}</a>)}
+        </footer>
       </div>
     </main>
   );

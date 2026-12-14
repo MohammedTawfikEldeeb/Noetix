@@ -8,6 +8,23 @@
 
 export const SITE = 'https://noetixhub.com';
 
+/** People search for the address as one word, which Google reads as a typo of another product's name. */
+const ALSO_KNOWN_AS = ['NoetixHub', 'Noetix Hub', 'noetixhub.com'];
+
+/** The official profiles: shown under the home page, and how search engines tell us from others named Noetix. */
+export const PROFILES = [
+  { name: 'YouTube', url: 'https://www.youtube.com/@Noetix-extension' },
+  { name: 'TikTok', url: 'https://www.tiktok.com/@noetixlearning' },
+  { name: 'Instagram', url: 'https://www.instagram.com/noetixhub/' },
+];
+
+const CHROME_STORE = 'https://chromewebstore.google.com/detail/hckcigeceaokohhaefbecgfpmhbmjhdh';
+
+/** What an unknown address gets, with a 404 status. */
+export const NOT_FOUND_PAGE = { title: 'Page not found | Noetix' };
+/** The empty page every private address starts from (public/_redirects). */
+export const PRIVATE_PAGE = { title: 'Noetix' };
+
 export type SeoSection = { heading: string; points: string[] };
 
 export type SeoPage = {
@@ -31,6 +48,7 @@ const STUDY_TOOLS: SeoSection = {
     'Quizzes of 5, 10 or 15 questions, easy to hard, with an explanation for each answer.',
     'Flashcards with spaced review that shows what is due today.',
     'Slide decks in 10 themes. Edit them, present them, or download a PPTX.',
+    'Whiteboard lessons: an AI tutor draws and explains your source out loud.',
     'Notes and highlights, exported to Notion, Obsidian, Markdown, Word or PDF.',
   ],
 };
@@ -47,9 +65,9 @@ const CREDITS: SeoSection = {
 export const SEO_PAGES: SeoPage[] = [
   {
     path: '/',
-    title: 'Noetix: Study Anything with AI | YouTube & PDF Summaries',
+    title: 'Noetix: Study YouTube Videos & PDFs with AI | NoetixHub',
     description:
-      'Study anything with AI. Turn YouTube videos and PDFs into summaries, notes, quizzes, flashcards and slides, and chat with them. Sign up free and get 100 credits.',
+      'Noetix (noetixhub.com) turns YouTube videos and PDFs into summaries, notes, quizzes, flashcards and slides, and lets you chat with them. 100 free credits.',
     h1: 'Study with anything.',
     intro:
       'Noetix turns YouTube videos and PDFs into summaries, notes, quizzes, flashcards and slides in one place, in 10 languages.',
@@ -132,6 +150,90 @@ export const SEO_PAGES: SeoPage[] = [
     priority: 0.9,
   },
   {
+    path: '/board',
+    title: 'AI Whiteboard Tutor: Video Lessons from PDFs & Notes | Noetix',
+    description:
+      'Paste a YouTube link, a PDF or your notes and watch an AI tutor explain them on a live whiteboard, drawing diagrams, formulas and key points as it talks.',
+    h1: 'Watch it explained on a live whiteboard',
+    intro:
+      'Give Noetix a YouTube video, a PDF or your notes. It sketches diagrams, formulas and key points step by step while talking you through them.',
+    sections: [
+      {
+        heading: 'A lesson made from your source',
+        points: [
+          'Start from a YouTube link, a PDF, text you paste or something in your library.',
+          'Simple: everyday analogies and gentle step-by-step explanations.',
+          'Structured: the big picture, core mechanisms, diagrams and a takeaway.',
+          'Exam prep: key definitions, formulas, comparisons and common traps.',
+        ],
+      },
+    ],
+    inSitemap: true,
+    priority: 0.9,
+  },
+  {
+    path: '/flashcards',
+    title: 'AI Flashcard Maker from YouTube & PDF | Noetix',
+    description:
+      'Make flashcards with AI from any YouTube video or PDF. Spaced review brings each card back right before you would forget it, and shows what is due today.',
+    h1: 'Make flashcards from any video or PDF',
+    intro: 'Noetix writes the cards from your source, then brings each one back right before you would forget it.',
+    sections: [
+      {
+        heading: 'Remember it for good',
+        points: [
+          'A flashcard set from a YouTube video or a PDF.',
+          'One daily review across all your sets, starting with the cards you are about to forget.',
+          'Edit any card, and open the source it came from.',
+        ],
+      },
+      CREDITS,
+    ],
+    inSitemap: true,
+    priority: 0.9,
+  },
+  {
+    path: '/quizzes',
+    title: 'AI Quiz Generator from YouTube & PDF | Noetix',
+    description:
+      'Turn any YouTube video or PDF into a quiz with AI. Choose 5, 10 or 15 questions and the difficulty, get an explanation for each answer and retake it any time.',
+    h1: 'Make a quiz from any video or PDF',
+    intro: 'Noetix writes the questions from your source, checks your answers and shows you what to review.',
+    sections: [
+      {
+        heading: 'Test yourself on what you studied',
+        points: [
+          'Quizzes of 5, 10 or 15 questions, easy to hard.',
+          'An explanation for each answer.',
+          'Your best score for each quiz, and the ones worth another try.',
+        ],
+      },
+      CREDITS,
+    ],
+    inSitemap: true,
+    priority: 0.9,
+  },
+  {
+    path: '/apps',
+    title: 'Export Study Notes to Notion & Obsidian | Noetix',
+    description:
+      'Send AI summaries, notes and highlights from YouTube videos and PDFs to Notion or Obsidian. Pick what to export from any source in your Noetix library.',
+    h1: 'Export your notes to Notion and Obsidian',
+    intro: 'Send your summaries, notes and highlights to the apps you keep your studies in.',
+    sections: [
+      {
+        heading: 'Where your notes can go',
+        points: [
+          'Notion: each export becomes a page in your workspace, with the summary, notes and highlights you pick.',
+          'Obsidian: nothing to connect. Noetix copies the note and opens Obsidian to save it in your vault.',
+          'You can also export to Markdown, Word or PDF.',
+        ],
+      },
+    ],
+    inSitemap: true,
+    priority: 0.7,
+  },
+  {
     path: '/web',
     title: 'Summarize Web Pages with AI: Noetix Browser Extension',
     description:
@@ -194,7 +296,7 @@ export function seoFor(path: string): SeoPage | undefined {
 
 /** Structured data for the home page: the product, its free start and its price range. */
 export function jsonLd(page: SeoPage): object[] {
-  const org = { '@type': 'Organization', '@id': `${SITE}/#org`, name: 'Noetix', url: SITE, logo: `${SITE}/icon-192.png`, email: 'support@noetixhub.com' };
+  const org = { '@type': 'Organization', '@id': `${SITE}/#org`, name: 'Noetix', alternateName: ALSO_KNOWN_AS, url: SITE, logo: `${SITE}/icon-192.png`, email: 'support@noetixhub.com', sameAs: PROFILES.map((p) => p.url) };
   const app = {
     '@type': 'SoftwareApplication',
     '@id': `${SITE}/#app`,
@@ -202,12 +304,13 @@ export function jsonLd(page: SeoPage): object[] {
     url: SITE,
     applicationCategory: 'EducationalApplication',
     operatingSystem: 'Web, Chrome, Edge, Firefox',
+    sameAs: CHROME_STORE,
     description: SEO_PAGES[0]!.description,
     publisher: { '@id': `${SITE}/#org` },
     offers: { '@type': 'AggregateOffer', priceCurrency: 'USD', lowPrice: '0', highPrice: '26', offerCount: 4 },
     featureList: STUDY_TOOLS.points.join(' '),
   };
-  const site = { '@type': 'WebSite', '@id': `${SITE}/#site`, name: 'Noetix', url: SITE, publisher: { '@id': `${SITE}/#org` } };
+  const site = { '@type': 'WebSite', '@id': `${SITE}/#site`, name: 'Noetix', alternateName: ALSO_KNOWN_AS, url: SITE, publisher: { '@id': `${SITE}/#org` } };
   const crumbs =
     page.path === '/'
       ? null

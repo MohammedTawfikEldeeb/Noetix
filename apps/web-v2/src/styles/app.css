@@ -201,6 +201,9 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 @media (prefers-reduced-motion: reduce) { .tile { animation: none; transform: translateY(var(--rest)) rotate(var(--r0)); } }
 .home-top { position: relative; display: flex; justify-content: flex-end; gap: 8px; padding: 18px 24px; }
 .hero { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 24px 96px; text-align: center; }
+.home-foot { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; padding: 0 24px 20px; font-size: 12.5px; color: var(--muted); }
+.home-foot a { color: inherit; }
+.home-foot a:hover { color: var(--ink); }
 .hero h1 { margin: 0; font-family: var(--display); font-weight: 800; font-size: clamp(44px, 6.4vw, 84px); line-height: 0.98; letter-spacing: -0.045em; color: var(--ink-strong); }
 .hero h1 .under { position: relative; display: inline-block; }
 .hero h1 .under svg { position: absolute; left: 2%; bottom: -10px; width: 96%; height: 16px; }
@@ -1347,7 +1350,7 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
   .ws-actions .btn { flex: 1 1 auto; justify-content: center; padding-inline: 8px; }
   .ws { padding-inline: 16px; }
 }
-.home-top, .hero { z-index: 1; }
+.home-top, .hero, .home-foot { z-index: 1; }
 
 /* ---------- the readable page in each built HTML file, shown until the app starts ---------- */
 .seo-page { max-width: 720px; margin: 0 auto; padding: 72px 24px; color: var(--ink); font-family: var(--font); line-height: 1.6; }
