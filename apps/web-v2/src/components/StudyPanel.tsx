@@ -8,7 +8,7 @@ import { Markdown } from './Markdown';
 import { ModelBar } from './ModelBar';
 import { PAINT, SWATCH } from './SelectionMenu';
 import { IconArrowRight, IconArrowUp, IconBoard, IconCards, IconChat, IconCheck, IconHighlight, IconPen, IconCopy, IconPlay, IconQuiz, IconSlides, IconStar, IconSummary, IconTrash, IconX } from './icons';
-import { ComingSoon, ErrorNote, Skeleton, Stage } from './ui';
+import { EmptyState, ErrorNote, Skeleton, Stage } from './ui';
 import { DeckList } from './DeckList';
 import { FlashcardsTab } from './FlashcardsTab';
 import { QuizTab } from './QuizTab';
@@ -570,10 +570,9 @@ function SlidesTab({ item, onMakeSlides, sourceWord }: { item: ItemDetail | null
           <DeckList decks={decks} min={200} />
         </>
       ) : decks && (
-        <ComingSoon icon={<IconSlides size={26} />} title={t('No slides yet')}
+        <EmptyState icon={<IconSlides size={26} />} title={t('No slides yet')} action={make}
           text={sourceWord === 'video' ? t('Turn this video into slides') : t('Turn this PDF into slides')} />
       )}
-      {decks && decks.length === 0 && make && <div style={{ display: 'flex', justifyContent: 'center' }}>{make}</div>}
     </div>
   );
 }

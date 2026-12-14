@@ -126,14 +126,14 @@ export function Skeleton({ shape = 'text', count = 3, label }: { shape?: Skeleto
   );
 }
 
-/** For features whose backend is not built yet (quizzes, flashcards). */
-export function ComingSoon({ title, text, icon }: { title: string; text: string; icon: ReactNode }) {
+/** Nothing made here yet: what it would be, and the button that makes it. */
+export function EmptyState({ title, text, icon, action }: { title: string; text: string; icon: ReactNode; action?: ReactNode }) {
   return (
-    <div className="soon">
+    <div className="empty-state">
       <span style={{ width: 56, height: 56, borderRadius: 16, background: 'var(--blue-soft)', color: 'var(--blue)', display: 'grid', placeItems: 'center' }}>{icon}</span>
-      <span className="badge">{t("Coming soon")}</span>
       <h3>{title}</h3>
       <p>{text}</p>
+      {action}
     </div>
   );
 }
