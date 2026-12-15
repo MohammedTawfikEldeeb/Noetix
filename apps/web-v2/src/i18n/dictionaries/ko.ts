@@ -1083,7 +1083,12 @@ const dictionary: Record<string, string> = {
   "Whiteboard lesson": "화이트보드 수업",
   "Wide, 16:9": "가로 16:9",
   "Woman": "여성",
-  "whiteboard lessons": "화이트보드 수업"
+  "whiteboard lessons": "화이트보드 수업",
+  "1 whiteboard lesson": "화이트보드 수업 1개",
+  "Open in full page": "전체 페이지로 열기",
+  "Watch this PDF explained step by step on a live whiteboard, right beside the pages.": "페이지 바로 옆의 라이브 화이트보드에서 이 PDF를 단계별로 설명해 드립니다.",
+  "Watch this video explained step by step on a live whiteboard, right beside the player.": "플레이어 바로 옆의 라이브 화이트보드에서 이 영상을 단계별로 설명해 드립니다.",
+  "{n} whiteboard lessons": "화이트보드 수업 {n}개"
 };
 
 export default dictionary;

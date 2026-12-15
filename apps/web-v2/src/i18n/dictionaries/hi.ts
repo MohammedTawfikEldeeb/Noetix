@@ -1083,7 +1083,12 @@ const dictionary: Record<string, string> = {
   "Whiteboard lesson": "व्हाइटबोर्ड पाठ",
   "Wide, 16:9": "चौड़ा, 16:9",
   "Woman": "महिला",
-  "whiteboard lessons": "व्हाइटबोर्ड पाठ"
+  "whiteboard lessons": "व्हाइटबोर्ड पाठ",
+  "1 whiteboard lesson": "1 व्हाइटबोर्ड पाठ",
+  "Open in full page": "पूर्ण पृष्ठ में खोलें",
+  "Watch this PDF explained step by step on a live whiteboard, right beside the pages.": "इस PDF को पृष्ठों के ठीक बगल में लाइव व्हाइटबोर्ड पर चरण-दर-चरण समझें।",
+  "Watch this video explained step by step on a live whiteboard, right beside the player.": "इस वीडियो को प्लेयर के ठीक बगल में लाइव व्हाइटबोर्ड पर चरण-दर-चरण समझें।",
+  "{n} whiteboard lessons": "{n} व्हाइटबोर्ड पाठ"
 };
 
 export default dictionary;

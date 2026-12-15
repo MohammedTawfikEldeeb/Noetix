@@ -170,6 +170,8 @@ def test_a_paid_lesson_is_kept_with_its_voice(make_user, admin_engine, spoken, c
     assert listed["keeps_lessons"] is True
     assert [(item["id"], item["step_count"], item["complete"], item["drawing"]) for item in listed["items"]] == [(board_id, 7, True, False)]
     assert "steps" not in listed["items"][0]
+    assert [item["id"] for item in user.get("/whiteboard/lessons", params={"content_id": content_id}).json()["items"]] == [board_id]
+    assert user.get("/whiteboard/lessons", params={"content_id": "00000000-0000-0000-0000-000000000000"}).json()["items"] == []
     lesson = user.get(f"/whiteboard/lessons/{board_id}").json()
     assert lesson["steps"] == steps and lesson["title"] == "Rust" and lesson["style"] == "simple"
 

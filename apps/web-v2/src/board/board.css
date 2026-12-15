@@ -514,7 +514,7 @@
   .board-exit { display: inline-flex !important; }
   .board-download-menu button.board-menu-pdf { display: flex !important; }
   .board-download-menu i.sheet { width: 22px; height: 28px; margin-inline: 5px; }
-  .board-wide-only { display: none; }
+  .board-wide-only, .board-fullscreen-btn { display: none; }
   .board-topbar .board-ctrl-btn { width: 38px; height: 38px; padding: 0; justify-content: center; }
   .board-topbar .board-ctrl-btn > span { display: none; }
   .board-download { position: static; }
@@ -538,7 +538,7 @@
   .board-subtitle { position: absolute; bottom: calc(100% + 24px); inset-inline: 10px; z-index: 2; margin: 0 auto; padding: 8px 12px; width: fit-content; max-width: calc(100% - 20px); border-radius: 12px; background: var(--board-dock); border: 1px solid var(--board-line); font-size: 14px; line-height: 1.45; pointer-events: none; }
 }
 /* The page behind does not scroll under the lesson. */
-@media screen and (max-width: 760px) and (orientation: portrait) { body:has(.board-shell) { overflow: hidden; } }
+@media screen and (max-width: 760px) and (orientation: portrait) { body:has(.board-shell:not([data-active='false'])) { overflow: hidden; } }
 /* Turned on its side a phone has little height: one thin line of buttons, and the rest is the board. */
 @media screen and (max-height: 500px) and (orientation: landscape) {
   .board-topbar { height: 46px; }
@@ -557,3 +557,221 @@
 .board-ready-note { margin: 0; font-size: 14px; line-height: 1.55; color: var(--muted); }
 .board-ready-note.bad { color: var(--red-ink, #b3261e); font-weight: 600; }
 .board-ready-code { margin-inline-end: auto; font: 500 11px var(--mono); color: var(--muted-2); }
+
+/* ---------- Embedded whiteboard inside YouTube / PDF study panel ---------- */
+.board-src-btn {
+  border-color: rgba(31, 95, 243, 0.3);
+  background: rgba(31, 95, 243, 0.08);
+  color: var(--blue-ink);
+  font-variant-numeric: tabular-nums;
+}
+.board-shell[data-board-theme='chalk'] .board-src-btn {
+  border-color: rgba(125, 177, 255, 0.35);
+  background: rgba(125, 177, 255, 0.12);
+  color: #b3d1ff;
+}
+
+.board-shell.embedded {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+  outline: 0;
+}
+.board-shell.embedded:fullscreen {
+  height: 100vh;
+  width: 100vw;
+  border-top: 0;
+}
+@media screen and (max-width: 760px) and (orientation: portrait), screen and (max-height: 500px) and (orientation: landscape) {
+  .board-shell.embedded {
+    height: 100dvh;
+    border-top: 0;
+  }
+  .board-shell.embedded:not(:fullscreen) .board-topbar {
+    height: 54px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+  .board-shell.embedded:not(:fullscreen) .board-topbar .board-ctrl-btn {
+    width: 38px;
+    height: 38px;
+  }
+  .board-shell.embedded:not(:fullscreen) .board-controls-row .board-ctrl-btn,
+  .board-shell.embedded:not(:fullscreen) .board-controls-row .btn.sm {
+    height: 42px;
+    min-width: 42px;
+  }
+}
+.board-shell.embedded:not(:fullscreen) .board-topbar {
+  flex-wrap: nowrap;
+  padding: 8px 10px;
+  gap: 6px;
+}
+.board-shell.embedded:not(:fullscreen) .board-exit {
+  display: inline-flex !important;
+  flex: none;
+}
+.board-shell.embedded:not(:fullscreen) .board-title-group {
+  flex: 1 1 0;
+  gap: 6px;
+}
+.board-shell.embedded:not(:fullscreen) .board-title-group h1 {
+  font-size: 13.5px;
+}
+.board-shell.embedded:not(:fullscreen) .board-pill {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.board-shell.embedded:not(:fullscreen) .board-top-actions {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.board-shell.embedded:not(:fullscreen) .board-topbar .board-ctrl-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  justify-content: center;
+}
+.board-shell.embedded:not(:fullscreen) .board-topbar .board-ctrl-btn > span {
+  display: none;
+}
+.board-shell.embedded:not(:fullscreen) .board-wide-only {
+  display: none;
+}
+.board-shell.embedded:not(:fullscreen) .board-download-menu button.board-menu-pdf {
+  display: flex !important;
+}
+.board-shell.embedded:not(:fullscreen) .board-download-menu i.sheet {
+  width: 22px;
+  height: 28px;
+  margin-inline: 5px;
+}
+.board-shell.embedded:not(:fullscreen) .board-big-play {
+  width: 62px;
+  height: 62px;
+}
+.board-shell.embedded:not(:fullscreen) .board-subtitle {
+  padding: 6px 12px 8px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.board-shell.embedded:not(:fullscreen) .board-dock {
+  padding: 8px 10px 10px;
+  gap: 6px;
+}
+.board-shell.embedded:not(:fullscreen) .board-controls-row {
+  gap: 6px;
+}
+.board-shell.embedded:not(:fullscreen) .board-dots-bar {
+  order: -1;
+  flex: 1 0 100%;
+  padding: 0 0 2px;
+}
+.board-shell.embedded:not(:fullscreen) .board-voice-label {
+  display: none;
+}
+.board-shell.embedded:not(:fullscreen) .board-controls-row .board-ctrl-btn {
+  height: 30px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.board-shell.embedded:not(:fullscreen) .board-controls-row .btn.sm {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+.board-shell.embedded:not(:fullscreen) .board-unsaved-bar {
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  font-size: 12px;
+  gap: 6px;
+}
+.board-shell.embedded:not(:fullscreen) .board-export-bar {
+  padding: 7px 10px;
+  gap: 8px;
+  font-size: 12px;
+}
+.board-shell.embedded:not(:fullscreen) .board-download-menu {
+  width: 240px;
+}
+
+.board-tab .study-form {
+  max-width: none;
+  align-self: stretch;
+}
+.board-tab-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.board-tab-field > span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.board-tab-field .seg button {
+  height: 32px;
+  font-size: 13px;
+}
+.board-tab-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted-2);
+  line-height: 1.4;
+}
+.board-tab .voice-head .select {
+  height: 34px;
+  font-size: 13px;
+  padding: 0 10px;
+}
+.board-tab .voice-grid {
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 8px;
+}
+.board-tab .voice-hear {
+  width: 30px;
+  height: 30px;
+  margin-inline-start: 8px;
+}
+.board-tab .voice-pick {
+  padding: 8px 8px;
+}
+.board-tab .voice-pick b {
+  font-size: 13px;
+}
+.board-tab .voice-pick small {
+  font-size: 11.5px;
+}
+.board-tab .board-unsaved {
+  font-size: 12.5px;
+  padding: 10px 12px;
+}
+.board-tab-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media print {
+  body:has(.board-print) .phone-bar,
+  body:has(.board-print) .crumbs,
+  body:has(.board-print) .ws-left,
+  body:has(.board-print) .ws-right > .resizer,
+  body:has(.board-print) .ws-right > .tabs3 {
+    display: none !important;
+  }
+  body:has(.board-print) .main.workspace,
+  body:has(.board-print) .ws,
+  body:has(.board-print) .ws-right {
+    display: block !important;
+    height: auto !important;
+    max-width: none !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+}

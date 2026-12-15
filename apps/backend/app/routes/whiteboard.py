@@ -7,7 +7,7 @@ import hashlib
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -156,20 +156,22 @@ async def _voice_storage_key(user_id: UUID, board_id: UUID | None, name: str) ->
 
 @router.get("/lessons")
 async def list_lessons(
+    content_id: UUID | None = Query(default=None),
     user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_authenticated_db),
 ) -> dict[str, object]:
-    """The newest lessons, without their steps, and whether this plan keeps new ones."""
+    """The newest lessons (or those of one library item), without their steps, and whether this plan keeps new ones."""
     columns = [getattr(Whiteboard, name) for name in (
         "id", "content_id", "title", "language", "dir", "style", "voice", "complete", "created_at", "updated_at",
     )]
-    rows = (await db.execute(
+    query = (
         select(*columns, func.jsonb_array_length(Whiteboard.steps).label("step_count"), ContentItem)
         .join(ContentItem, (ContentItem.id == Whiteboard.content_id) & (ContentItem.user_id == Whiteboard.user_id))
         .where(Whiteboard.user_id == user.id)
-        .order_by(Whiteboard.created_at.desc())
-        .limit(MAX_LISTED)
-    )).all()
+    )
+    if content_id is not None:
+        query = query.where(Whiteboard.content_id == content_id)
+    rows = (await db.execute(query.order_by(Whiteboard.created_at.desc()).limit(MAX_LISTED))).all()
     quotas = await quotas_for(db, user.id)
     return {
         "items": [lesson_summary(row, row.ContentItem) | {"step_count": row.step_count} for row in rows],

@@ -304,7 +304,7 @@ function PdfWorkspace({ pdfId }: { pdfId: string }) {
         <h1 title={item?.title}>{item?.title || t('Opening…')}</h1>
         <div className="ws-actions">
           <button className="btn sm" disabled={!item} onClick={() => setExporting(true)}><IconDownload size={16} />{t("Export")}</button>
-          <button className="btn sm" disabled={!item} onClick={() => item && navigate(`/board?content=${item.id}`)}><IconBoard size={16} />{t("Whiteboard")}</button>
+          <button className={`btn sm${tab === 'board' ? ' on' : ''}`} disabled={!item} aria-pressed={tab === 'board'} onClick={() => { setFocus(false); setTab('board'); }}><IconBoard size={16} />{t("Whiteboard")}</button>
           <button className="btn primary sm" disabled={!item} onClick={() => item && navigate(`/slides?content=${item.id}`)}><IconSlides size={16} />{t("Make slides")}</button>
         </div>
       </div>
@@ -358,12 +358,13 @@ function PdfWorkspace({ pdfId }: { pdfId: string }) {
           tab={tab}
           onTab={setTab}
           sourceWord="PDF"
+          onJumpPage={goTo}
           notes={notes}
           onNotes={setNotes}
           onDraftAbout={async (text) => (item ? (await draftPassageNote(item.id, text)).body : '')}
           ask={ask}
           onMakeSlides={() => item && navigate(`/slides?content=${item.id}`)}
-          onMakeBoard={() => item && navigate(`/board?content=${item.id}`)}
+          onMakeBoard={() => setTab('board')}
           noteDraft={noteDraft}
           highlights={highlights}
           onHighlights={setHighlights}
@@ -540,8 +541,8 @@ function CloudBadge({ state, onLocal, onRetry }: { state: string; onLocal: () =>
   return <button className="cloud-badge local" onClick={onLocal} title={t("Why?")}><IconCloud size={14} />{t("This device only")}</button>;
 }
 
-/** `?tab=cards` or `?tab=quiz` (from the Flashcards and Quizzes pages) opens that tab first. */
+/** `?tab=cards`, `?tab=quiz`, or `?tab=board` opens that tab first. */
 function linkedTab(): PanelTab | null {
   const tab = new URLSearchParams(window.location.search).get('tab');
-  return tab === 'cards' || tab === 'quiz' ? tab : null;
+  return tab === 'cards' || tab === 'quiz' || tab === 'board' ? tab : null;
 }

@@ -2,10 +2,11 @@ import './board.css';
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { t } from '../i18n';
 import {
-  IconDownload, IconExpand, IconInfo, IconMoon, IconPause, IconPlay, IconPlus, IconSkipBack, IconSkipForward, IconSun, IconVolume, IconVolumeOff, IconX,
+  IconDownload, IconExpand, IconExternal, IconInfo, IconMoon, IconPause, IconPlay, IconPlus, IconSkipBack, IconSkipForward, IconSun, IconVolume, IconVolumeOff, IconX,
 } from '../components/icons';
 import { ErrorNote, Stage } from '../components/ui';
-import { WIDE, buildFilm, phoneShape, reactionTo, type AskCard, type BoardShape, type Rect } from './film';
+import { formatSeconds } from '../lib/api';
+import { WIDE, buildFilm, panelShape, phoneShape, reactionTo, type AskCard, type BoardShape, type Rect } from './film';
 import { finishedPages, paintBoard } from './paint';
 import { BoardPlayer } from './player';
 import { createPortal } from 'react-dom';
@@ -51,6 +52,7 @@ export function AnswerButtons({ card, shape, question, options, onAnswer }: { ca
 
 export function WhiteboardCanvas({
   meta, steps, streaming, stage, error, unsaved, onResetLesson,
+  embedded = false, active = true, onSeek, onJumpPage, onOpenFullPage,
 }: {
   meta: BoardMeta | null;
   steps: BoardStep[];
@@ -60,6 +62,13 @@ export function WhiteboardCanvas({
   /** The lesson is lost when the page is left (the free plan). */
   unsaved: boolean;
   onResetLesson: () => void;
+  /** Shown inside a workspace side panel beside a video or PDF. */
+  embedded?: boolean;
+  /** False while its tab is hidden: pauses playback and ignores keys. */
+  active?: boolean;
+  onSeek?: (seconds: number) => void;
+  onJumpPage?: (page: number) => void;
+  onOpenFullPage?: () => void;
 }) {
   const [player] = useState(() => new BoardPlayer());
   const { status, step, index, ready, open } = useSyncExternalStore(player.subscribe, player.getState);
@@ -99,8 +108,9 @@ export function WhiteboardCanvas({
   useEffect(() => player.setTheme(theme), [player, theme]);
   useEffect(() => player.setRate(speed), [player, speed]);
   useEffect(() => player.setVoice(voice), [player, voice]);
+  useEffect(() => { if (!active) player.pause(); }, [active, player]);
 
-  // The board keeps its shape and fills the room there is. On a phone held upright it takes the shape of the room.
+  // The board keeps its shape and fills the room there is. On an upright phone or a tall side panel it lays out vertically.
   useEffect(() => {
     const viewport = viewportRef.current;
     const board = boardRef.current;
@@ -108,7 +118,11 @@ export function WhiteboardCanvas({
     if (!viewport || !board || !canvas) return;
     const fit = () => {
       const room = { w: viewport.clientWidth, h: viewport.clientHeight };
-      const next = window.matchMedia(UPRIGHT).matches ? phoneShape(room.w, room.h) : WIDE;
+      const next = window.matchMedia(UPRIGHT).matches
+        ? phoneShape(room.w, room.h)
+        : embedded && document.fullscreenElement !== shellRef.current && room.h > room.w * 1.15
+          ? panelShape(room.w, room.h)
+          : WIDE;
       const width = Math.floor(Math.min(room.w, (room.h * next.w) / next.h));
       if (width <= 0) return;
       player.setShape(next);
@@ -127,12 +141,14 @@ export function WhiteboardCanvas({
     const observer = new ResizeObserver(fit);
     observer.observe(viewport);
     return () => observer.disconnect();
-  }, [player]);
+  }, [player, embedded]);
 
   useEffect(() => {
+    if (!active) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest('input, textarea, select') || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (embedded && document.fullscreenElement !== shellRef.current && !shellRef.current?.contains(target)) return;
       if (event.code === 'Space') {
         if (target?.closest('button')) return;
         event.preventDefault();
@@ -146,7 +162,7 @@ export function WhiteboardCanvas({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [player, dir, open, step]);
+  }, [active, embedded, player, dir, open, step]);
 
   useEffect(() => {
     if (!choosing) return;
@@ -235,9 +251,16 @@ export function WhiteboardCanvas({
   const subtitle = !step ? '' : step.kind === 'ask' && !open ? reactionTo(step, player.replies.get(step.id) ?? null) : step.say;
 
   return (
-    <div ref={shellRef} className="board-shell" data-board-theme={theme} dir={dir}>
+    <div
+      ref={shellRef}
+      className={`board-shell${embedded ? ' embedded' : ''}`}
+      data-board-theme={theme}
+      data-active={active ? 'true' : 'false'}
+      dir={dir}
+      tabIndex={embedded ? -1 : undefined}
+    >
       <header className="board-topbar">
-        <button type="button" className="board-ctrl-btn board-exit" onClick={onResetLesson} aria-label={t('Close')}><IconX size={18} /></button>
+        <button type="button" className="board-ctrl-btn board-exit" onClick={onResetLesson} aria-label={t('Close')} title={t('Close')}><IconX size={18} /></button>
         <div className="board-title-group">
           <h1>{meta?.title || t('Whiteboard')}</h1>
           {streaming ? (
@@ -285,7 +308,12 @@ export function WhiteboardCanvas({
             <IconPlus size={15} />
             <span>{t('New lesson')}</span>
           </button>
-          <button type="button" className="board-ctrl-btn board-wide-only" onClick={switchFullscreen} title={t('Full screen')} aria-label={t('Full screen')}>
+          {onOpenFullPage && (
+            <button type="button" className="board-ctrl-btn" onClick={onOpenFullPage} title={t('Open in full page')} aria-label={t('Open in full page')}>
+              <IconExternal size={15} />
+            </button>
+          )}
+          <button type="button" className="board-ctrl-btn board-fullscreen-btn" onClick={switchFullscreen} title={t('Full screen')} aria-label={t('Full screen')}>
             <IconExpand size={15} />
           </button>
         </div>
@@ -331,7 +359,15 @@ export function WhiteboardCanvas({
 
       <div ref={viewportRef} className="board-viewport">
         <div ref={boardRef} className="board-stage">
-          <canvas ref={canvasRef} role="img" aria-label={meta?.title || t('Whiteboard')} onClick={() => { if (ready && !open) player.toggle(); }} />
+          <canvas
+            ref={canvasRef}
+            role="img"
+            aria-label={meta?.title || t('Whiteboard')}
+            onClick={() => {
+              if (embedded) shellRef.current?.focus();
+              if (ready && !open) player.toggle();
+            }}
+          />
           {!ready && streaming && <div className="board-cover"><Stage text={stage || t('Setting up the whiteboard…')} /></div>}
           {card && step?.kind === 'ask' && (
             <AnswerButtons card={card} shape={shape} question={step.question} options={step.options} onAnswer={(choice) => player.answer(choice)} />
@@ -372,6 +408,28 @@ export function WhiteboardCanvas({
                 />
               ))}
             </div>
+
+            {step?.src?.t !== undefined && onSeek && (
+              <button
+                type="button"
+                className="board-ctrl-btn board-src-btn"
+                onClick={() => { player.pause(); onSeek(step.src!.t!); }}
+                title={t('Jump to this moment')}
+              >
+                <IconPlay size={11} />
+                <span>{formatSeconds(step.src.t)}</span>
+              </button>
+            )}
+            {step?.src?.p !== undefined && onJumpPage && (
+              <button
+                type="button"
+                className="board-ctrl-btn board-src-btn"
+                onClick={() => onJumpPage(step.src!.p!)}
+                title={t('Go to page')}
+              >
+                <span>{t('Page {n}', { n: step.src.p })}</span>
+              </button>
+            )}
 
             <button type="button" className="board-ctrl-btn" onClick={() => setSpeedIdx((i) => (i + 1) % SPEEDS.length)} title={t('Playback speed')}>
               {speed}×

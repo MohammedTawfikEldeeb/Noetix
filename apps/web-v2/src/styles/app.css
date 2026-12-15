@@ -137,6 +137,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 /* ---------- controls ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font-weight: 500; white-space: nowrap; }
 .btn:hover:not(:disabled) { border-color: var(--muted-2); }
+.btn.on { border-color: var(--blue-line); background: var(--blue-soft); color: var(--blue-ink); font-weight: 600; }
 .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
 .btn.primary:hover:not(:disabled) { background: var(--blue-hover); border-color: var(--blue-hover); }
 .btn.dark { background: var(--inverse); border-color: var(--inverse); color: var(--inverse-ink); font-weight: 600; }

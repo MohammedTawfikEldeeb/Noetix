@@ -1084,7 +1084,12 @@ const dictionary: Record<string, string> = {
   "Could not load voice audio": "تعذّر تحميل الصوت",
   "Could not load your whiteboards": "تعذّر تحميل سبوراتك",
   "Could not open this whiteboard": "تعذّر فتح هذه السبورة",
-  "Watch": "شاهد"
+  "Watch": "شاهد",
+  "1 whiteboard lesson": "درس واحد على السبورة",
+  "Open in full page": "افتح في صفحة كاملة",
+  "Watch this PDF explained step by step on a live whiteboard, right beside the pages.": "شاهد شرح ملف الـ PDF هذا خطوة بخطوة على سبورة تفاعلية، مباشرة بجانب الصفحات.",
+  "Watch this video explained step by step on a live whiteboard, right beside the player.": "شاهد شرح هذا الفيديو خطوة بخطوة على سبورة تفاعلية، مباشرة بجانب الفيديو.",
+  "{n} whiteboard lessons": "{n} دروس على السبورة"
 };
 
 export default dictionary;

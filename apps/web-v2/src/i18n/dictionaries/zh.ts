@@ -1083,7 +1083,12 @@ const dictionary: Record<string, string> = {
   "Whiteboard lesson": "白板课",
   "Wide, 16:9": "横屏 16:9",
   "Woman": "女声",
-  "whiteboard lessons": "白板课"
+  "whiteboard lessons": "白板课",
+  "1 whiteboard lesson": "1 节白板课",
+  "Open in full page": "全页打开",
+  "Watch this PDF explained step by step on a live whiteboard, right beside the pages.": "在页面旁边的实时白板上逐步观看这份 PDF 的讲解。",
+  "Watch this video explained step by step on a live whiteboard, right beside the player.": "在播放器旁边的实时白板上逐步观看这个视频的讲解。",
+  "{n} whiteboard lessons": "{n} 节白板课"
 };
 
 export default dictionary;

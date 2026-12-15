@@ -828,9 +828,11 @@ const readSavedLesson = (raw: Record<string, unknown>): SavedLesson => {
   };
 };
 
-export async function listLessons(): Promise<{ items: SavedLesson[]; keepsLessons: boolean }> {
-  const body = await call<{ items?: Record<string, unknown>[]; keeps_lessons?: boolean }>('/whiteboard/lessons', {}, 'Could not load your whiteboards');
-  return { items: (body.items ?? []).map(readSavedLesson), keepsLessons: body.keeps_lessons === true };
+export async function listLessons(contentId?: string): Promise<{ items: SavedLesson[]; keepsLessons: boolean }> {
+  const q = contentId ? `?content_id=${encodeURIComponent(contentId)}` : '';
+  const body = await call<{ items?: Record<string, unknown>[]; keeps_lessons?: boolean }>(`/whiteboard/lessons${q}`, {}, 'Could not load your whiteboards');
+  const items = (body.items ?? []).map(readSavedLesson);
+  return { items: contentId ? items.filter((item) => item.contentId === contentId) : items, keepsLessons: body.keeps_lessons === true };
 }
 
 export async function getLesson(id: string, signal?: AbortSignal): Promise<{ lesson: SavedLesson; meta: BoardMeta; steps: BoardStep[] }> {

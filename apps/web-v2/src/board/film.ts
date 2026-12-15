@@ -38,6 +38,15 @@ export function phoneShape(width: number, height: number): BoardShape {
     title: { ...TALL.title, y: 82 }, sign: { x: 360, y: h - 20, size: 26, align: 'center' },
   };
 }
+/** A tall side panel beside a video or PDF: upright like a reel, with subtitles below the board. */
+export function panelShape(width: number, height: number): BoardShape {
+  const raw = clamp((TALL.w * height) / Math.max(1, width), 880, 1440);
+  const h = Math.round(raw / 80) * 80;
+  return {
+    w: TALL.w, h, area: { left: 28, right: 692, top: 145, bottom: h - 56 },
+    title: { ...TALL.title, y: 78 }, sign: { x: 360, y: h - 18, size: 24, align: 'center' },
+  };
+}
 const GAP = 26;
 
 const HAND = '"Caveat Variable", "Aref Ruqaa", "Cairo Variable", "Noto Sans Devanagari", "Yu Gothic", "Malgun Gothic", "Microsoft YaHei", cursive';

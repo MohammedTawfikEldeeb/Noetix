@@ -9,13 +9,14 @@ import { ModelBar } from './ModelBar';
 import { PAINT, SWATCH } from './SelectionMenu';
 import { IconArrowRight, IconArrowUp, IconBoard, IconCards, IconChat, IconCheck, IconHighlight, IconPen, IconCopy, IconPlay, IconQuiz, IconSlides, IconStar, IconSummary, IconTrash, IconX } from './icons';
 import { EmptyState, ErrorNote, Skeleton, Stage } from './ui';
+import { BoardTab } from './BoardTab';
 import { DeckList } from './DeckList';
 import { FlashcardsTab } from './FlashcardsTab';
 import { QuizTab } from './QuizTab';
 
-export type PanelTab = 'summary' | 'notes' | 'highlights' | 'chat' | 'slides' | 'quiz' | 'cards';
+export type PanelTab = 'summary' | 'notes' | 'highlights' | 'chat' | 'board' | 'slides' | 'quiz' | 'cards';
 const TABS: { id: PanelTab; label: string }[] = [
-  { id: 'summary', label: t('Summary') }, { id: 'notes', label: t('Notes') }, { id: 'highlights', label: t('Highlights') }, { id: 'chat', label: t('Chat') }, { id: 'slides', label: t('Slides') }, { id: 'quiz', label: t('Quiz') }, { id: 'cards', label: t('Cards') },
+  { id: 'summary', label: t('Summary') }, { id: 'notes', label: t('Notes') }, { id: 'highlights', label: t('Highlights') }, { id: 'chat', label: t('Chat') }, { id: 'board', label: t('Whiteboard') }, { id: 'slides', label: t('Slides') }, { id: 'quiz', label: t('Quiz') }, { id: 'cards', label: t('Cards') },
 ];
 
 export interface SummaryState { text: string; busy: boolean; stage: string; error: unknown }
@@ -32,6 +33,7 @@ type Props = {
   summaryEmpty: ReactNode;
   summaryTools?: ReactNode;
   onSeek?: (seconds: number) => void;
+  onJumpPage?: (page: number) => void;
   notes: Note[];
   onNotes: (notes: Note[]) => void;
   /** "Write it for me": an AI note at the current moment (videos). */
@@ -56,7 +58,7 @@ type Props = {
 
 const WIDTH_KEY = 'noetix.v2.panelWidth';
 const MIN_W = 320;
-const maxW = () => Math.max(MIN_W, Math.min(900, Math.round(window.innerWidth * 0.62)));
+const maxW = () => Math.max(MIN_W, Math.min(1100, Math.round(window.innerWidth * 0.68)));
 
 /** The panel's width: dragged on its left edge or set with the arrow keys, remembered. */
 function usePanelWidth() {
@@ -113,13 +115,17 @@ export function StudyPanel(p: Props) {
           <button key={t.id} role="tab" aria-selected={p.tab === t.id} onClick={() => p.onTab(t.id)}>{t.label}</button>
         ))}
       </div>
-      <ModelBar />
+      {p.tab !== 'board' && <ModelBar />}
       {p.tab === 'summary' && <SummaryTab {...p} />}
       {p.tab === 'notes' && <NotesTab {...p} />}
       {p.tab === 'highlights' && <HighlightsTab {...p} />}
       {/* Chat stays mounted while hidden, so switching tabs keeps the conversation. */}
       <div style={{ display: p.tab === 'chat' ? 'contents' : 'none' }}>
         {p.item ? <ChatTab key={p.item.id} item={p.item} onSeek={p.onSeek} sourceWord={p.sourceWord} ask={p.ask ?? null} visible={p.tab === 'chat'} /> : p.tab === 'chat' && <div className="panel-body"><Skeleton shape="chat" /></div>}
+      </div>
+      {/* Whiteboard stays mounted while hidden, so switching tabs keeps live drawing and playback position. */}
+      <div style={{ display: p.tab === 'board' ? 'contents' : 'none' }}>
+        {p.item ? <BoardTab key={p.item.id} item={p.item} sourceWord={p.sourceWord} visible={p.tab === 'board'} onSeek={p.onSeek} onJumpPage={p.onJumpPage} /> : p.tab === 'board' && <div className="panel-body"><Skeleton shape="rows" count={3} /></div>}
       </div>
       {p.tab === 'slides' && <SlidesTab item={p.item} onMakeSlides={p.onMakeSlides} sourceWord={p.sourceWord} />}
       {p.tab === 'quiz' && <QuizTab item={p.item} sourceWord={p.sourceWord} onSeek={p.onSeek} />}

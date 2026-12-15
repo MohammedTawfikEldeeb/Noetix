@@ -1083,7 +1083,12 @@ const dictionary: Record<string, string> = {
   "Whiteboard lesson": "Lección en la pizarra",
   "Wide, 16:9": "Horizontal, 16:9",
   "Woman": "Mujer",
-  "whiteboard lessons": "lecciones en la pizarra"
+  "whiteboard lessons": "lecciones en la pizarra",
+  "1 whiteboard lesson": "1 lección en la pizarra",
+  "Open in full page": "Abrir a página completa",
+  "Watch this PDF explained step by step on a live whiteboard, right beside the pages.": "Mira este PDF explicado paso a paso en una pizarra en vivo, justo al lado de las páginas.",
+  "Watch this video explained step by step on a live whiteboard, right beside the player.": "Mira este video explicado paso a paso en una pizarra en vivo, justo al lado del reproductor.",
+  "{n} whiteboard lessons": "{n} lecciones en la pizarra"
 };
 
 export default dictionary;
