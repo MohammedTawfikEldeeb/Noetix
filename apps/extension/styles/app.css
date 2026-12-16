@@ -812,7 +812,7 @@ body.resizing iframe { pointer-events: none; }
 @media (max-width: 380px) { .sum-next-grid { grid-template-columns: 1fr; } }
 
 /* ---------- highlight cards ---------- */
-.hl-card { gap: 0; padding: 0; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(34, 35, 38, 0.05), 0 12px 26px -22px rgba(34, 35, 38, 0.45); overflow: hidden; transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
+.hl-card { gap: 0; padding: 0; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(34, 35, 38, 0.05), 0 12px 26px -22px rgba(34, 35, 38, 0.45); overflow: hidden; transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; flex-shrink: 0; }
 .hl-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--hl) 50%, var(--line)); box-shadow: 0 18px 32px -22px color-mix(in srgb, var(--hl) 80%, transparent); }
 .hl-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: color-mix(in srgb, var(--hl-paint) 45%, var(--surface)); border-bottom: 1px solid color-mix(in srgb, var(--hl) 22%, var(--line)); font-size: 12px; color: var(--muted); }
 :root[data-theme='dark'] .hl-head { background: color-mix(in srgb, var(--hl) 16%, var(--surface)); }
@@ -1634,9 +1634,6 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
 /* Logical RTL fixes for shared Web v2 cards inside extension */
 .note-card {
   padding: 12px 14px 14px;
-}
-.hl-card {
-  padding: 14px 14px 10px;
 }
 
 /* Reader upload view and workspace polish */
