@@ -108,7 +108,7 @@ export default defineConfig({
       name: firefox ? '__MSG_extNameFirefox__' : '__MSG_extName__',
       short_name: 'Noetix',
       description: '__MSG_extDescription__',
-      version: '0.1.12',
+      version: '0.1.13',
       ...(storeIdBuild ? { key: loadEnv(mode, extensionRoot, 'NOETIX_STORE_').NOETIX_STORE_PUBLIC_KEY } : {}),
       homepage_url: 'https://noetixhub.com',
       // Firefox opens the panel as its sidebar (sidebar_action, added by WXT): no sidePanel API.
