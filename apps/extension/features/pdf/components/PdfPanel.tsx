@@ -277,7 +277,7 @@ export function PdfPanel({
                       key={k}
                       type="button"
                       className={`chip sm${study.sumStyle === k ? ' on' : ''}`}
-                      onClick={() => void study.summarize(true, k)}
+                      onClick={() => void study.summarize(false, k)}
                     >
                       {k === 'quick' ? t('Quick') : t('Detailed')}
                     </button>

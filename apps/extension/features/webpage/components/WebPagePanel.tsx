@@ -13,6 +13,7 @@ import {
 } from '../../../shared/api/api';
 import { StudyPanel, type AskRequest, type NoteDraft, type PanelTab, type SummaryState } from '../../../shared/components/StudyPanel';
 import { SummaryStart } from '../../../shared/components/SummaryStart';
+import { useSummaryMemory } from '../../../shared/components/useSummaryMemory';
 import { t } from '../../../shared/i18n';
 import type { HighlightColor } from '../../../shared/ui/SelectionMenu';
 import { IconDownload, IconGlobe, IconRefresh, IconSettings, IconUpload, WebMark } from '../../../shared/ui/icons';
@@ -67,6 +68,7 @@ export function WebPagePanel({
   const tabIdRef = useRef<number | undefined>(undefined);
   const startedSummaryRef = useRef(false);
   const processedActions = useRef(new Set<string>());
+  const recallSummary = useSummaryMemory(item, sumStyle, summary);
 
   const pageUrl = (() => {
     try {
@@ -131,6 +133,7 @@ export function WebPagePanel({
         setHighlights(saved.highlights);
         if (saved.summary?.text && !startedSummaryRef.current) {
           setSummary((s) => ({ ...s, text: saved.summary!.text }));
+          setSumStyle(saved.summary.type === 'quick' ? 'quick' : 'detailed');
         }
         await restorePageHighlights(saved.highlights, tabId);
       } catch (cause) {
@@ -183,6 +186,11 @@ export function WebPagePanel({
         id: Date.now(),
         text: t('Explain this part simply:\n\n“{text}”', { text: quoteFor(selectedText) }),
       });
+      return;
+    }
+    const kept = force ? undefined : recallSummary(style);
+    if (kept) {
+      setSummary({ text: kept, busy: false, stage: '', error: null });
       return;
     }
     setSummary({ text: '', busy: true, stage: t('Reading the page…'), error: null });
@@ -367,7 +375,7 @@ export function WebPagePanel({
               <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                 <div className="chips tight">
                   {(['quick', 'detailed'] as const).map((k) => (
-                    <button key={k} type="button" className={`chip sm${sumStyle === k ? ' on' : ''}`} onClick={() => void summarize(true, k)}>
+                    <button key={k} type="button" className={`chip sm${sumStyle === k ? ' on' : ''}`} onClick={() => void summarize(false, k)}>
                       {k === 'quick' ? t('Quick') : t('Detailed')}
                     </button>
                   ))}

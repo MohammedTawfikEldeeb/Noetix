@@ -1,4 +1,5 @@
 import { SummaryStart } from '../components/SummaryStart';
+import { useSummaryMemory } from '../components/useSummaryMemory';
 import { EXTENSION_LIVE } from '../lib/supabase';
 import { t } from '../i18n';
 import { itemChars } from '../lib/credits';
@@ -131,6 +132,7 @@ function PdfWorkspace({ pdfId }: { pdfId: string }) {
   const [exporting, setExporting] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const recallSummary = useSummaryMemory(item, type, summary);
   const detailRef = useRef<ItemDetail | null>(null);
   useEffect(() => { getBillingMe().then(setBilling).catch(() => undefined); }, []);
   const deviceOnlyPlan = billing ? billing.plan.id === 'free' || billing.plan.id === 'trial' : false;
@@ -178,6 +180,7 @@ function PdfWorkspace({ pdfId }: { pdfId: string }) {
         setHighlights(detail.highlights);
         if (detail.summary?.text) setSummary((s) => ({ ...s, text: detail.summary!.text }));
         if (prefs) setType(prefs.webpage_summary_type);
+        if (detail.summary?.text) setType(detail.summary.type === 'quick' ? 'quick' : 'detailed');
       } catch (cause) {
         if (!cancelled) setError(cause);
       }
@@ -215,6 +218,11 @@ function PdfWorkspace({ pdfId }: { pdfId: string }) {
     if (!item) return;
     setType(t);
     setTab('summary');
+    const kept = force ? undefined : recallSummary(t);
+    if (kept) {
+      setSummary({ text: kept, busy: false, stage: '', error: null });
+      return;
+    }
     setSummary({ text: '', busy: true, stage: 'Reading the PDF…', error: null });
     try {
       await streamPdfSummary(item.id, t, { onDelta: (d) => setSummary((s) => ({ ...s, text: s.text + d })), onStage: (m) => setSummary((s) => ({ ...s, stage: m })) }, force);
@@ -374,7 +382,7 @@ function PdfWorkspace({ pdfId }: { pdfId: string }) {
           summary={summary}
           summaryTools={!summary.busy && (
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <div className="chips tight">{(['quick', 'detailed'] as const).map((k) => <button key={k} className={`chip sm${type === k ? ' on' : ''}`} onClick={() => void summarize(true, k)}>{k === 'quick' ? t('Quick') : t('Detailed')}</button>)}</div>
+              <div className="chips tight">{(['quick', 'detailed'] as const).map((k) => <button key={k} className={`chip sm${type === k ? ' on' : ''}`} onClick={() => void summarize(false, k)}>{k === 'quick' ? t('Quick') : t('Detailed')}</button>)}</div>
               <button className="icon-btn sm" aria-label={t("Write the summary again")} title={t("Write it again")} onClick={() => void summarize(true)}><IconRefresh size={15} /></button>
             </div>
           )}

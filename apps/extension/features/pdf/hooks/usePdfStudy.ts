@@ -12,6 +12,7 @@ import {
   type Note,
 } from '../../../shared/api/api';
 import type { SummaryState } from '../../../shared/components/StudyPanel';
+import { useSummaryMemory } from '../../../shared/components/useSummaryMemory';
 import { t } from '../../../shared/i18n';
 import { errorMessage } from '../../../shared/utils/guards';
 import { isUploadedPdfUrl, pdfFileName } from '../../../shared/utils/url';
@@ -36,6 +37,7 @@ export function usePdfStudy(url: string, fallbackTitle: string, signedIn: boolea
   const [error, setError] = useState<unknown>(null);
   const scanRun = useRef(0);
   const loadingRef = useRef(false);
+  const recallSummary = useSummaryMemory(item, sumStyle, summary);
 
   const isUploaded = isUploadedPdfUrl(url);
   const isFileUrl = url.startsWith('file:');
@@ -65,7 +67,10 @@ export function usePdfStudy(url: string, fallbackTitle: string, signedIn: boolea
 
   const applyItem = useCallback((saved: ItemDetail) => {
     setItem(saved);
-    if (saved.summary?.text) setSummary((s) => ({ ...s, text: saved.summary!.text }));
+    if (saved.summary?.text) {
+      setSummary((s) => ({ ...s, text: saved.summary!.text }));
+      setSumStyle(saved.summary.type === 'quick' ? 'quick' : 'detailed');
+    }
     setNotes(saved.notes);
     setHighlights(saved.highlights);
   }, []);
@@ -211,6 +216,11 @@ export function usePdfStudy(url: string, fallbackTitle: string, signedIn: boolea
     async (force: boolean, style = sumStyle) => {
       if (!item) return;
       setSumStyle(style);
+      const kept = force ? undefined : recallSummary(style);
+      if (kept) {
+        setSummary({ text: kept, busy: false, stage: '', error: null });
+        return;
+      }
       setSummary({ text: '', busy: true, stage: t('Reading the PDF…'), error: null });
       try {
         await streamPdfSummary(
@@ -227,7 +237,7 @@ export function usePdfStudy(url: string, fallbackTitle: string, signedIn: boolea
         setSummary((s) => ({ ...s, busy: false, error: cause }));
       }
     },
-    [item, sumStyle],
+    [item, sumStyle, recallSummary],
   );
 
   const explainPassage = useCallback(

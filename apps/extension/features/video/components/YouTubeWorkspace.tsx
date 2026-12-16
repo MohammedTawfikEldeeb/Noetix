@@ -18,6 +18,7 @@ import {
 } from '../../../shared/api/api';
 import { StudyPanel, type AskRequest, type NoteDraft, type PanelTab, type SummaryState } from '../../../shared/components/StudyPanel';
 import { SummaryStart } from '../../../shared/components/SummaryStart';
+import { useSummaryMemory } from '../../../shared/components/useSummaryMemory';
 import { t } from '../../../shared/i18n';
 import type { HighlightColor } from '../../../shared/ui/SelectionMenu';
 import { IconDownload, IconRefresh, IconSettings, IconText, IconUpload, YtMark } from '../../../shared/ui/icons';
@@ -73,6 +74,9 @@ export function YouTubeWorkspace({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const currentTimeRef = useRef<number>(0);
   const startedSummaryRef = useRef(false);
+  const [pickedType, setPickedType] = useState<Preferences['video_summary_type'] | null>(null);
+  const shownType = pickedType ?? (item?.summary?.type as Preferences['video_summary_type'] | undefined) ?? prefs?.video_summary_type ?? 'detailed';
+  const recallSummary = useSummaryMemory(item, shownType, summary);
 
   // Keep player timestamp fresh when Notes tab is active so NoteAnchor updates every second.
   useEffect(() => {
@@ -104,6 +108,7 @@ export function YouTubeWorkspace({
   useEffect(() => {
     const ctrl = new AbortController();
     startedSummaryRef.current = false;
+    setPickedType(null);
     setItem(null);
     setNotes([]);
     setHighlights([]);
@@ -219,14 +224,20 @@ export function YouTubeWorkspace({
     };
   }, [videoId, item]);
 
-  const summarize = async (force: boolean, type?: Preferences['video_summary_type']) => {
+  const summarize = async (force: boolean, type = shownType) => {
     if (!item) return;
     startedSummaryRef.current = true;
     setTab('summary');
+    setPickedType(type);
+    const kept = force ? undefined : recallSummary(type);
+    if (kept) {
+      setSummary({ text: kept, busy: false, stage: '', error: null });
+      return;
+    }
     setSummary({ text: '', busy: true, stage: t('Reading the transcript…'), error: null });
     try {
       await streamVideoSummary(
-        { videoId, title, type: type ?? prefs?.video_summary_type ?? 'detailed', force },
+        { videoId, title, type, force },
         {
           onDelta: (d) => setSummary((s) => ({ ...s, text: s.text + d })),
           onStage: (m) => setSummary((s) => ({ ...s, stage: m })),
@@ -403,7 +414,7 @@ export function YouTubeWorkspace({
             <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
               <div className="chips tight">
                 {types.map((tp) => (
-                  <button key={tp.id} type="button" className="chip sm" onClick={() => void summarize(true, tp.id)}>
+                  <button key={tp.id} type="button" className="chip sm" onClick={() => void summarize(false, tp.id)}>
                     {tp.label}
                   </button>
                 ))}

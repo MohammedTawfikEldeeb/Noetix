@@ -1,4 +1,5 @@
 import { SummaryStart } from '../components/SummaryStart';
+import { useSummaryMemory } from '../components/useSummaryMemory';
 import { t } from '../i18n';
 import { itemChars } from '../lib/credits';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -92,6 +93,9 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
   const [error, setError] = useState<unknown>(null);
   const [exporting, setExporting] = useState(false);
   const started = useRef(false);
+  const [pickedType, setPickedType] = useState<Preferences['video_summary_type'] | null>(null);
+  const shownType = pickedType ?? (item?.summary?.type as Preferences['video_summary_type'] | undefined) ?? prefs?.video_summary_type ?? 'detailed';
+  const recallSummary = useSummaryMemory(item, shownType, summary);
   const txBody = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -120,14 +124,20 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
     return () => ctrl.abort();
   }, [videoId]);
 
-  const summarize = async (force: boolean, type?: Preferences['video_summary_type']) => {
+  const summarize = async (force: boolean, type = shownType) => {
     if (!item) return;
     started.current = true;
     setTab('summary');
+    setPickedType(type);
+    const kept = force ? undefined : recallSummary(type);
+    if (kept) {
+      setSummary({ text: kept, busy: false, stage: '', error: null });
+      return;
+    }
     setSummary({ text: '', busy: true, stage: 'Reading the transcript…', error: null });
     try {
       await streamVideoSummary(
-        { videoId, title, type: type ?? prefs?.video_summary_type ?? 'detailed', force },
+        { videoId, title, type, force },
         { onDelta: (d) => setSummary((s) => ({ ...s, text: s.text + d })), onStage: (m) => setSummary((s) => ({ ...s, stage: m })) },
       );
       setSummary((s) => ({ ...s, busy: false }));
@@ -303,7 +313,7 @@ function YouTubeWorkspace({ videoId }: { videoId: string }) {
           summary={summary}
           summaryTools={!summary.busy && (
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <div className="chips tight">{types.map((t) => <button key={t.id} className="chip sm" onClick={() => void summarize(true, t.id)}>{t.label}</button>)}</div>
+              <div className="chips tight">{types.map((t) => <button key={t.id} className="chip sm" onClick={() => void summarize(false, t.id)}>{t.label}</button>)}</div>
               <button className="icon-btn sm" title={t("Write it again")} aria-label={t("Write the summary again")} onClick={() => void summarize(true)}><IconRefresh size={15} /></button>
             </div>
           )}
