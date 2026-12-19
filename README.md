@@ -13,6 +13,8 @@ from YouTube videos, PDFs and web pages.<br>
 
 [Website](https://noetixhub.com) · [Screenshots](#screenshots) · [Run it locally](docs/getting-started.md) · [Architecture](#architecture) · [Code tour](#code-tour)
 
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-4c7dff)](LICENSE)
+
 <br>
 
 <img src="assets/store/web/02-video-summary-dark.png" alt="Noetix web app: a YouTube video beside its live summary" width="900">
@@ -339,3 +341,9 @@ Issues and pull requests are welcome. Please:
 - keep secrets out of commits: only `*.example` env files are tracked;
 - run the unit tests and type checks before opening a PR;
 - point development at your own Supabase project and the Whop sandbox, never production.
+
+## License
+
+Noetix is free software, released under the [GNU Affero General Public License v3.0](LICENSE).
+
+You can use, study, change and share the code. If you run a modified version as a service that other people use over a network, you must publish your changes under the same license.
