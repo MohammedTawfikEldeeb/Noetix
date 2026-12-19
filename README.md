@@ -57,6 +57,12 @@ Your whole study space: a library of everything you saved, the source on one sid
   </tr>
 </table>
 
+### Whiteboard tutor
+
+Any video, PDF or topic becomes a step-by-step lesson that is drawn and narrated live, then exported as a video or a PDF.
+
+<p align="center"><img src="assets/readme/whiteboard-tutor.png" alt="Whiteboard tutor: a lesson being drawn and narrated, with a vertical video export" width="860"></p>
+
 ### Browser extension · Chrome, Edge, Firefox
 
 The same tools in a side panel, right next to the YouTube video, PDF or article you are on.

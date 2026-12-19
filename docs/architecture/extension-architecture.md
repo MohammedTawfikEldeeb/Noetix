@@ -1,6 +1,6 @@
 # Noetix Extension — Architecture & Data Management
 
-> Status: implemented on branch `new_chach_arch` (November 2026). Supersedes Section 4 ("Video Cache System") of `docs/Agent.md`.
+> Status: implemented on branch `new_chach_arch` (November 2026). Supersedes the earlier video cache design.
 
 ## 1. Final architecture
 
@@ -221,4 +221,4 @@ The backend is the only authority. The extension displays what `GET /models` and
 - The two panel components are still large (≈1,000 / 880 lines), mostly JSX. Further splitting them into tab subcomponents and hooks is UI work that was out of scope.
 - `features/auth/components/AuthPanel.tsx` (email/password) is exported but not rendered anywhere. It predates this refactor and was left in place.
 - No browser-level E2E test of the side panel. Verification is unit/integration tests, typecheck and production build.
-- `docs/Agent.md` lists Tailwind/Zustand/TanStack Query, but the extension uses none of them.
+- The extension uses no Tailwind, Zustand or TanStack Query.
