@@ -11,7 +11,7 @@ Summaries, chat, notes, slides, quizzes, flashcards and narrated whiteboard less
 from YouTube videos, PDFs and web pages.<br>
 <b>A full web app</b> at <a href="https://noetixhub.com">noetixhub.com</a> and <b>a browser extension</b> for Chrome, Edge and Firefox.
 
-[Website](https://noetixhub.com) · [Screenshots](#screenshots) · [Run it locally](docs/getting-started.md) · [Architecture](#architecture) · [Code tour](#code-tour)
+[Website](https://noetixhub.com) · [Screenshots](#screenshots) · [Run it locally](docs/getting-started.md) · [Architecture](#architecture) · [Diagram](https://viewer.diagrams.net/?lightbox=1&nav=1#Uhttps%3A%2F%2Fraw.githubusercontent.com%2FMohammedTawfikEldeeb%2FNoetix%2Fmain%2Fdocs%2Farchitecture%2Fnoetix-architecture.drawio) · [Code tour](#code-tour)
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-4c7dff)](LICENSE)
 
@@ -221,7 +221,9 @@ flowchart LR
     PAY -. "signed webhooks" .-> R
 ```
 
-The full diagram is in [`docs/architecture/noetix-architecture.drawio`](docs/architecture/noetix-architecture.drawio). Open it at [app.diagrams.net](https://app.diagrams.net) or with the draw.io VS Code extension. It has five pages:
+**[Open the full architecture diagram in your browser →](https://viewer.diagrams.net/?lightbox=1&nav=1#Uhttps%3A%2F%2Fraw.githubusercontent.com%2FMohammedTawfikEldeeb%2FNoetix%2Fmain%2Fdocs%2Farchitecture%2Fnoetix-architecture.drawio)**
+
+The source is [`docs/architecture/noetix-architecture.drawio`](docs/architecture/noetix-architecture.drawio); edit it at [app.diagrams.net](https://app.diagrams.net) or with the draw.io VS Code extension. It has five pages:
 
 1. **System overview:** every app, service and connection.
 2. **Backend internals:** the request pipeline, all routers and service modules.

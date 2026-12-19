@@ -10,7 +10,7 @@ Noetix is three apps that talk to one Supabase project:
 | Slide renderer | `packages/slides` | plain TypeScript, bundled into both front ends | — |
 
 
-The architecture diagram is in [`docs/architecture/noetix-architecture.drawio`](architecture/noetix-architecture.drawio)
+The architecture diagram ([open it in your browser](https://viewer.diagrams.net/?lightbox=1&nav=1#Uhttps%3A%2F%2Fraw.githubusercontent.com%2FMohammedTawfikEldeeb%2FNoetix%2Fmain%2Fdocs%2Farchitecture%2Fnoetix-architecture.drawio)) is in [`docs/architecture/noetix-architecture.drawio`](architecture/noetix-architecture.drawio)
 (open it at [app.diagrams.net](https://app.diagrams.net) or with the draw.io VS Code extension).
 
 ---
