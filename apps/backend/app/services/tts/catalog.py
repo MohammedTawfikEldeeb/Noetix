@@ -1,6 +1,6 @@
 """The tutor's voices: what a student can choose from, per language. The first of a language is its default.
 
-`id` is ours: it is stored with a lesson, and names the sample in apps/web-v2/public/voices/<id>.mp3.
+`id` is ours: it is stored with a lesson, and names the sample in apps/web/public/voices/<id>.mp3.
 An id that was used must keep meaning the same voice; a voice a provider takes away gets a new
 `provider_voice` here. After a change, scripts/make_voice_samples.py speaks with every voice once.
 """

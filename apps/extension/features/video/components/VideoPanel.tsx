@@ -15,7 +15,7 @@ import { YouTubeWorkspace } from './YouTubeWorkspace';
 
 /**
  * Top-level side panel host: detects the active tab source (YouTube, PDF, or web page)
- * and renders the matching Web v2 workspace, or an empty state with PDF Reader access.
+ * and renders the matching web app workspace, or an empty state with PDF Reader access.
  */
 export function VideoPanel({ session }: { session: Session }) {
   const [page, setPage] = useActivePage();

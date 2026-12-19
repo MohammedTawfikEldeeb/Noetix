@@ -1,5 +1,52 @@
-# Private pages are drawn in the browser from an empty page. Everything else is a real file or a 404.
-/login /app-shell 200
+# Addresses of the first website, still in search results and old links, to the page that replaced them.
+# Static rules come first: Cloudflare applies the first match, and the query string is kept.
+# Each address is listed with and without its last slash: these rules match exactly.
+/youtube-summarizer /youtube 301
+/youtube-summarizer/ /youtube 301
+/pdf-summarizer /pdf 301
+/pdf-summarizer/ /pdf 301
+/web-page-summarizer /web 301
+/web-page-summarizer/ /web 301
+/notion-obsidian-export /apps 301
+/notion-obsidian-export/ /apps 301
+
+# Its translated pages. The new site has one address for all languages.
+/ar / 301
+/ar/ / 301
+/es / 301
+/es/ / 301
+/fr / 301
+/fr/ / 301
+/de / 301
+/de/ / 301
+/pt / 301
+/pt/ / 301
+/hi / 301
+/hi/ / 301
+/ja / 301
+/ja/ / 301
+/ko / 301
+/ko/ / 301
+/zh / 301
+/zh/ / 301
+
+# Pages behind sign-in, drawn in the browser from an empty page that is kept out of search.
+# A new private route in App.tsx needs a line here: every other unknown address is a 404.
 /library /app-shell 200
-/library/* /app-shell 200
-/account/* /app-shell 200
+/preferences /app-shell 200
+/account/billing /app-shell 200
+/account/preferences /app-shell 200
+/youtube/:id /app-shell 200
+/pdf/:id /app-shell 200
+/slides/:id /app-shell 200
+
+/:lang/youtube-summarizer /youtube 301
+/:lang/youtube-summarizer/ /youtube 301
+/:lang/pdf-summarizer /pdf 301
+/:lang/pdf-summarizer/ /pdf 301
+/:lang/web-page-summarizer /web 301
+/:lang/web-page-summarizer/ /web 301
+/:lang/notion-obsidian-export /apps 301
+/:lang/notion-obsidian-export/ /apps 301
+/:lang/pricing /pricing 301
+/:lang/pricing/ /pricing 301

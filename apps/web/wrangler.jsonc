@@ -3,10 +3,10 @@
 {
   // Must match the Worker's name in the Cloudflare dashboard.
   "name": "noetix",
-  "compatibility_date": "2026-11-30",
+  "compatibility_date": "2026-12-10",
   "assets": {
     "directory": "./dist",
-    // Public pages are prerendered files, private ones are rewritten by public/_redirects,
+    // Public pages are files written by the build, private ones are rewritten by public/_redirects,
     // and anything else gets 404.html with a 404 status.
     "not_found_handling": "404-page",
     "html_handling": "drop-trailing-slash"

@@ -94,8 +94,8 @@ Support: support@noetixhub.com
 **Small promo tile** (440×280): `assets/store/small-promo-440x280.png`
 **Marquee promo tile** (1400×560): `assets/store/marquee-1400x560.png`
 
-الصور معمولة من مكونات الموقع الحقيقية ببيانات تجريبية: `apps/web-v2/shots.html` و `apps/web-v2/src/shots/`.
-تتعمل تاني وانت مشغل `npm run dev` في `apps/web-v2`، افتح `http://localhost:5174/shots.html?shot=1` (لحد 5، أو `?promo=small` / `?promo=marquee`).
+الصور معمولة من مكونات الموقع الحقيقية ببيانات تجريبية: `apps/web/shots.html` و `apps/web/src/shots/`.
+تتعمل تاني وانت مشغل `npm run dev` في `apps/web`، افتح `http://localhost:5174/shots.html?shot=1` (لحد 5، أو `?promo=small` / `?promo=marquee`).
 
 ## 3. Privacy practices
 

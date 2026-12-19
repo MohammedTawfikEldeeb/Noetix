@@ -6,7 +6,7 @@ touch.
 
 | | Development | Production |
 |---|---|---|
-| Website | `http://localhost:5173` | `https://noetixhub.com` |
+| Website | `http://localhost:5174` | `https://noetixhub.com` |
 | API | `http://127.0.0.1:8000` | `https://api.noetixhub.com` |
 | Database + Auth | Supabase project **noetix-dev** | Supabase project **noetix** (`snjojddjiobqnsxfkgoq`) |
 | Payments | Whop **sandbox**, Paymob **test** keys | Whop **live**, Paymob **live** keys |
@@ -47,8 +47,8 @@ Until this exists, the development files still point at the production project.
 2. **Authentication → Sign In / Providers → Google**: enable it with a Google OAuth client
    (see [Google sign-in](#google-sign-in)).
 3. **Authentication → URL Configuration**:
-   - Site URL: `http://localhost:5173`
-   - Redirect URLs: `http://localhost:5173/**`, `http://127.0.0.1:5173/**` and
+   - Site URL: `http://localhost:5174`
+   - Redirect URLs: `http://localhost:5174/**`, `http://127.0.0.1:5174/**` and
      `https://<dev-extension-id>.chromiumapp.org/**` (the ID from `chrome://extensions` once the
      dev build is loaded).
 4. Fill the Supabase rows of `apps/backend/.env.development`, `apps/web/.env.development` and
@@ -94,7 +94,7 @@ environment still gets its own value.
 | `NOETIX_ENV` | R | `development` | `production` | Fixed. Production hides `/docs`, removes localhost from CORS and runs the startup checks. |
 | `NOETIX_API_HOST`, `NOETIX_API_PORT` | O | `127.0.0.1`, `8000` | not used | Local convenience only; uvicorn's `--host/--port` decide. |
 | `NOETIX_LOG_LEVEL` | O | `INFO` (or `DEBUG`) | `INFO` | |
-| `WEB_APP_BASE_URL` | R | `http://localhost:5173` | `https://noetixhub.com` | Where checkout returns and emails link to. Must be allowed by CORS. |
+| `WEB_APP_BASE_URL` | R | `http://localhost:5174` | `https://noetixhub.com` | Where checkout returns and emails link to. Must be allowed by CORS. |
 | `API_PUBLIC_BASE_URL` | R for Paymob | `http://127.0.0.1:8000` | `https://api.noetixhub.com` | The public address of the API; Paymob calls `…/api/v1/billing/webhooks/paymob` on it. |
 | `CORS_ORIGIN_REGEX` | O | leave unset | leave unset | Only to override the built-in list (extension + noetixhub.com, plus localhost in development). |
 
@@ -214,8 +214,8 @@ Also public. **Never put a secret key here.**
 |---|---|---|
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | dev project | production project |
 | `VITE_NOETIX_API_BASE` | `http://127.0.0.1:8000/api/v1` | `https://api.noetixhub.com/api/v1` |
-| `VITE_NOETIX_WEB_URL` | `http://localhost:5173` | `https://noetixhub.com` |
-| `VITE_NOETIX_WEB_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | `https://noetixhub.com,https://www.noetixhub.com` (the only pages allowed to message the extension) |
+| `VITE_NOETIX_WEB_URL` | `http://localhost:5174` | `https://noetixhub.com` |
+| `VITE_NOETIX_WEB_ORIGINS` | `http://localhost:5174,http://127.0.0.1:5174` | `https://noetixhub.com,https://www.noetixhub.com` (the only pages allowed to message the extension) |
 | `VITE_SENTRY_DSN` | empty | A Sentry Browser project DSN |
 
 The API and Supabase allow the extension through CORS, so they need no `host_permissions` and users
@@ -226,7 +226,7 @@ never see an "allow access" prompt for them. The only entry there is `https://ww
 [Google Cloud Console](https://console.cloud.google.com) → **APIs & Services → Credentials →
 Create credentials → OAuth client ID → Web application**, one client per environment:
 
-- Authorized JavaScript origins: dev `http://localhost:5173`; prod `https://noetixhub.com`.
+- Authorized JavaScript origins: dev `http://localhost:5174`; prod `https://noetixhub.com`.
 - Authorized redirect URI: `https://<that-project-ref>.supabase.co/auth/v1/callback`.
 
 Paste the client ID and secret into **Supabase → Authentication → Sign In / Providers → Google**

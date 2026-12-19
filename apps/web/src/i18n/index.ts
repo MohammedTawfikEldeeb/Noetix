@@ -1,15 +1,11 @@
 /**
- * The public pages in more than one language. English lives at the root and every other
- * language under its own prefix (/ar/pricing), so each has its own address for search.
- * The language comes from the address and a switch loads the new page, so it is fixed for
- * the life of a page: `t` can be a plain function.
- *
- * The English sentence is the key. Each language has a file in ./dictionaries, loaded only by
- * the pages in that language. A missing entry shows the English one, and i18n.test.ts fails.
+ * The app in ten languages. The English sentence is the key; each language has a file in
+ * ./dictionaries, loaded once before the app renders. A missing entry shows the English one
+ * (scripts/i18n-check.mjs lists them). The language is fixed for the life of a page: switching
+ * saves the choice and reloads, so `t` can be a plain function.
  */
 export type Locale = 'en' | 'ar' | 'es' | 'fr' | 'de' | 'pt' | 'hi' | 'ja' | 'ko' | 'zh';
 
-/** `code` is the address prefix; `lang` is what the page and search engines are told. */
 export const LOCALES: { code: Locale; lang: string; name: string; dir: 'ltr' | 'rtl' }[] = [
   { code: 'en', lang: 'en', name: 'English', dir: 'ltr' },
   { code: 'ar', lang: 'ar', name: 'العربية', dir: 'rtl' },
@@ -23,65 +19,56 @@ export const LOCALES: { code: Locale; lang: string; name: string; dir: 'ltr' | '
   { code: 'zh', lang: 'zh-CN', name: '中文', dir: 'ltr' },
 ];
 
-export const localeInfo = (code: Locale) => LOCALES.find((entry) => entry.code === code)!;
+const KEY = 'noetix.v2.locale';
+let current: Locale = 'en';
+let words: Record<string, string> = {};
 
-/** The dictionaries loaded so far. The build and the tests fill all of them (see ./all). */
-export const DICTIONARIES: Partial<Record<Locale, Record<string, string>>> = {};
+export const getLocale = (): Locale => current;
+export const localeInfo = (code: Locale = current) => LOCALES.find((l) => l.code === code)!;
+const isLocale = (v: unknown): v is Locale => LOCALES.some((l) => l.code === v);
+
+/** The saved choice, else the browser's language when we have it, else English. */
+function detect(): Locale {
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (isLocale(saved)) return saved;
+  } catch { /* storage off: use the browser's language */ }
+  for (const tag of navigator.languages ?? [navigator.language]) {
+    const code = tag.toLowerCase().split('-')[0];
+    if (isLocale(code)) return code;
+  }
+  return 'en';
+}
 
 const files = import.meta.glob<Record<string, string>>('./dictionaries/*.ts', { import: 'default' });
 
-export async function loadDictionary(locale: Locale): Promise<void> {
-  const load = files[`./dictionaries/${locale}.ts`];
-  if (load && !DICTIONARIES[locale]) DICTIONARIES[locale] = await load();
+/** Before the first render: pick the language, load its words, set the page's lang and direction. */
+export async function initLocale(): Promise<void> {
+  current = detect();
+  const load = files[`./dictionaries/${current}.ts`];
+  if (current !== 'en' && load) words = await load().catch(() => ({}));
+  const info = localeInfo(current);
+  document.documentElement.lang = info.lang;
+  document.documentElement.dir = info.dir;
 }
 
-/** Paths that exist in every language. Everything else is English only for now. */
-export const TRANSLATED_PATHS = ['/', '/pricing', '/youtube-summarizer', '/pdf-summarizer', '/web-page-summarizer', '/notion-obsidian-export'];
-
-let current: Locale = 'en';
-
-export const getLocale = (): Locale => current;
-
-export function setLocale(locale: Locale): void {
-  current = locale;
+export function setLocale(code: Locale): void {
+  try { localStorage.setItem(KEY, code); } catch { /* the reload still shows it this time */ }
+  window.location.reload();
 }
 
-/** "/ar/pricing" is the Arabic "/pricing". */
-export function splitLocale(path: string): { locale: Locale; path: string } {
-  const normalized = path.replace(/\/+$/, '') || '/';
-  for (const { code } of LOCALES) {
-    if (code === 'en') continue;
-    if (normalized === `/${code}` || normalized.startsWith(`/${code}/`)) {
-      const rest = normalized.slice(code.length + 1) || '/';
-      // Only translated pages have a prefixed address; "/ar/library" is not one.
-      if (TRANSLATED_PATHS.includes(rest)) return { locale: code, path: rest };
-    }
-  }
-  return { locale: 'en', path: normalized };
-}
-
-/** The address of `path` in a language. Pages that are not translated keep their one address. */
-export function localePath(path: string, locale: Locale = current): string {
-  if (locale === 'en') return path;
-  const [base = '', hash] = path.split('#');
-  const page = base.split('?')[0] || '/';
-  if (!TRANSLATED_PATHS.includes(page)) return path;
-  const prefixed = page === '/' ? `/${locale}` : `/${locale}${page}`;
-  return `${prefixed}${base.slice(page.length)}${hash === undefined ? '' : `#${hash}`}`;
-}
-
-/** Sentences asked for that the current language lacks; the test reads it after rendering. */
-export const missing = new Set<string>();
-
-/** The sentence in the page's language; `{name}` is replaced from `values`. */
+/** The sentence in the app's language; `{name}` is filled from `values`. */
 export function t(english: string, values?: Record<string, string | number>): string {
-  const found = current === 'en' ? english : DICTIONARIES[current]?.[english];
-  if (found === undefined) missing.add(english);
-  const text = found ?? english;
-  return values ? text.replace(/\{(\w+)\}/g, (match, name: string) => String(values[name] ?? match)) : text;
+  const text = current === 'en' ? english : words[english] ?? english;
+  return values ? text.replace(/\{(\w+)\}/g, (m, name: string) => String(values[name] ?? m)) : text;
 }
 
-/** A number with the grouping the page's language uses. Arabic keeps the Latin digits and commas. */
+/** A number with the grouping the language uses (Arabic keeps Latin digits). */
 export function formatNumber(value: number): string {
-  return value.toLocaleString(current === 'en' || current === 'ar' ? 'en-US' : localeInfo(current).lang);
+  return value.toLocaleString(current === 'en' || current === 'ar' ? 'en-US' : localeInfo().lang);
+}
+
+/** A date in the app's language. */
+export function formatDate(value: string | number | Date, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }): string {
+  return new Date(value).toLocaleDateString(localeInfo().lang, options);
 }

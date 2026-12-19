@@ -9,10 +9,10 @@ TeachingStyle = Literal["simple", "structured", "exam"]
 
 BOARD_COLORS = ("ink", "blue", "violet", "teal", "amber", "rose", "green")
 
-# What the tutor's hand can do. apps/web-v2/src/board/types.ts reads the same shapes.
+# What the tutor's hand can do. apps/web/src/board/types.ts reads the same shapes.
 DRAW_OPS = ("write", "box", "formula", "icon", "sketch", "plot", "arrow", "mark", "erase")
 MARKS = ("circle", "underline", "highlight", "cross", "check")
-# Hand-drawn doodles the client has a drawing for (apps/web-v2/src/board/icons.ts).
+# Hand-drawn doodles the client has a drawing for (apps/web/src/board/icons.ts).
 BOARD_ICONS = (
     "person", "people", "brain", "eye", "hand", "heart", "bulb", "star", "fire", "drop", "sun", "cloud", "tree",
     "lightning", "clock", "lock", "key", "gear", "book", "pencil", "computer", "phone", "camera", "mail", "chart",

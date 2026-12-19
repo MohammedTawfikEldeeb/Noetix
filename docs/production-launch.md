@@ -221,7 +221,7 @@ cd D:\Mohamed\Projects\chrome-extention\Noetix\apps\extension; npm run zip
 
 ## المرحلة 9: صفحة الخصوصية (قبل الـ Submit)
 
-الصفحة الحالية في `apps/web/src/LegalPages.tsx` عامة. لازم تضيف:
+الصفحة الحالية في `apps/web/src/pages/LegalPages.tsx` عامة. لازم تضيف:
 
 - [ ] إن **نص صفحة الويب أو الـ PDF أو الترانسكريبت** اللي المستخدم يختاره بيتبعت لسيرفرك ولمزود الـ AI.
 - [ ] تخزين الـ PDF السحابي (Cloudflare R2) ومدة الاحتفاظ والمسح.

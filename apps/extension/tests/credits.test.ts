@@ -19,7 +19,7 @@ const sampleCredits = (balance: number): Credits => ({
 });
 
 describe('credits cost rules', () => {
-  it('matches Web v2 base action costs', () => {
+  it('matches web app base action costs', () => {
     expect(ACTION_CREDITS).toEqual({
       summary: 1,
       chat: 1,

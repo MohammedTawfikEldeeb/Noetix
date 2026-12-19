@@ -1,4 +1,4 @@
-# Private pages are kept out of search by their noindex tag, which crawlers must be able to read.
+# Sign-in and private pages are kept out of search by their noindex tag, which crawlers must be able to read.
 User-agent: *
 Allow: /
 

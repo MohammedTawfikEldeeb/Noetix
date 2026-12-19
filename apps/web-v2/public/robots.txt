@@ -1,5 +1,0 @@
-# Sign-in and private pages are kept out of search by their noindex tag, which crawlers must be able to read.
-User-agent: *
-Allow: /
-
-Sitemap: https://noetixhub.com/sitemap.xml

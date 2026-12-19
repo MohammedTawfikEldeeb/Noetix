@@ -16,7 +16,7 @@ function formatBytes(bytes: number): string {
 }
 
 /**
- * Home view for `reader.html` when no PDF is open: Web v2 Upload Hub + local IndexedDB library.
+ * Home view for `reader.html` when no PDF is open: web app upload hub + local IndexedDB library.
  */
 export function PdfUploadView({
   onOpenPdf,

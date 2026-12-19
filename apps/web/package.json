@@ -1,17 +1,17 @@
 {
   "name": "@noetix/web",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "tsc -b && vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/prerender.mjs",
-    "preview": "vite preview --host 127.0.0.1",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "build:dev": "tsc -b && vite build --mode development && vite build --mode development --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/prerender.mjs"
+    "dev": "vite --host 127.0.0.1 --port 5174 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "build:dev": "tsc --noEmit && vite build --mode development",
+    "preview": "vite preview --host 127.0.0.1 --port 5174",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.2.8",
     "@fontsource-variable/cairo": "^5.3.1",
     "@fontsource-variable/caveat": "^5.3.1",
     "@fontsource-variable/inter": "^5.3.1",
@@ -21,22 +21,29 @@
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@fontsource/aref-ruqaa": "^5.3.1",
     "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
-    "@sentry/react": "^11.20.0",
+    "@mediabunny/aac-encoder": "^1.66.7",
     "@supabase/supabase-js": "^2.119.0",
-    "lucide-react": "^1.75.0",
+    "@types/mdast": "^4.0.4",
+    "docx": "^9.16.2",
+    "katex": "^0.19.1",
+    "mediabunny": "^1.66.7",
+    "mp4-muxer": "^5.2.2",
+    "mpg123-decoder": "^1.0.3",
     "pdfjs-dist": "^5.7.284",
-    "posthog-js": "^1.455.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "remark-parse": "^11.0.0",
+    "unified": "^11.0.5"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8",
-    "vitest": "^4.1.12"
+    "vite": "^8.3.8"
   }
 }

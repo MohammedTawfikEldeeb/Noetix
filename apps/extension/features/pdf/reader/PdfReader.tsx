@@ -114,7 +114,7 @@ const hashPage = () => Number(window.location.hash.match(/page=(\d+)/)?.[1]) || 
 const clip = (text: string) => (text.length > 600 ? `${text.slice(0, 600)}…` : text);
 
 /**
- * Full-page Noetix PDF reader (`reader.html`), cloned from Web v2 `PdfPage` with
+ * Full-page Noetix PDF reader (`reader.html`), cloned from the web app's `PdfPage` with
  * local PDF storage, OCR for scanned PDFs, CSS Highlight API painting, and the full
  * 7-tab `StudyPanel` on the right.
  */

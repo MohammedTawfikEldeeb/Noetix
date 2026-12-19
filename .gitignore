@@ -64,4 +64,4 @@ test-pdfs/
 
 # Voice recordings stay local, except the ones the website itself plays (Cloudflare builds from this repo)
 *.mp3
-!apps/web-v2/public/**/*.mp3
+!apps/web/public/**/*.mp3

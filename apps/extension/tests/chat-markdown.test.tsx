@@ -5,7 +5,7 @@ import { Markdown, mathToDollars } from '../shared/ui/Markdown';
 const render = (text: string, onSeek?: (seconds: number) => void, onJumpPage?: (page: number) => void) =>
   renderToStaticMarkup(<Markdown text={text} onSeek={onSeek} onJumpPage={onJumpPage} />);
 
-describe('Markdown (Web v2 port)', () => {
+describe('Markdown (web app port)', () => {
   it('renders headings, bold, italics, inline code, tables, and safe links', () => {
     const html = render('## Key points\n\nThe **main idea** is *simple*: `fetch()`.\n\n| Plan | Price |\n|---|---|\n| Pro | $9 |\n\n[Docs](https://example.com) and [bad](javascript:alert(1))');
     expect(html).toContain('<h2 dir="auto">Key points</h2>');

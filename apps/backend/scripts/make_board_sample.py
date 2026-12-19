@@ -1,8 +1,8 @@
-"""Record the voice of the example lesson on the whiteboard page (apps/web-v2/src/board/sample).
+"""Record the voice of the example lesson on the whiteboard page (apps/web/src/board/sample).
 
     NOETIX_ENV=development PYTHONPATH=. .venv/Scripts/python.exe scripts/make_board_sample.py [en] [ar]
 
-Writes apps/web-v2/public/samples/board/<language>/<step>[-right|-wrong|-why].mp3. Run it again
+Writes apps/web/public/samples/board/<language>/<step>[-right|-wrong|-why].mp3. Run it again
 whenever the words of the example change.
 """
 
@@ -16,7 +16,7 @@ from pathlib import Path
 from app.services.tts import TTSRequest, synthesize_speech
 from app.services.tts.catalog import voice_by_id
 
-WEB = Path(__file__).resolve().parents[2] / "web-v2"
+WEB = Path(__file__).resolve().parents[2] / "web"
 VOICES = {"en": "parker", "ar": "sattar"}
 
 

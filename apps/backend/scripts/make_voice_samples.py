@@ -14,7 +14,7 @@ from app.services.tts import TTSProviderError, TTSRequest  # noqa: E402
 from app.services.tts.catalog import available_voices  # noqa: E402
 from app.services.tts.factory import PROVIDERS  # noqa: E402
 
-OUT = Path(__file__).resolve().parents[2] / "web-v2" / "public" / "voices"
+OUT = Path(__file__).resolve().parents[2] / "web" / "public" / "voices"
 LINES = {
     "en": "So why does ice float? Let's draw it, and you'll see it for yourself.",
     "ar-SA": "طيب، ليش الثلج يطفو فوق الموية؟ خلنا نرسمها، وبتشوفها بنفسك.",

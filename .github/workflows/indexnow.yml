@@ -4,7 +4,7 @@ name: IndexNow
 on:
   push:
     branches: [main]
-    paths: ['apps/web-v2/**']
+    paths: ['apps/web/**']
   workflow_dispatch:
 
 jobs:
@@ -13,10 +13,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: apps/web-v2
+          sparse-checkout: apps/web
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       # Cloudflare builds and deploys the push; give it time before pinging.
       - run: sleep 300
-      - run: node apps/web-v2/scripts/indexnow.mjs
+      - run: node apps/web/scripts/indexnow.mjs

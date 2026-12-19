@@ -1,4 +1,4 @@
-/* Noetix Web v2. Tokens first; every color below goes through them so dark mode is one switch. */
+/* Noetix web app styles. Tokens first; every color below goes through them so dark mode is one switch. */
 :root,
 :root[data-theme='light'] {
   color-scheme: light;

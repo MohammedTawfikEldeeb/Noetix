@@ -24,42 +24,17 @@
         "run",
         "dev"
       ],
-      "port": 5173
-    },
-    {
-      "name": "web-v2",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "--prefix",
-        "apps/web-v2",
-        "run",
-        "dev"
-      ],
       "port": 5174
     },
     {
-      "name": "web-dist",
-      "runtimeExecutable": "npx",
-      "runtimeArgs": [
-        "--yes",
-        "wrangler@4",
-        "dev",
-        "--cwd",
-        "apps/web",
-        "--port",
-        "8787"
-      ],
-      "port": 8787
-    },
-    {
-      "name": "web-v2-built",
+      "name": "web-built",
       "runtimeExecutable": "npx",
       "runtimeArgs": [
         "--prefix",
-        "apps/web-v2",
+        "apps/web",
         "vite",
         "preview",
-        "apps/web-v2",
+        "apps/web",
         "--port",
         "4174",
         "--strictPort"

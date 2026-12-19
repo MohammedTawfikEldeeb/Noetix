@@ -1,4 +1,4 @@
-/* Noetix Web v2. Tokens first; every color below goes through them so dark mode is one switch. */
+/* Noetix web app styles (shared look with the extension). Tokens first; every color below goes through them so dark mode is one switch. */
 :root,
 :root[data-theme='light'] {
   color-scheme: light;
@@ -1336,7 +1336,7 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
 
 
 /* ======================================================================
-   Extension shell & narrow-panel adaptations (Web v2 tokens only)
+   Extension shell & narrow-panel adaptations (web app tokens only)
    ====================================================================== */
 
 .btn-inline-link {
@@ -1631,7 +1631,7 @@ a.welcome-pill:hover { background: color-mix(in srgb, var(--blue) 16%, transpare
   color: var(--muted);
 }
 
-/* Logical RTL fixes for shared Web v2 cards inside extension */
+/* Logical RTL fixes for shared web app cards inside extension */
 .note-card {
   padding: 12px 14px 14px;
 }

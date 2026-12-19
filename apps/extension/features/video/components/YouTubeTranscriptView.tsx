@@ -41,7 +41,7 @@ function markLine(
 
 /**
  * Searchable, clickable transcript drawer for the active YouTube video,
- * styled like Web v2 `YouTubePage` transcript pane and wired to `<SelectionMenu>`.
+ * styled like the web app's `YouTubePage` transcript pane and wired to `<SelectionMenu>`.
  */
 export function YouTubeTranscriptView({
   segments,

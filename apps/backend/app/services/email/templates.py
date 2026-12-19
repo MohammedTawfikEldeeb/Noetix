@@ -1,7 +1,7 @@
 """HTML and plain-text transactional emails in the look of the Noetix website (noetixhub.com).
 
 Email clients ignore most CSS, so every style is inline and the layout is tables. The colors,
-type and blue button are the website's own (apps/web-v2/src/styles/app.css, light theme).
+type and blue button are the website's own (apps/web/src/styles/app.css, light theme).
 """
 
 from __future__ import annotations
