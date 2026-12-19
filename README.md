@@ -108,8 +108,14 @@ The same tools in a side panel, right next to the YouTube video, PDF or article 
     <td>
       <img src="https://cdn.simpleicons.org/react" height="22" alt=""> React 19 &nbsp;
       <img src="https://cdn.simpleicons.org/typescript" height="22" alt=""> TypeScript &nbsp;
-      <img src="https://cdn.simpleicons.org/vite" height="22" alt=""> Vite &nbsp;
-      <img src="https://cdn.simpleicons.org/cloudflareworkers" height="22" alt=""> Cloudflare Workers
+      <img src="https://cdn.simpleicons.org/vite" height="22" alt=""> Vite
+    </td>
+  </tr>
+  <tr>
+    <td><b>Hosting</b></td>
+    <td>
+      <img src="https://cdn.simpleicons.org/railway/0B0D0E/ffffff" height="22" alt=""> Railway (API) &nbsp;
+      <img src="https://cdn.simpleicons.org/cloudflareworkers" height="22" alt=""> Cloudflare Workers (website)
     </td>
   </tr>
   <tr>
@@ -191,7 +197,7 @@ flowchart LR
         SL["packages/slides<br/>shared renderer"]
     end
 
-    subgraph API["Noetix API · apps/backend"]
+    subgraph API["Noetix API · apps/backend · Railway"]
         PIPE["CORS · rate limit<br/>JWT verify · RLS session"]
         R["17 routers"]
         S["Services: metered LLM, study jobs,<br/>retrieval, billing, voice, payments"]
